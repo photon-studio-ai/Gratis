@@ -1,0 +1,57 @@
+# Gratis native — version catalog. EVERY version used by the build lives here.
+#
+# Why this exact set (the reasoning is repeated in gratis-native/README-ci.md and in the report):
+#   Gradle 8.11.1  — AGP 8.7.3 requires Gradle 8.9 or newer; 8.11.1 is the newest 8.x patch that the
+#                    AGP 8.7 line was tested against and it is what CI installs with setup-gradle.
+#   AGP 8.7.3      — a stable 8.7 patch; needs JDK 17 (the CI toolchain) and compileSdk 35, and it is old
+#                    enough that the Kotlin 2.0.x plugin and Robolectric 4.14 are known-good with it.
+#   Kotlin 2.0.21  — the Compose compiler is now a Kotlin plugin with the SAME version; 2.0.21 is the last
+#                    stable 2.0 patch, so kotlin + kotlin-compose are one number, not two that can drift.
+#   Compose BOM 2024.10.01 — released alongside Kotlin 2.0.21-era tooling; the BOM pins every
+#                    androidx.compose.* artifact, so no Compose version is written twice.
+#   Robolectric 4.14.1 — supports API 34 for @Config(sdk=[34]) (35 support arrived later and is less proven),
+#                    works on JDK 17, and is the version Roborazzi 1.32.2 was released against.
+#   Roborazzi 1.32.2  — the Roborazzi release for Robolectric 4.14 + Compose 1.7 (BOM 2024.10.01); it records
+#                    PNGs on the JVM with no emulator, which is the only option on this project.
+#   JUnit 4.13.2   — Robolectric still runs on JUnit 4.
+[versions]
+agp = "8.7.3"
+kotlin = "2.0.21"
+composeBom = "2024.10.01"
+coreKtx = "1.13.1"
+activityCompose = "1.9.3"
+lifecycle = "2.8.7"
+junit = "4.13.2"
+androidxTestExtJunit = "1.2.1"
+androidxTestCore = "1.6.1"
+robolectric = "4.14.1"
+roborazzi = "1.32.2"
+
+[libraries]
+androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
+androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
+
+compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
+compose-ui = { module = "androidx.compose.ui:ui" }
+compose-ui-graphics = { module = "androidx.compose.ui:ui-graphics" }
+compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
+compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }
+compose-material3 = { module = "androidx.compose.material3:material3" }
+compose-material-icons-core = { module = "androidx.compose.material:material-icons-core" }
+compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
+compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
+
+junit = { module = "junit:junit", version.ref = "junit" }
+androidx-test-ext-junit = { module = "androidx.test.ext:junit", version.ref = "androidxTestExtJunit" }
+androidx-test-core = { module = "androidx.test:core", version.ref = "androidxTestCore" }
+robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+roborazzi = { module = "io.github.takahirom.roborazzi:roborazzi", version.ref = "roborazzi" }
+roborazzi-compose = { module = "io.github.takahirom.roborazzi:roborazzi-compose", version.ref = "roborazzi" }
+roborazzi-junit-rule = { module = "io.github.takahirom.roborazzi:roborazzi-junit-rule", version.ref = "roborazzi" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+roborazzi = { id = "io.github.takahirom.roborazzi", version.ref = "roborazzi" }

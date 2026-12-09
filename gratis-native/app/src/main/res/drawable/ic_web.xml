@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ic_web: a globe, for the "Web search" row in the add-to-chat sheet.
+
+  Drawn by the lead on 2026-12-09 because that row's plate was empty. Reference 10 shows a globe glyph
+  there, and the app had no globe anywhere (its drawable list goes ...ic_private, and no web/globe shape
+  existed). This is ORIGINAL geometry for Gratis, not traced from any product: one 24-unit circle, one
+  vertical ellipse for the meridian, and one horizontal bar for the equator, which is how a globe reads at
+  20 dp.
+
+  Stroke 1.6 rather than a filled path, to match the other header/row glyphs in this app (ic_private and
+  ic_archive are both strokes on a 24 viewBox), so the sheet does not mix line weights.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M12,2.6 A9.4,9.4 0 1,0 12,21.4 A9.4,9.4 0 1,0 12,2.6 Z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.6"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M12,2.6 C8.6,5.6 8.6,18.4 12,21.4 C15.4,18.4 15.4,5.6 12,2.6 Z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.6"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M2.9,9.2 L21.1,9.2"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.6"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M2.9,14.8 L21.1,14.8"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.6"
+        android:fillColor="#00000000" />
+</vector>

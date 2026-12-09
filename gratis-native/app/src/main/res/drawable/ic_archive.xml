@@ -1,0 +1,20 @@
+<!-- Projects empty state (reference 22): an "archive tray" - two stacked bars over an
+     open-topped tray - drawn as one stroked outline on the house 24 dp viewport.
+     Proportions and weight are MEASURED from study/screenshots/22-projects-list-dark.jpg at the
+     50%-coverage edge (bg 21, ink 190): bars 37.9 dp and 56.9 dp wide, tray 68.6 dp across (188.7 px, the widest element),
+     stroke 5.49 dp, outer corners 9.5 dp top and 11.6 dp bottom. The drawing is our own.
+     Exact ink box of the stroked centreline: x 1.643..22.357, y 0.500..23.500 of the 24-unit viewport
+     = 20.7148 x 22.9996 units, aspect 0.9007 (picture 0.8990, target 0.895). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.658"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M7.117,1.329 L16.883,1.329 M4.239,5.668 L19.764,5.668 M4.497,9.983 L19.503,9.983 A2.025,2.025 0 0 1 21.508,12.296 L20.345,20.389 A2.66,2.66 0 0 1 17.712,22.671 L6.288,22.671 A2.66,2.66 0 0 1 3.655,20.389 L2.492,12.296 A2.025,2.025 0 0 1 4.497,9.983 Z" />
+</vector>

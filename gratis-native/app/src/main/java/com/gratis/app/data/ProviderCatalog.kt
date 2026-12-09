@@ -1,0 +1,52 @@
+package com.gratis.app.data
+
+data class ModelProvider(
+    val id: String,
+    val label: String,
+    val endpoint: String,
+    val models: List<String>
+)
+
+data class ModelOption(
+    val id: String,
+    val provider: String,
+    val displayName: String,
+    val subtitle: String
+)
+
+// Provider metadata only; a model is not ready until its key is saved and tested.
+object ProviderCatalog {
+    // The offline demo model. It has no endpoint and no key on purpose: it answers from fixed text.
+    const val OFFLINE_PROVIDER = "gratis"
+    const val OFFLINE_MODEL = "gratis-1"
+
+    val providers = listOf(
+        ModelProvider(OFFLINE_PROVIDER, "Gratis", "", listOf(OFFLINE_MODEL)),
+        ModelProvider("gemini", "Gemini", "https://generativelanguage.googleapis.com",
+            listOf("gemini-2.0-flash", "gemini-2.5-pro")),
+        ModelProvider("openrouter", "OpenRouter", "https://openrouter.ai/api/v1",
+            listOf("openai/gpt-4o-mini", "google/gemini-2.0-flash-001")),
+        ModelProvider("nvidia", "NVIDIA", "https://integrate.api.nvidia.com/v1",
+            listOf("meta/llama-3.1-8b-instruct", "nvidia/llama-3.1-nemotron"))
+    )
+
+    val modelOptions = listOf(
+        ModelOption(OFFLINE_MODEL, OFFLINE_PROVIDER, "Gratis 1", "Offline demo"),
+        ModelOption("gemini-2.0-flash", "gemini", "Gemini 2.0 Flash", "Gemini"),
+        ModelOption("gemini-2.5-pro", "gemini", "Gemini 2.5 Pro", "Gemini"),
+        ModelOption("openai/gpt-4o-mini", "openrouter", "GPT-4o mini", "OpenRouter"),
+        ModelOption("google/gemini-2.0-flash-001", "openrouter", "Gemini 2.0 Flash 001", "OpenRouter"),
+        ModelOption("meta/llama-3.1-8b-instruct", "nvidia", "Llama 3.1 8B Instruct", "NVIDIA"),
+        ModelOption("nvidia/llama-3.1-nemotron", "nvidia", "Nemotron 3.1", "NVIDIA")
+    )
+
+    fun modelOption(provider: String, id: String): ModelOption? =
+        modelOptions.firstOrNull { it.provider == provider && it.id == id }
+
+    // The one place a model name is turned into words. It is always the explicit `displayName` in the
+    // table above; an unknown pair shows its raw id, and nothing is ever prettified or capitalised.
+    fun displayName(provider: String, id: String): String =
+        modelOption(provider, id)?.displayName ?: id
+
+    fun find(id: String): ModelProvider? = providers.firstOrNull { it.id == id }
+}

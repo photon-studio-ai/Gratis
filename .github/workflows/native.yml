@@ -1,0 +1,310 @@
+# Gratis native — Phase 0 CI.
+#
+# There is NO gradle wrapper jar in this repo (this project was written on a phone that cannot generate one),
+# so the build is driven by gradle/actions/setup-gradle with the Gradle version PINNED below. Every version
+# the build uses lives in gratis-native/gradle/libs.versions.toml.
+name: native
+
+on:
+  push:
+    paths-ignore:
+      - '**/*.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: assembleDebug + unit + screenshot tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: gratis-native
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # RULE 41: log every run's wall time, so the monthly spend is VISIBLE instead of guessed. The owner asked
+      # for this after a run that cost minutes for no result, and the newest record on disk still had no wall
+      # time at all.
+      #
+      # IT MUST COME AFTER CHECKOUT: checkout runs `git clean -ffdx` by default, which deletes untracked files -
+      # so a timestamp written before it would be wiped and every run would report "NOT RECORDED". I placed it
+      # before checkout first, in the WRONG COPY of this file, and caught both mistakes here.
+      - name: Record the run start time
+        run: echo "$(date +%s)" > .run_started_epoch
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Accept the Android SDK licences
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+
+      - name: Set up Gradle 8.11.1 (pinned, no wrapper)
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+          cache-read-only: false
+
+      # Convert the project's own WOFF2 fonts. No font is downloaded.
+      - name: Fonts - woff2 to ttf
+        run: |
+          set +e
+          python3 -m pip install --quiet --upgrade pip
+          python3 -m pip install --quiet fonttools brotli
+          rc=$?
+          if [ $rc -ne 0 ]; then echo "FONT STEP: pip failed (exit $rc)"; fi
+          python3 - <<'PY'
+          from fontTools.ttLib import TTFont
+          import pathlib, sys
+          out = pathlib.Path("app/src/main/res/font")
+          out.mkdir(parents=True, exist_ok=True)
+          pairs = [("inter_tight", "inter_tight"),
+                   ("source_serif_4", "source_serif_4"),
+                   ("source_serif_4_italic", "source_serif_4_italic"),
+                   ("jetbrains_mono", "jetbrains_mono")]
+          bad = 0
+          for src, dst in pairs:
+              try:
+                  f = TTFont(f"fonts-source/{src}.woff2")
+                  f.flavor = None
+                  f.save(str(out / (dst + ".ttf")))
+                  print("wrote", dst + ".ttf")
+              except Exception as e:
+                  bad += 1
+                  print("FONT FAILED", src, type(e).__name__, e)
+          sys.exit(0 if bad == 0 else 1)
+          PY
+
+      - name: assembleDebug
+        run: gradle --no-daemon --stacktrace :app:assembleDebug
+
+      # A failed test command now fails the workflow. The following summary and upload still run.
+      - name: Unit and screenshot tests
+        id: tests
+        run: |
+          set +e
+          gradle --no-daemon --stacktrace --info :app:testDebugUnitTest -Proborazzi.test.record=true > test-output.txt 2>&1
+          rc=$?
+          echo "exit=$rc" >> test-output.txt
+          cat test-output.txt
+          exit "$rc"
+
+      - name: Write summary.txt
+        if: always()
+        run: |
+          python3 -m pip install --quiet pillow
+          python3 - <<'PY'
+          import glob, os, re
+          import xml.etree.ElementTree as ET
+          from PIL import Image, ImageChops, ImageDraw
+
+          total = failures = errors = skipped = 0
+          cases = []
+          # One tuple per failed/errored test: (classname, testname, message_first_line, stack_lines).
+          failures_detail = []
+          parse_notes = []
+          xml_files = sorted(glob.glob("app/build/test-results/testDebugUnitTest/*.xml"))
+          for path in xml_files:
+              try:
+                  root = ET.parse(path).getroot()
+              except Exception as exc:
+                  parse_notes.append("Could not parse " + path + ": " + str(exc))
+                  continue
+              for case in root.iter("testcase"):
+                  total += 1
+                  classname = case.get("classname", "")
+                  testname = case.get("name", "")
+                  name = (classname + "#" + testname).strip("#")
+                  issue = None
+                  for child in case:
+                      if child.tag in ("failure", "error"):
+                          issue = child
+                          if child.tag == "failure":
+                              failures += 1
+                          else:
+                              errors += 1
+                          # Keep the reason the test failed: one message line, plus at most three
+                          # stack lines that mention our own package (everything else is noise).
+                          message = child.get("message") or ""
+                          element_text = child.text or ""
+                          message_first_line = ""
+                          for line in message.splitlines():
+                              if line.strip():
+                                  message_first_line = line.strip()
+                                  break
+                          if not message_first_line:
+                              for line in element_text.splitlines():
+                                  if line.strip():
+                                      message_first_line = line.strip()
+                                      break
+                          if not message_first_line:
+                              message_first_line = "(no failure message)"
+                          # The stack can sit in the message attribute or in the element text; read both.
+                          stack_lines = []
+                          for line in (message + "\n" + element_text).splitlines():
+                              stripped = line.strip()
+                              if ("com.gratis.app" in stripped and stripped != message_first_line
+                                      and stripped not in stack_lines):
+                                  stack_lines.append(stripped)
+                          failures_detail.append((classname, testname, message_first_line, stack_lines[:3]))
+                      elif child.tag == "skipped":
+                          skipped += 1
+                  status = "FAIL" if issue is not None else ("SKIP" if any(c.tag == "skipped" for c in case) else "PASS")
+                  cases.append((status, name))
+
+          output = open("test-output.txt", encoding="utf-8", errors="ignore").read().splitlines() if os.path.exists("test-output.txt") else []
+          exit_line = next((line for line in reversed(output) if line.startswith("exit=")), "exit=unknown")
+          screenshots = sorted(set(
+              glob.glob("app/build/screenshots/*.png") +
+              glob.glob("app/build/outputs/roborazzi/**/*.png", recursive=True)
+          ))
+          os.makedirs("app/build/diff", exist_ok=True)
+          # The reference pictures are NOT in this repository (study material, kept on the author's
+          # own device), so this comparison is OPTIONAL: a missing reference writes no diff for that
+          # row and is not an error.
+          pairs = [
+              ("app/build/screenshots/home-light.png", "../study/screenshots/01-home-empty-light.jpg", "home-light"),
+              ("app/build/screenshots/home-dark.png", "../study/screenshots/01-home-empty-dark.jpg", "home-dark"),
+          ]
+          diff_count = 0
+          for app_path, ref_path, label in pairs:
+              if not (os.path.exists(app_path) and os.path.exists(ref_path)):
+                  continue
+              ref = Image.open(ref_path).convert("RGB")
+              app = Image.open(app_path).convert("RGB").resize(ref.size, Image.Resampling.LANCZOS)
+              diff = ImageChops.difference(ref, app)
+              panel = Image.new("RGB", (ref.width * 3, ref.height + 48), "white")
+              draw = ImageDraw.Draw(panel)
+              draw.text((12, 14), "REFERENCE", fill="black")
+              draw.text((ref.width + 12, 14), "APP", fill="black")
+              draw.text((ref.width * 2 + 12, 14), "DIFFERENCE", fill="black")
+              panel.paste(ref, (0, 48))
+              panel.paste(app, (ref.width, 48))
+              panel.paste(diff, (ref.width * 2, 48))
+              panel.save("app/build/diff/" + label + "-side-by-side.png")
+              diff_count += 1
+
+          lines = ["Gratis native CI summary", ""]
+          tests_ok = bool(xml_files) and total > 0 and failures == 0 and errors == 0 and exit_line == "exit=0"
+          lines.append("tests: " + ("PASS" if tests_ok else "FAIL"))
+          lines.append("total=%d passed=%d failures=%d errors=%d skipped=%d" %
+                       (total, total-failures-errors-skipped, failures, errors, skipped))
+          lines.append("test command: " + exit_line)
+          lines.append("")
+          # Every test CLASS and every test METHOD, with PASS or FAIL, grouped by class.
+          lines.append("--- tests by class ---")
+          by_class = {}
+          for status, name in cases:
+              class_name, _, method = name.partition("#")
+              by_class.setdefault(class_name, []).append((status, method))
+          for class_name in sorted(by_class):
+              methods = by_class[class_name]
+              class_failed = any(status == "FAIL" for status, _ in methods)
+              lines.append("CLASS %s %s (%d test(s))" %
+                           (class_name, "FAIL" if class_failed else "PASS", len(methods)))
+              for status, method in methods:
+                  lines.append("  %s %s" % (status, method))
+          lines.append("")
+          lines.append("--- test totals by class ---")
+          for class_name in sorted(by_class):
+              methods = by_class[class_name]
+              n_fail = sum(1 for status, _ in methods if status == "FAIL")
+              n_skip = sum(1 for status, _ in methods if status == "SKIP")
+              lines.append("%s: total=%d pass=%d fail=%d skip=%d" %
+                           (class_name, len(methods), len(methods) - n_fail - n_skip, n_fail, n_skip))
+          lines.append("classes=%d methods=%d" % (len(by_class), total))
+          # Directly under the totals: one FAILED line per failing test, plus at most three
+          # stack lines that mention com.gratis.app. No header when nothing failed.
+          if failures_detail:
+              lines.append("")
+              lines.append("--- failing tests ---")
+              for classname, testname, message_first_line, stack_lines in failures_detail:
+                  label = (classname + "#" + testname).strip("#")
+                  lines.append("FAILED %s: %s" % (label, message_first_line))
+                  lines.extend("    " + stack_line for stack_line in stack_lines)
+          if total == 0:
+              # No JUnit XML at all means the build never reached the tests (compile error, bad
+              # flags, a crash before the test task). Only then do we fall back to raw output.
+              build_lines = []
+              for i, line in enumerate(output):
+                  if re.search(r"(What went wrong|Caused by:|Compilation error|e: file:|error:|FAILED|Exception)", line, re.I):
+                      build_lines.extend(output[i:i+3])
+              lines.append("")
+              lines.append("--- build/compile output (first 30 error lines) ---")
+              lines.append("no test xml was produced: this build did not reach the tests")
+              lines.extend(parse_notes)
+              lines.extend(build_lines[:30])
+          elif parse_notes:
+              lines.append("")
+              lines.append("--- unreadable test xml ---")
+              lines.extend(parse_notes)
+          lines.append("")
+          # Then the screenshot file list.
+          lines.append("screenshots: %d file(s)" % len(screenshots))
+          lines.extend("SCREENSHOT " + path for path in screenshots)
+          lines.append("diffs: %d file(s)" % diff_count)
+          lines.extend("DIFF " + path for path in sorted(glob.glob("app/build/diff/*")))
+          # Rule 41: wall time, so the monthly spend is visible rather than guessed.
+          try:
+              import time
+              started = float(open(".run_started_epoch").read().strip())
+              elapsed = time.time() - started
+              lines.append("")
+              lines.append("wall time: %.1f min (%.0f s)" % (elapsed / 60.0, elapsed))
+          except Exception as exc:
+              lines.append("")
+              lines.append("wall time: NOT RECORDED (%s)" % type(exc).__name__)
+
+          apk = "app/build/outputs/apk/debug/app-debug.apk"
+          lines.append("apk: %s (%s)" % (apk, "present" if os.path.exists(apk) else "MISSING"))
+          lines.extend(["", "--- last 30 lines of --info test output ---"] + output[-30:])
+          # A diff is only possible when a reference picture is present. The public build repo
+          # deliberately does NOT ship the study references (they stay on the author's device), so
+          # diff_count is 0 here and must not fail the run: what proves the build is the tests
+          # passing, the screenshots existing and the APK being built.
+          overall = tests_ok and len(screenshots) > 0 and os.path.exists(apk)
+          lines.extend(["", "overall: " + ("PASS" if overall else "FAIL")])
+          # Written into the job's working directory (gratis-native) and uploaded with the artifact set.
+          open("summary.txt", "w", encoding="utf-8").write("\n".join(lines) + "\n")
+          print("\n".join(lines))
+          PY
+      - name: Upload one artifact set (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gratis-native-${{ github.run_number }}
+          if-no-files-found: warn
+          retention-days: 14
+          # RULE 41 / COST: upload what VERIFIES a run and nothing merely decorative.
+          #
+          # The previous list asked for 306 files and hit the account's artifact storage quota ("Artifact storage
+          # quota has been hit", run 47782291433), so the run was marked failed even though BUILD SUCCESSFUL and
+          # apk present were both in its log.
+          #
+          # BUT THE SCREENSHOTS MUST STAY, and I nearly removed them. They are not decoration: they are the
+          # pictures the style score is computed from, and the only way they reach this phone is by being
+          # downloaded from a run. Removing them would have broken the measurement loop to save pennies.
+          # Measured: the screenshots are 5.4 MB in 60 files; the APK is 9.9 MB on its own.
+          #
+          # What IS dropped is the bulk that nothing reads back:
+          #   roborazzi/      the same pictures in a different container
+          #   diff/           per-pixel diffs from a compare mode this project does not use
+          #   test-results/   the raw XML, already summarised into summary.txt
+          #   reports/tests/  generated HTML nothing opens
+          #   study/*         already IN the repository - re-uploading it every run was pure waste
+          path: |
+            gratis-native/summary.txt
+            gratis-native/test-output.txt
+            gratis-native/app/build/outputs/apk/debug/app-debug.apk
+            gratis-native/app/build/screenshots/
+            

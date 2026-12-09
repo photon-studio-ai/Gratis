@@ -1,0 +1,16 @@
+# Build output and local machine files. The version catalog, the workflow and the font sources are NOT ignored.
+build/
+.gradle/
+local.properties
+*.iml
+.idea/
+captures/
+*.hprof
+
+# Never commit generated fonts: they are produced from fonts-source/ by the documented one-line conversion.
+app/src/main/res/font/*.ttf
+
+# Secrets, and anything else that starts with ".env". Never committed, and never shipped inside
+# project-native.zip or hashes.txt.
+.env.github
+.env*

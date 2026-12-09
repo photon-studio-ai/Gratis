@@ -1,0 +1,104 @@
+package com.gratis.app
+
+import com.gratis.app.ui.DrawerSpec
+import com.gratis.app.ui.HomeSpec
+import com.gratis.app.ui.ProjectSpec
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+// Layout assertions in dp, using the numbers measured from the reference screenshots (see DrawerSpec /
+// HomeSpec for which picture each number came from).
+//
+// These run on the JVM with no emulator and no Android framework: they guard the NUMBERS. The picture tests
+// (ScreenshotTest) guard what is actually drawn, and DrawerUiTest guards the interactions.
+class LayoutDpTest {
+
+    @Test
+    fun drawerIsThreeHundredFiftyNineDpWide() {
+        assertEquals(359f, DrawerSpec.WidthDp, 0.01f)
+    }
+
+    @Test
+    fun navRowsAreTwentyEightPxApart() {
+        // The reference's icon ink centres are 56.1 css apart on a 392 css wide screen.
+        assertEquals(56.1f, DrawerSpec.NavPitchDp, 0.01f)
+    }
+
+    @Test
+    fun navLabelStartsAfterTheIconWithAGap() {
+        val iconRight = DrawerSpec.NavIconLeftDp + DrawerSpec.NavIconDp
+        assertTrue("the label must start right of the icon box", DrawerSpec.NavLabelLeftDp > iconRight)
+        assertEquals(10.5f, DrawerSpec.NavLabelLeftDp - iconRight, 0.01f)
+    }
+
+    @Test
+    fun drawerContentFitsInsideTheDrawerWidth() {
+        assertTrue("avatar must fit", DrawerSpec.AvatarLeftDp + DrawerSpec.AvatarDp <= DrawerSpec.WidthDp)
+        assertTrue("pill must end inside the drawer", DrawerSpec.PillRightEdgeDp <= DrawerSpec.WidthDp)
+        assertEquals(
+            "the pill's right edge is 16 dp from the drawer edge",
+            DrawerSpec.WidthDp - DrawerSpec.PillRightEdgeDp,
+            16f,
+            0.01f
+        )
+    }
+
+    @Test
+    fun recentsRowsUseTheMeasuredPitch() {
+        assertEquals(42.8f, DrawerSpec.RowPitchDp, 0.01f)
+        assertEquals(12.3f, DrawerSpec.RowIconDp, 0.01f)
+        assertEquals(61.3f, DrawerSpec.RowTextLeftDp, 0.01f)
+    }
+
+    @Test
+    fun highlightInsetsAreTwelveDpEachSide() {
+        assertEquals(12f, DrawerSpec.HighlightInsetDp, 0.01f)
+        assertEquals(DrawerSpec.WidthDp, DrawerSpec.HighlightInsetDp * 2 + (DrawerSpec.WidthDp - 24f), 0.01f)
+    }
+
+    @Test
+    fun homeComposerMatchesTheReferencePill() {
+        assertEquals(52f, HomeSpec.ComposerHeightDp, 0.01f)
+        assertEquals(36f, HomeSpec.ComposerControlDp, 0.01f)
+        // One 16 dp margin + one 8 dp inner pad + a 36 dp control = 60; the text starts at 68..73 css in the
+        // reference, so the numbers are consistent within 5 dp and are asserted as such.
+        val textLeft = HomeSpec.ComposerSideDp + 8f + HomeSpec.ComposerControlDp + 8f
+        assertTrue("the text starts near the measured 73 dp", kotlin.math.abs(textLeft - HomeSpec.ComposerTextLeftDp) <= 6f)
+    }
+
+    @Test
+    fun theReferenceScreenIsThreeHundredNinetyTwoByEightHundredSeventyOne() {
+        assertEquals(392f, HomeSpec.ScreenWidthDp, 0.01f)
+        assertEquals(871f, HomeSpec.ScreenHeightDp, 0.01f)
+    }
+
+    /**
+     * A MEASUREMENT MUST BE TRANSLATED INTO THE COORDINATE SPACE IT IS USED IN.
+     *
+     * Reference 22 puts the Projects search field's outer box at y 109.6 dp IN THE PICTURE, and the
+     * picture includes a status bar. Our body starts below the status bar AND the 52 dp header band, at
+     * 94.5 dp, so using 109.6 as padding inside the body put the field at 204.1 dp - a 94.5 dp error that
+     * nothing caught until our own capture was measured against the reference.
+     *
+     * This test pins the arithmetic so the same mistake cannot come back: the padding plus the space
+     * above the body must equal the picture's measured position.
+     */
+    @Test
+    fun projectsSearchFieldLandsWhereReference22PutsIt() {
+        val statusBarDp = 42.5f   // the strip the phone frame reserves
+        val headerBandDp = 52f    // GratisApp's header band
+        val spaceAboveBody = statusBarDp + headerBandDp
+        val measuredInPicture = 109.6f
+        val expectedPadding = measuredInPicture - spaceAboveBody
+        assertEquals(
+            "the Projects field's top padding must be the picture's position MINUS the space above the body",
+            expectedPadding, ProjectSpec.SearchTopDp, 0.1f
+        )
+        // and the two together must land on the reference's number
+        assertEquals(
+            "padding + space above the body must equal reference 22's 109.6 dp",
+            measuredInPicture, ProjectSpec.SearchTopDp + spaceAboveBody, 0.1f
+        )
+    }
+}

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Only the two values the XML layer needs; every other colour lives in Kotlin (ui/theme/Color.kt) so
+         there is one place to change a token. These two are copied from app/css/theme.css. -->
+    <color name="gratis_page_light">#F9F9F7</color>
+    <color name="gratis_page_dark">#151515</color>
+</resources>
