@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ic_voice: the waveform glyph on the composer's white voice disc.
+
+  REDRAWN 2026-12-17 from the owner's own Claude recording, because the old shape did not match and he said
+  so: "The right voice buttons icon is also not matching Claude."
+
+  MEASURED on his screenshot (1080x2400 px at 2.7551 px per dp). The disc is 99 px = 35.93 dp across and the
+  glyph inside it is FIVE bars, symmetric, short-medium-tall-medium-short, with round caps:
+    bar width      4 px = 1.45 dp each
+    heights        6, 20, 50, 20, 6 px = 2.18, 7.26, 18.15, 7.26, 2.18 dp
+    pitch          11.5 px = 4.17 dp centre to centre
+    total ink      50 x 50 px = 18.15 x 18.15 dp
+
+  The old glyph drew the same five bars but only 14.1 of a 24 viewBox, and the caller sized the box to
+  20 dp - so the ink came out at 11.75 dp against the reference's 18.15 dp. It was 65 % of the size it
+  should have been, which is exactly why it read as "not matching" rather than "wrong shape".
+
+  This view box is drawn so the INK FILLS 24 x 24 units. Callers therefore size the box to 18.15 dp and the
+  ink comes out right by construction, with no magic factor to remember.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- outer bars: 2.18 dp of the 18.15 dp ink = 2.88 units tall, so a 0.966 unit line plus caps -->
+    <path
+        android:pathData="M0.9585,11.517 L0.9585,12.483"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.917"
+        android:strokeLineCap="round" />
+    <!-- middle bars: 7.26 dp = 9.60 units -->
+    <path
+        android:pathData="M6.4715,8.1585 L6.4715,15.8415"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.917"
+        android:strokeLineCap="round" />
+    <!-- centre bar: 18.15 dp = the full 24 units -->
+    <path
+        android:pathData="M11.9845,0.9585 L11.9845,23.0415"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.917"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M17.4975,8.1585 L17.4975,15.8415"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.917"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M23.0105,11.517 L23.0105,12.483"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.917"
+        android:strokeLineCap="round" />
+</vector>

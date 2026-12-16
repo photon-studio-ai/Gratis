@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The window theme does almost nothing on purpose: MainActivity calls enableEdgeToEdge() and Compose
+         paints every pixel. The only job left here is a window background that matches the page, so the very
+         first frame is not a white flash before Compose draws. Both bar colours are transparent because the
+         page is drawn behind them; the bar ICON colours are switched at run time in MainActivity. -->
+    <style name="Theme.Gratis" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/gratis_page_dark</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+        <item name="android:enforceStatusBarContrast">false</item>
+    </style>
+</resources>

@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ic_notify_gift: a wrapped gift box, for the "Product updates" row of the Notifications screen
+  (reference 28).
+
+  ORIGINAL GRATIS GEOMETRY (AGENTS.md rule 50). What is taken from the reference is the idea - a box with a
+  vertical ribbon, a lid band, a small bow and a short gleam on the lid - and nothing else. Every coordinate
+  below is laid out on a fresh 24-unit grid.
+
+  Stroke 1.5 with round caps/joins, matching ic_notify_replies and the rest of this folder, so the two rows of
+  one card carry one line weight. The stroke colour is the same #FF000000 placeholder the other drawables use;
+  the visible colour comes from the Compose `tint`.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M3.6,8.2 H20.4 V11.4 H3.6 Z" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M5.2,11.4 V19.2 A1.2,1.2 0 0 0 6.4,20.4 H17.6 A1.2,1.2 0 0 0 18.8,19.2 V11.4" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M12,8.2 V20.4" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M12,8.2 C10.4,4.9 8.7,3.6 7.4,4.2 C5.9,4.9 6.4,7.2 8.6,8.2" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M12,8.2 C13.6,4.9 15.3,3.6 16.6,4.2 C18.1,4.9 17.6,7.2 15.4,8.2" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M6.4,9.8 H8.6" />
+</vector>

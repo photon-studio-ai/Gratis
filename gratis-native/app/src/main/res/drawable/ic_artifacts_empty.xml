@@ -1,0 +1,24 @@
+<!-- Reference 24's empty state: TWO OVERLAPPING ROUNDED RECTANGLES, the back one offset up and to the
+     right of the front one. Measured at 76.9 dp of ink in #C2C2B6, the same grey the reference's
+     text uses. Our own drawing in the same outline style as the other icons (1.5 dp stroke, round
+     joins); nothing was traced from any app. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="80dp"
+    android:height="80dp"
+    android:viewportWidth="80"
+    android:viewportHeight="80">
+    <!-- the back sheet, offset up-right -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="3"
+        android:strokeLineJoin="round"
+        android:pathData="M40,22h18a6,6 0 0 1,6 6v26a6,6 0 0 1,-6 6h-4" />
+    <!-- the front sheet, down-left -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="3"
+        android:strokeLineJoin="round"
+        android:pathData="M16,26h22a6,6 0 0 1,6 6v22a6,6 0 0 1,-6 6H16a6,6 0 0 1,-6 -6V32a6,6 0 0 1,6 -6z" />
+</vector>

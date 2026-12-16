@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ic_document: the folded-corner page on the chat header's first right-hand pill.
+
+  ADDED 2026-12-17 from the owner's Claude recording. The new chat header has THREE pills on the right, and
+  the first one carries a plain page with a folded corner - no text lines inside, unlike ic_file which has
+  two rules across the page. Measured on the owner's screenshot: the glyph is about 18.5 x 19.6 dp inside a
+  43.9 dp pill, i.e. the same optical weight as the pencil and the three dots beside it.
+
+  Original geometry for Gratis: a rounded page outline, 2 units of corner radius, with the top-right corner
+  cut and folded. Stroke 1.7 on a 24 view box, matching ic_private / ic_archive / ic_lock_small so the
+  header's line weights stay consistent.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- the page, with the top-right corner cut away for the fold -->
+    <path
+        android:pathData="M13.6,2.2 L6.4,2.2 A2.2,2.2 0 0,0 4.2,4.4 L4.2,19.6 A2.2,2.2 0 0,0 6.4,21.8 L17.6,21.8 A2.2,2.2 0 0,0 19.8,19.6 L19.8,8.4 Z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.7"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+    <!-- the fold line itself -->
+    <path
+        android:pathData="M13.6,2.2 L13.6,6.4 A2,2 0 0,0 15.6,8.4 L19.8,8.4"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.7"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+</vector>

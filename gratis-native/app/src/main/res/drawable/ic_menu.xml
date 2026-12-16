@@ -1,0 +1,27 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!--
+      REDRAWN 2026-12-17 from the owner's Claude recording and study/screenshots-v2/v2-03-chat-dark.jpg.
+      The newer Claude hamburger is TWO lines - a long one and a short one below it - not the three lines
+      this icon used to draw (three was the older 05-reply-done design). Measured on both pictures at
+      2.7551 px per dp: the long line is 18.15 dp wide at y 61.0 dp, the short one 11.61 dp wide at
+      y 69.3 dp, ink starting at x 29.0 dp. In this 24-unit view box (drawn in a 24 dp Icon centred in the
+      43.9 dp pill) that is y 7.7 and 16.2 units, x 3.85..20.05 and 3.85..13.55 with a 1.6 stroke and round
+      caps.
+    -->
+    <path
+        android:pathData="M3.85,7.7 L20.05,7.7"
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M3.85,16.2 L13.55,16.2"
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round" />
+</vector>

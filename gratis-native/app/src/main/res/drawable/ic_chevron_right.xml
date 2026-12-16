@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ic_chevron_right: a "this opens another page" arrow, for the Notifications row of the settings list.
+
+  ORIGINAL GRATIS GEOMETRY. Two straight strokes on a fresh 24-unit grid, at the same 1.5 stroke weight and
+  round caps as the rest of this folder. It carries no meaning of its own - the row's title and the whole-row
+  tap do the work - so the composable passes contentDescription = null and a screen reader hears one control.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M9,5.5 L15.5,12 L9,18.5" />
+</vector>
