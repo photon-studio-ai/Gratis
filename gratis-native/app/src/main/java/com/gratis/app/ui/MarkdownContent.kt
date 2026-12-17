@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.verticalScroll
@@ -35,6 +36,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gratis.app.ui.theme.JetBrainsMono
 import com.gratis.app.ui.theme.SourceSerif
+
+// THE LIST MARKER HANGS TO THE LEFT OF THE TEXT. MEASURED on
+// study/owner-2026-12-17/claude-chat.jpg (1080x2400, 2.7551 px/dp):
+//   - paragraph text starts at x=115 px = 41.7 dp;
+//   - bullet TEXT starts at the SAME 41.7 dp, so a list line is NOT indented;
+//   - the bullet DOT sits at x=80 px = 29.0 dp, i.e. 41.7 - 29.0 = 12.7 dp to the LEFT of the text.
+// A Row with the marker first (the old shape) pushed the text right by the marker width plus an 8 dp
+// gap, which is the defect this fixes. So the text keeps the paragraph's x and only the marker moves,
+// by Modifier.offset - offset does not change layout width, so the list gets no leading column and the
+// dot draws into the container's own left padding (42 dp inset - 13 dp = 29 dp, still clear of the edge).
+// 13 dp is the rounded 12.7 dp measurement.
+private val ListMarkerHang = (-13).dp
 
 internal sealed interface MarkdownBlock {
     data class Paragraph(val text: String, val heading: Int = 0) : MarkdownBlock
@@ -137,13 +150,22 @@ fun MarkdownContent(text: String, onCopyCode: (String) -> Unit = {}) {
                     Text(parseInlineMarkdown(block.text), style = headingStyle)
                 }
                 is MarkdownBlock.ListItem -> {
-                    androidx.compose.foundation.layout.Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(block.marker, style = MaterialTheme.typography.bodyLarge)
-                        Text(parseInlineMarkdown(block.text), style = MaterialTheme.typography.bodyLarge.copy(
-                            fontFamily = SourceSerif, fontSize = 17.3.sp, lineHeight = 25.8.sp
-                        ))
+                    // Hanging indent, not an indented list: the content sits at the paragraph's own x
+                    // (so the reply reads as one straight left edge) and the marker hangs beside it in
+                    // the gutter. Box is the shape that makes this exact - the two Texts share the same
+                    // top-left origin, and only the marker is shifted by the negative offset.
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            parseInlineMarkdown(block.text),
+                            style = MaterialTheme.typography.bodyLarge.copy(
+                                fontFamily = SourceSerif, fontSize = 17.3.sp, lineHeight = 25.8.sp
+                            )
+                        )
+                        Text(
+                            block.marker,
+                            modifier = Modifier.offset(x = ListMarkerHang),
+                            style = MaterialTheme.typography.bodyLarge
+                        )
                     }
                 }
                 is MarkdownBlock.Code -> {

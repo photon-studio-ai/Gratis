@@ -22,7 +22,12 @@ package com.gratis.app.ui
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -86,6 +91,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.unit.sp
 import com.gratis.app.data.NativePreferences
 import com.gratis.app.data.ProviderCatalog
@@ -132,10 +138,13 @@ internal fun GratisComposer(
     projectName: String = "None",
     projects: List<ProjectChoice> = emptyList(),
     onSelectProject: (String?) -> Unit = {},
-    // The white voice disc is a SECOND, different action from the mic. The mic dictates into the
-    // field for review; this one listens and sends what it heard at once (the "voice mode" the white
-    // waveform disc means in the reference). Two real actions, never two buttons doing one thing.
-    onVoiceSend: (String) -> Unit = {},
+    // THE TWO VOICE CONTROLS ARE TWO FEATURES (owner, 2026-12-17), never two buttons for one job:
+    //  - the grey MIC dictates into the field, with live partial words and continuous listening;
+    //  - the white WAVEFORM disc opens VOICE MODE: talk to the AI, it answers out loud, then listens again.
+    onMicDictate: () -> Unit = {},
+    onDictationStop: () -> Unit = {},
+    onDictationCancel: () -> Unit = {},
+    onOpenVoiceMode: () -> Unit = {},
     // The owner's new-chat recording shows what happens when a new chat is created: the composer takes
     // focus and the keyboard comes up, so the user can start typing at once. A one-shot flag, cleared by
     // onAutoFocusDone so returning to the chat later does not steal focus again.
@@ -151,10 +160,10 @@ internal fun GratisComposer(
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val focusRequester = remember { FocusRequester() }
-    // Dictation into the field (the grey mic disc).
-    val startVoice = rememberVoiceStartAction(voice, onVoiceText, onVoiceError)
-    // Listen-and-send (the white waveform disc).
-    val startVoiceSend = rememberVoiceStartAction(voice, onVoiceSend, onVoiceError)
+    // Both voice controls need the microphone permission; one helper asks at tap time and only then runs
+    // the action (checkSelfPermission is an IPC, so it never runs during composition).
+    val startDictation = rememberMicAction(onMicDictate, onVoiceError)
+    val startVoiceMode = rememberMicAction(onOpenVoiceMode, onVoiceError)
     // One-shot autofocus for a brand-new chat: focus the field and raise the keyboard, exactly as the
     // owner's new-chat recording shows. Keyed on the flag so it runs once and never on re-entry.
     LaunchedEffect(autoFocus) {
@@ -184,19 +193,30 @@ internal fun GratisComposer(
     // host reports the keyboard closed on an empty draft, focus is dropped below, so the card folds back
     // to its resting 52 dp row instead of sitting half-open.
     val isExpanded = (expanded || draft.isNotEmpty() || fieldFocused) && !streaming
-    val shape = RoundedCornerShape(if (isExpanded) 24.dp else 26.dp)
+    // The corner radius used to JUMP between 26 and 24 dp in one frame; it now moves with the card.
+    val corner by animateDpAsState(
+        targetValue = if (isExpanded) 24.dp else 26.dp,
+        animationSpec = tween(ComposerOpenMs),
+        label = "composer corner"
+    )
+    val shape = RoundedCornerShape(corner)
 
     // ONE progress value drives the whole opening motion, so the field, the chip and the card cannot
     // disagree mid-animation. 0 = resting, 1 = focused.
+    //
+    // A SPRING, NOT A CONSTANT-RATE TWEEN (owner, 2026-12-17: the animation quality is not the same). A
+    // tween arrives at a fixed rate and stops, which reads as mechanical; a critically damped spring leaves
+    // fast and settles softly, which is how the reference composer moves with the keyboard. It lands inside
+    // the 120-220 ms band and never overshoots the measured height, so nothing clips.
     val progress by animateFloatAsState(
         targetValue = if (isExpanded) 1f else 0f,
-        animationSpec = tween(if (isExpanded) ComposerOpenMs else ComposerCloseMs),
+        animationSpec = spring(dampingRatio = 0.92f, stiffness = 520f),
         label = "composer open progress"
     )
     val targetHeight = if (isExpanded) (FocusedBaseDp + measuredLineCount * LineDp).dp else RestingHeightDp.dp
     val cardHeight by animateDpAsState(
         targetValue = targetHeight,
-        animationSpec = tween(ComposerOpenMs),
+        animationSpec = spring(dampingRatio = 0.95f, stiffness = 480f),
         label = "composer card height"
     )
     // The text field's own box: it slides from the single resting row up to the focused top row and
@@ -267,26 +287,13 @@ internal fun GratisComposer(
                 .testTag("composer_pill")
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                if (voice.recording) {
-                    // Recording replaces the text field but keeps the card itself. When the card is
-                    // expanded the controls take the bottom row (reference 16); when it is collapsed the
-                    // controls ARE the single row (reference 15).
-                    VoiceRecordingRow(
-                        voice = voice,
-                        // Cancel only ends the dictation. The field is not composed yet at this
-                        // instant, so it must NOT be asked for focus here (that would throw); the next
-                        // tap on the card restores the keyboard in the normal way.
-                        onCancel = { voice.cancelListening() },
-                        onStop = { voice.stopListening() },
-                        onSend = onSend,
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
-                    )
-                } else {
-                    // THE TEXT FIELD LIVES IN EVERY STATE. It is not swapped between two compositions,
-                    // because a re-created BasicTextField loses focus - and losing focus closes the
-                    // keyboard that caused the expansion in the first place. It slides instead.
+                // THE TEXT FIELD IS NOT RE-CREATED BETWEEN STATES. A new BasicTextField would lose focus,
+                // and losing focus is what closes the keyboard that opened the card. It slides instead.
+                // While dictating it is READ-ONLY but still visible in the expanded card (reference 16),
+                // because the owner watches his words appear; the collapsed recording row (reference 15)
+                // has no text row at all.
+                val showField = !voice.recording || isExpanded
+                if (showField) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -305,6 +312,7 @@ internal fun GratisComposer(
                             },
                             singleLine = !isExpanded,
                             maxLines = if (isExpanded) 6 else 1,
+                            readOnly = voice.recording,
                             keyboardOptions = KeyboardOptions(
                                 capitalization = KeyboardCapitalization.Sentences,
                                 imeAction = ImeAction.Send
@@ -325,12 +333,9 @@ internal fun GratisComposer(
                                     contentAlignment = if (isExpanded) Alignment.TopStart else Alignment.CenterStart
                                 ) {
                                     if (draft.isEmpty()) {
-                                        // ONE placeholder in both resting and focused states, which is what the
-                                        // owner's newest screenshot shows (the composer reads the same words
-                                        // whether the keyboard is up or down). It is also the honest string now
-                                        // that a real mic sits in the row: the old "Reply or hold to talk"
-                                        // promised a hold gesture that no control performed. While a reply is
-                                        // arriving the words change to "Reply to Gratis" (reference 04).
+                                        // One placeholder in both states, which is what the owner's newest
+                                        // screenshot shows. "Reply or hold to talk" promised a hold gesture
+                                        // that no control performed; while a reply streams the words change.
                                         Text(
                                             text = if (streaming) "Reply to Gratis" else "Chat with Gratis",
                                             color = PlaceholderInk,
@@ -345,7 +350,27 @@ internal fun GratisComposer(
                             }
                         )
                     }
+                }
 
+                if (voice.recording) {
+                    // References 15 and 16: the recording controls sit in the SAME slot as the normal
+                    // controls row. The host owns the draft: cancel restores the words from before the
+                    // dictation, stop keeps everything heard.
+                    VoiceRecordingRow(
+                        voice = voice,
+                        onCancel = onDictationCancel,
+                        onStop = onDictationStop,
+                        // Sending straight from the recording row stops the microphone first; otherwise the
+                        // recogniser would keep appending words to a draft that has already been sent.
+                        onSend = {
+                            voice.cancelDictation()
+                            onSend()
+                        },
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
+                    )
+                } else {
                     // THE BOTTOM ROW. It is the SAME row in both states; only the chip appears beside
                     // the plus, which is why the mic and the white disc never move while the card opens.
                     Row(
@@ -365,16 +390,13 @@ internal fun GratisComposer(
                             onPickImage = onPickImage,
                             onTakePhoto = onTakePhoto
                         )
-                        // THE CHIP GROWS OUT OF THE PLUS. In the owner's recording the model pill is not
-                        // there at rest and slides/fades in beside the plus as the keyboard comes up,
-                        // instead of popping into place. expandHorizontally from the start edge is what
-                        // makes it read as the plus "opening" into the chip.
+                        // THE CHIP GROWS OUT OF THE PLUS as the keyboard comes up, instead of popping in.
                         AnimatedVisibility(
                             visible = isExpanded,
                             enter = expandHorizontally(
                                 expandFrom = Alignment.Start,
-                                animationSpec = tween(ComposerOpenMs)
-                            ) + fadeIn(animationSpec = tween(ComposerOpenMs)),
+                                animationSpec = spring(dampingRatio = 0.9f, stiffness = 600f)
+                            ) + fadeIn(animationSpec = tween(160)),
                             exit = shrinkHorizontally(
                                 shrinkTowards = Alignment.Start,
                                 animationSpec = tween(ComposerCloseMs)
@@ -386,18 +408,17 @@ internal fun GratisComposer(
                             }
                         }
                         Spacer(Modifier.weight(1f))
-                        // THE MIC IS BACK, AND IT IS A DIFFERENT ACTION FROM THE WHITE DISC.
-                        // The owner's screenshot shows both discs; the white one morphs to the send arrow
-                        // when there is text, so the mic owns dictation and the white disc owns
-                        // listen-and-send. The earlier build deleted the mic, which is why the composer
-                        // looked incomplete.
+                        // THE GREY MIC DICTATES. It is not a second send button: it starts continuous
+                        // dictation with live partial words, which is the feature the owner said was still
+                        // broken.
                         ComposerMic(
-                            onClick = startVoice,
+                            onClick = startDictation,
                             modifier = Modifier.testTag("mic_input")
                         )
                         Spacer(Modifier.width(12.dp))
-                        // The right-hand disc: waveform at rest (listen-and-send), clay send when there is
-                        // text, grey stop while a reply streams. It morphs - fill crossfades, glyph scales.
+                        // THE WHITE DISC OPENS VOICE MODE (talk to the AI, it answers out loud, then it
+                        // listens again). Once there is text it becomes the clay send arrow; while a reply
+                        // streams it is the grey stop. Its slot never moves.
                         val hasDraft = draft.isNotBlank()
                         ComposerActionDisc(
                             streaming = streaming,
@@ -406,7 +427,7 @@ internal fun GratisComposer(
                                 when {
                                     streaming -> onStop()
                                     hasDraft -> onSend()
-                                    else -> startVoiceSend()
+                                    else -> startVoiceMode()
                                 }
                             },
                             modifier = Modifier.testTag(
@@ -441,6 +462,28 @@ internal fun GratisComposer(
             preferences = preferences,
             onDismiss = { modelMenu = false }
         )
+    }
+}
+
+/**
+ * Ask for the microphone only at the moment of a tap, then run the action. The permission check is an
+ * IPC, so doing it during composition would put a binder call on the main thread for a value that only
+ * matters when the button is pressed.
+ */
+@Composable
+private fun rememberMicAction(action: () -> Unit, onDenied: (String) -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted -> if (granted) action() else onDenied("Microphone permission was not granted.") }
+    return {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            action()
+        } else {
+            launcher.launch(Manifest.permission.RECORD_AUDIO)
+        }
     }
 }
 

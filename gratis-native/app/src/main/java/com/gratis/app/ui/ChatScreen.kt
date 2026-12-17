@@ -97,6 +97,7 @@ import com.gratis.app.data.SecureKeyStore
 import com.gratis.app.data.OfflineStream
 import java.util.UUID
 import com.gratis.app.data.VoiceController
+import com.gratis.app.data.VoiceModeController
 import com.gratis.app.ui.theme.GratisPalette
 import com.gratis.app.ui.theme.SourceSerif
 import androidx.compose.runtime.DisposableEffect
@@ -416,6 +417,60 @@ fun ChatScreen(
         }
     }
 
+    // ---- VOICE: DICTATION AND VOICE MODE -------------------------------------------------------
+    // The grey mic DICTATES with live partial words and continuous listening; the white disc opens
+    // VOICE MODE, where the reply is spoken and then it listens again. The owner was explicit that these
+    // are two different features, so they have two different state machines here.
+    var dictationBase by remember { mutableStateOf("") }
+    var dictationHeard by remember { mutableStateOf("") }
+
+    fun joinDictation(partial: String): String = listOf(dictationBase.trim(), dictationHeard.trim(), partial.trim())
+        .filter(String::isNotBlank)
+        .joinToString(" ")
+
+    fun startDictation() {
+        dictationBase = draft
+        dictationHeard = ""
+        voice.startDictation(
+            onPartial = { partial -> draft = joinDictation(partial) },
+            onSegment = { segment ->
+                dictationHeard = listOf(dictationHeard, segment).filter(String::isNotBlank).joinToString(" ")
+                draft = joinDictation("")
+            },
+            onFailure = { message -> error = message }
+        )
+    }
+
+    // The conversation controller is created AFTER send() so its callback can reuse the real send path.
+    // Its remember has no keys on purpose: the callbacks only touch remember-backed state.
+    val voiceMode = remember(voice) {
+        VoiceModeController(voice) { spoken ->
+            if (spoken.isNotBlank()) {
+                draft = spoken
+                send()
+            }
+        }
+    }
+
+    // When a reply finishes (streaming goes false), voice mode speaks it and then listens again. It
+    // ignores replies it did not ask for (awaitingReply is false), so a normal typed chat cannot make the
+    // phone talk.
+    LaunchedEffect(streaming, messages) {
+        if (!streaming) {
+            val lastReply = messages.lastOrNull { it.role == "assistant" }?.text.orEmpty()
+            if (lastReply.isNotBlank()) {
+                // Speak the WORDS, not the markdown: a code fence read out as backticks is noise. The
+                // on-screen reply stays exactly as written; only the spoken copy is cleaned.
+                val spoken = lastReply
+                    .replace(Regex("```[\\s\\S]*?```"), " A code block is on screen. ")
+                    .replace(Regex("[`*_#>]"), " ")
+                    .replace(Regex("\\s+"), " ")
+                    .trim()
+                voiceMode.deliverReply(spoken)
+            }
+        }
+    }
+
     if (approvalMessage.isNotBlank()) {
         AlertDialog(
             onDismissRequest = {
@@ -682,17 +737,16 @@ fun ChatScreen(
             preferences = preferences,
             voice = voice,
             onVoiceText = { spoken -> draft = listOf(draft.trim(), spoken).filter { it.isNotBlank() }.joinToString(" ") },
-            // The white waveform disc listens and sends at once ("voice mode"); the grey mic
-            // dictates into the field for review. Assigning the draft first and then calling send()
-            // is safe because `draft` is a MutableState delegate read inside send() at call time.
-            onVoiceSend = { spoken ->
-                if (spoken.isNotBlank()) {
-                    draft = spoken
-                    send()
-                }
-            },
             onVoiceError = { error = it },
-            expanded = keyboardOpen || draft.isNotBlank(),
+            // LEFT (mic): dictation into the field. RIGHT (white disc): live voice mode.
+            onMicDictate = { startDictation() },
+            onDictationStop = { voice.stopDictation() },
+            onDictationCancel = {
+                voice.cancelDictation()
+                draft = dictationBase
+            },
+            onOpenVoiceMode = { voiceMode.open() },
+            expanded = keyboardOpen || draft.isNotBlank() || voice.recording,
             autoFocus = autoFocusComposer,
             onAutoFocusDone = onComposerAutoFocused,
             projectName = currentProjectName,
@@ -708,6 +762,16 @@ fun ChatScreen(
             }
         )
 
+        if (voiceMode.open) {
+            VoiceModeOverlay(
+                phase = voiceMode.phase,
+                wave = voiceMode.wave,
+                heard = voiceMode.heard,
+                reply = voiceMode.reply,
+                error = voiceMode.error,
+                onClose = { voiceMode.close() }
+            )
+        }
     }
 }
 
@@ -921,7 +985,18 @@ private fun MessageBubble(
                             backgroundColor = GratisPalette.SelectionHandle.copy(alpha = 0.4f)
                         )
                     ) {
-                        SelectionContainer(modifier = Modifier.testTag("reply_selectable")) {
+                        // MEASURED ON THE OWNER'S 2026-12-17 PICTURE (1080x2400, 2.7551 px/dp):
+                        // a normal reply paragraph starts at x 115 px = 41.7 dp, while the action row
+                        // stays at 63 px = 22.9 dp and the disclaimer at 58 px = 21.1 dp. So the TEXT
+                        // column is inset an extra 21 dp on the left and ~7 dp on the right (wrap edge
+                        // ~370 dp); the row and the notice below it are NOT part of that inset. The
+                        // existing 4 dp bubble inset plus 21 = 41 dp, and 4 + 7 = 11 from the 392 edge
+                        // leaves the text ending at 371 dp.
+                        SelectionContainer(
+                            modifier = Modifier
+                                .padding(start = 21.dp, end = 7.dp)
+                                .testTag("reply_selectable")
+                        ) {
                             MarkdownContent(message.text, onCopyCode = onCopyCode)
                         }
                     }

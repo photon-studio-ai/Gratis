@@ -3,10 +3,13 @@ package com.gratis.app.data
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -19,9 +22,18 @@ import kotlin.math.pow
 // (study/screenshots/15-dictation-recording-dark.jpg and 16-dictation-keyboard-dark.jpg) show a whole
 // recording row - cancel disc, live waveform, stop disc - replacing the composer while dictation runs.
 // A row like that may only be drawn from state that is real, so `recording` and `wave` are published
-// here, straight from SpeechRecognizer's own callbacks, and the composer reads them. Before this, the
-// only visible change while dictating was an icon tint swap on one 36 dp disc (ui/VoiceControls.kt),
-// because nothing outside that disc could know that listening had started.
+// here, straight from SpeechRecognizer's own callbacks, and the composer reads them.
+//
+// TWO ENGINES, ONE MIC.
+//  - [startDictation] is CONTINUOUS. Android's recogniser ends a session at the first pause, so a
+//    dictation used to die after one sentence. This engine takes each finished segment, hands it to the
+//    composer, and immediately starts a fresh recogniser while `recording` stays true, so the row does
+//    not flicker on every pause. Partial results are published as they arrive, so the words appear while
+//    the owner is still speaking.
+//  - [speak] is the reply voice. It reports completion back to the caller, because the live voice mode
+//    (VoiceModeController) has to know when it may listen again.
+// [startListening] / [stopListening] / [cancelListening] remain as thin wrappers with their old one-shot
+// behaviour, so the existing mic button, composer row and read-aloud action keep working unchanged.
 //
 // THE WAVEFORM IS REAL AMPLITUDE, NOT AN ANIMATION - AND IT NO LONGER RUNS FLAT. Android's
 // RecognitionListener.onRmsChanged reports the actual RMS level of the microphone buffer, and this class
@@ -38,6 +50,7 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
     private var recognizer: SpeechRecognizer? = null
     private var textToSpeech: TextToSpeech? = TextToSpeech(appContext, this)
     private var ttsReady = false
+
     private val lastLevel = FloatArray(WAVE_BARS)
 
     /**
@@ -47,7 +60,47 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
      */
     private var peak = 0f
 
-    /** True from the moment the recogniser accepts startListening until it ends, fails or is cancelled. */
+    private val mainHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
+
+    /** True while a dictation is running, across every automatic recogniser restart. */
+    private var dictating = false
+
+    /** Set by [stopDictation]: no more restarts, the last result is still wanted. */
+    private var stopRequested = false
+
+    /** The legacy [startListening] contract: deliver one segment and end. */
+    private var oneShot = false
+
+    /**
+     * Bumped every time a recogniser is created or destroyed. Callbacks carry the session they belong
+     * to, so a late callback from a destroyed recogniser cannot restart or end the live one.
+     */
+    private var sessionId = 0
+
+    private var onPartialSink: ((String) -> Unit)? = null
+    private var onSegmentSink: ((String) -> Unit)? = null
+    private var onFailureSink: ((String) -> Unit)? = null
+
+    /** The one reply that is being spoken, and what to tell the caller when it ends. */
+    private var speechDone: (() -> Unit)? = null
+    private var speechUtteranceId: String? = null
+    private var utteranceSeq = 0L
+
+    /**
+     * Declared before the engine so it exists even if a device reports readiness immediately, and
+     * installed once instead of on every reply.
+     */
+    private val speechProgress = object : UtteranceProgressListener() {
+        override fun onStart(utteranceId: String?) = Unit
+
+        override fun onDone(utteranceId: String?) = completeSpeech(utteranceId)
+
+        override fun onError(utteranceId: String?) = completeSpeech(utteranceId)
+
+        override fun onStop(utteranceId: String?, interrupted: Boolean) = completeSpeech(utteranceId)
+    }
+
+    /** True from the moment the recogniser accepts startListening until the dictation really ends. */
     var recording by mutableStateOf(false)
         private set
 
@@ -61,113 +114,350 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
 
     fun isRecognitionAvailable(): Boolean = SpeechRecognizer.isRecognitionAvailable(appContext)
 
-    fun startListening(onText: (String) -> Unit, onFailure: (String) -> Unit): Boolean {
+    /**
+     * The continuous dictation engine. Partials arrive while the owner speaks, each finished segment
+     * arrives as it is recognised, and a pause restarts the recogniser instead of ending the dictation.
+     * Returns false when there is no recogniser or it could not be started.
+     */
+    fun startDictation(
+        onPartial: (String) -> Unit,
+        onSegment: (String) -> Unit,
+        onFailure: (String) -> Unit
+    ): Boolean = startDictation(onPartial, onSegment, onFailure, oneShot = false)
+
+    /**
+     * The shared engine. [oneShot] exists only to keep the old [startListening] contract - one segment,
+     * then done - without giving the public entry point a flag no caller should pass.
+     */
+    private fun startDictation(
+        onPartial: (String) -> Unit,
+        onSegment: (String) -> Unit,
+        onFailure: (String) -> Unit,
+        oneShot: Boolean
+    ): Boolean {
         if (!isRecognitionAvailable()) {
-            onFailure("Speech recognition is not available on this device.")
+            onFailure(SPEECH_UNAVAILABLE_MESSAGE)
             return false
         }
         // This cancel also resets the gain and the history, so a new dictation starts from a clean peak
         // and an empty row instead of inheriting the last take's loudness or bars.
-        cancelListening()
-        return try {
-            val speech = SpeechRecognizer.createSpeechRecognizer(appContext)
-            recognizer = speech
-            speech.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) {
-                    recording = true
-                }
-                override fun onBeginningOfSpeech() = Unit
-                override fun onRmsChanged(rmsdB: Float) {
-                    // A sample that arrives after the owner pressed stop (or after our own cancel) is
-                    // not wanted: the row is closing, and letting a late loud sample land would paint
-                    // one more full-height frame on the way out.
-                    if (!recording) return
-                    // Real microphone level, mapped LINEARLY IN dB and gated at the silence floor.
-                    // Android documents rmsdB as "usually between -2 and 10 dB", with -2 dB being
-                    // silence. The old map was an exponential, 1 - exp(-db / 8), which squeezed
-                    // everything from 8 dB to 25 dB into 0.78..0.94: a narrow band at the top, so every
-                    // bar looked the same height and the row read as frozen while he spoke. This map is
-                    // straight, so a 3 dB louder syllable is a genuinely taller bar, and everything at
-                    // or below 0 dB (room tone, breath) is exact silence rather than 0.22:
-                    //
-                    //   rmsdB     0     4     8    12    16    20+
-                    //   level     0  0.22  0.44  0.67  0.89  1.00
-                    //
-                    // pushLevel() then auto-gains this against the recent peak, so the bars swing
-                    // through the row instead of clipping flat at the top.
-                    val aboveSilence = (rmsdB - SILENCE_DB).coerceIn(0f, LEVEL_SPAN_DB)
-                    pushLevel(aboveSilence / LEVEL_SPAN_DB)
-                }
-                override fun onBufferReceived(buffer: ByteArray?) = Unit
-                override fun onEndOfSpeech() = Unit
-                override fun onEvent(eventType: Int, params: Bundle?) = Unit
-                override fun onPartialResults(partialResults: Bundle?) = Unit
-                override fun onResults(results: Bundle?) {
-                    val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                    if (text.isNullOrBlank()) onFailure("No speech was recognized.") else onText(text)
-                    cancelListening()
-                }
-                override fun onError(error: Int) {
-                    onFailure(errorMessage(error))
-                    cancelListening()
-                }
-            })
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
-                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
-            }
-            speech.startListening(intent)
-            // onReadyForSpeech normally flips `recording`, but not every implementation calls it. Setting
-            // it here as well means the row appears as soon as the request is accepted; the callbacks
-            // below are what end it.
-            recording = true
-            true
-        } catch (_: Exception) {
-            cancelListening()
-            onFailure("Could not start speech recognition.")
-            false
-        }
+        cancelDictation()
+        this.oneShot = oneShot
+        onPartialSink = onPartial
+        onSegmentSink = onSegment
+        onFailureSink = onFailure
+        dictating = true
+        stopRequested = false
+        // onReadyForSpeech normally flips `recording`, but not every implementation calls it. Setting
+        // it here as well means the row appears as soon as the request is accepted.
+        recording = true
+
+        if (launchRecognizer()) return true
+        onFailure("Could not start speech recognition.")
+        finishDictation()
+        return false
     }
 
+    /** Old one-shot dictation: one recognised sentence, then the session ends. */
+    fun startListening(onText: (String) -> Unit, onFailure: (String) -> Unit): Boolean =
+        startDictation({}, onText, onFailure, oneShot = true)
+
     /**
-     * Finish dictation and keep the words. This asks the recogniser to stop capturing and deliver
-     * onResults, which hands the transcript to the caller's onText. It does NOT destroy the recogniser,
-     * because destroying it is what throws the pending result away - that is what [cancelListening] is for.
+     * Finish the dictation and keep the words. Restarts stop here, the recogniser is asked to deliver its
+     * last result, and `recording` stays true until that result arrives (or the attempt fails).
      */
-    fun stopListening() {
-        if (!recording) return
-        recording = false
-        // THE FALL. onRmsChanged stops being delivered as soon as the recogniser stops capturing, and
-        // without this the row kept its last heights - a wall of full bars that looked frozen at the
-        // moment the owner pressed stop. Two zero samples shrink the 0.75/0.25 blend to about a
-        // sixteenth of its height (a 25 dp bar falls to about 6 dp), so if one more frame is drawn while
-        // the row leaves it already looks at rest. The history is kept on purpose: cancelListening(),
-        // which every result and error path reaches, clears it completely. There is no timer behind this
-        // - it is two samples, pushed once, here.
-        pushLevel(0f)
-        pushLevel(0f)
+    fun stopDictation() {
+        if (!recording && !dictating) return
+        stopRequested = true
+        // A restart that has not fired yet has no recogniser to deliver anything, so there is nothing to
+        // wait for: finish now rather than leaving the recording row up with nothing behind it.
+        mainHandler.removeCallbacksAndMessages(null)
+        val current = recognizer
+        if (current == null) {
+            finishDictation()
+            return
+        }
         try {
-            recognizer?.stopListening()
+            current.stopListening()
         } catch (_: Exception) {
-            cancelListening()
+            finishDictation()
         }
     }
 
     /** Throw the dictation away. The X disc in reference 15 does this. */
-    fun cancelListening() {
-        recognizer?.let {
-            try { it.cancel() } catch (_: Exception) { }
-            it.destroy()
-        }
-        recognizer = null
+    fun cancelDictation() {
+        dictating = false
+        stopRequested = false
+        oneShot = false
+        mainHandler.removeCallbacksAndMessages(null)
+        destroyRecognizer()
         recording = false
+        onPartialSink = null
+        onSegmentSink = null
+        onFailureSink = null
         resetWave()
     }
 
+    /** Legacy alias with the old name and the new continuous meaning. */
+    fun stopListening() {
+        stopDictation()
+    }
+
+    /** Legacy alias with the old name and the new continuous meaning. */
+    fun cancelListening() {
+        cancelDictation()
+    }
+
     /**
-     * Forget the gain and every bar. cancelListening() calls it, and startListening() calls
-     * cancelListening() first, so a session can neither inherit the last take's peak nor leave a wall of
+     * Speak a reply and report completion on the main thread, so a caller can start listening again.
+     * The callback ALWAYS runs: a blank text, a missing engine or a failed request must not leave the
+     * caller waiting for a voice that will never start.
+     */
+    fun speak(text: String, onDone: () -> Unit = {}) {
+        val tts = textToSpeech
+        if (text.isBlank() || !ttsReady || tts == null) {
+            mainHandler.post { onDone() }
+            return
+        }
+        val id = "gratis-speak-" + (++utteranceSeq)
+        speechUtteranceId = id
+        speechDone = onDone
+        val queued = try {
+            tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id)
+        } catch (_: Exception) {
+            TextToSpeech.ERROR
+        }
+        if (queued != TextToSpeech.SUCCESS) {
+            val done = speechDone
+            speechDone = null
+            speechUtteranceId = null
+            mainHandler.post { done?.invoke() }
+        }
+    }
+
+    fun stopSpeaking() {
+        val pending = speechDone
+        speechDone = null
+        speechUtteranceId = null
+        try {
+            textToSpeech?.stop()
+        } catch (_: Exception) {
+        }
+        // An interrupted reply is still finished as far as the caller is concerned; without this the
+        // voice mode could wait for a callback that will never come.
+        if (pending != null) mainHandler.post { pending() }
+    }
+
+    fun release() {
+        cancelDictation()
+        stopSpeaking()
+        mainHandler.removeCallbacksAndMessages(null)
+        try {
+            textToSpeech?.shutdown()
+        } catch (_: Exception) {
+        }
+        textToSpeech = null
+        ttsReady = false
+    }
+
+    override fun onInit(status: Int) {
+        ttsReady = status == TextToSpeech.SUCCESS
+        val tts = textToSpeech
+        if (ttsReady && tts != null) {
+            tts.language = Locale.getDefault()
+            tts.setOnUtteranceProgressListener(speechProgress)
+        }
+    }
+
+    // ------------------------------------------------------------------ recogniser
+
+    private fun launchRecognizer(): Boolean {
+        destroyRecognizer()
+        val session = ++sessionId
+        return try {
+            val speech = SpeechRecognizer.createSpeechRecognizer(appContext)
+            recognizer = speech
+            speech.setRecognitionListener(listener(session))
+            speech.startListening(recognizerIntent())
+            true
+        } catch (_: Exception) {
+            destroyRecognizer()
+            false
+        }
+    }
+
+    private fun recognizerIntent(): Intent =
+        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+        }
+
+    /**
+     * Destroying bumps the session first, so anything the old recogniser still tries to report is
+     * ignored instead of being mistaken for the new session's first word.
+     */
+    private fun destroyRecognizer() {
+        sessionId++
+        val current = recognizer
+        recognizer = null
+        if (current == null) return
+        try {
+            current.cancel()
+        } catch (_: Exception) {
+        }
+        try {
+            current.destroy()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun listener(session: Int): RecognitionListener = object : RecognitionListener {
+        override fun onReadyForSpeech(params: Bundle?) {
+            if (session == sessionId && dictating) recording = true
+        }
+
+        override fun onBeginningOfSpeech() = Unit
+
+        override fun onRmsChanged(rmsdB: Float) {
+            // A sample that arrives after the owner pressed stop (or after our own cancel) is not
+            // wanted: the row is closing, and letting a late loud sample land would paint one more
+            // full-height frame on the way out.
+            if (!recording || session != sessionId) return
+            // Real microphone level, mapped LINEARLY IN dB and gated at the silence floor. Android
+            // documents rmsdB as "usually between -2 and 10 dB", with -2 dB being silence. The old map
+            // was an exponential, 1 - exp(-db / 8), which squeezed everything from 8 dB to 25 dB into
+            // 0.78..0.94: a narrow band at the top, so every bar looked the same height and the row read
+            // as frozen while he spoke. This map is straight, so a 3 dB louder syllable is a genuinely
+            // taller bar, and everything at or below 0 dB (room tone, breath) is exact silence:
+            //
+            //   rmsdB     0     4     8    12    16    20+
+            //   level     0  0.22  0.44  0.67  0.89  1.00
+            //
+            // pushLevel() then auto-gains this against the recent peak, so the bars swing through the
+            // row instead of clipping flat at the top.
+            val aboveSilence = (rmsdB - SILENCE_DB).coerceIn(0f, LEVEL_SPAN_DB)
+            pushLevel(aboveSilence / LEVEL_SPAN_DB)
+        }
+
+        override fun onBufferReceived(buffer: ByteArray?) = Unit
+
+        // onResults is the only end that matters: it arrives after the engine has finalised the words,
+        // so waiting for it here is what keeps a trailing syllable from being cut off.
+        override fun onEndOfSpeech() = Unit
+
+        override fun onEvent(eventType: Int, params: Bundle?) = Unit
+
+        override fun onPartialResults(partialResults: Bundle?) {
+            if (session != sessionId || !dictating || stopRequested) return
+            val text = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                ?.firstOrNull()
+            if (!text.isNullOrBlank()) onPartialSink?.invoke(text)
+        }
+
+        override fun onResults(results: Bundle?) {
+            if (session != sessionId) return
+            handleResults(results)
+        }
+
+        override fun onError(error: Int) {
+            if (session != sessionId) return
+            handleError(error)
+        }
+    }
+
+    private fun handleResults(results: Bundle?) {
+        if (!dictating) return
+        val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+        if (!text.isNullOrBlank()) {
+            onSegmentSink?.invoke(text)
+        } else if (oneShot) {
+            onFailureSink?.invoke("No speech was recognized.")
+            finishDictation()
+            return
+        }
+        // The segment callback could have ended or cancelled the session; do not restart a dead one.
+        if (!dictating) return
+        if (oneShot || stopRequested) {
+            finishDictation()
+        } else {
+            scheduleRestart()
+        }
+    }
+
+    private fun handleError(error: Int) {
+        if (!dictating) return
+        if (oneShot) {
+            onFailureSink?.invoke(errorMessage(error))
+            finishDictation()
+            return
+        }
+        when (error) {
+            // A pause, a cough or a quiet room is not a failure to the owner: keep the dictation open
+            // and give the recogniser a fresh session instead of showing an error in the composer.
+            SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+                if (stopRequested) finishDictation() else scheduleRestart()
+            else -> {
+                // The owner's own stop can come back as a plain cancellation. That is the end of the
+                // take, not a failure, so it must not put an error in the composer.
+                if (stopRequested && error == SpeechRecognizer.ERROR_CLIENT) {
+                    finishDictation()
+                    return
+                }
+                onFailureSink?.invoke(errorMessage(error))
+                finishDictation()
+            }
+        }
+    }
+
+    private fun scheduleRestart() {
+        destroyRecognizer()
+        mainHandler.removeCallbacksAndMessages(null)
+        mainHandler.postDelayed({
+            if (dictating && !stopRequested) {
+                if (!launchRecognizer()) {
+                    onFailureSink?.invoke("Speech recognition stopped and could not restart.")
+                    finishDictation()
+                }
+            }
+        }, RESTART_DELAY_MS)
+    }
+
+    private fun finishDictation() {
+        val wasRecording = recording
+        dictating = false
+        stopRequested = false
+        oneShot = false
+        mainHandler.removeCallbacksAndMessages(null)
+        destroyRecognizer()
+        // THE FALL: two zero samples shrink the 0.75/0.25 blend to about a sixteenth of its height, so a
+        // row that is leaving already looks at rest. There is no timer behind this - it is two samples,
+        // pushed once, here.
+        if (wasRecording) {
+            pushLevel(0f)
+            pushLevel(0f)
+        }
+        recording = false
+        onPartialSink = null
+        onSegmentSink = null
+        onFailureSink = null
+    }
+
+    // ------------------------------------------------------------------ text to speech
+
+    private fun completeSpeech(utteranceId: String?) {
+        if (utteranceId == null || utteranceId != speechUtteranceId) return
+        val done = speechDone ?: return
+        speechDone = null
+        speechUtteranceId = null
+        mainHandler.post { done() }
+    }
+
+    // ------------------------------------------------------------------ waveform
+
+    /**
+     * Forget the gain and every bar. cancelDictation() calls it, and startDictation() calls
+     * cancelDictation() first, so a session can neither inherit the last take's peak nor leave a wall of
      * bars behind.
      */
     private fun resetWave() {
@@ -198,33 +488,12 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
         wave = lastLevel.copyOf()
     }
 
-    fun speak(text: String) {
-        if (text.isNotBlank() && ttsReady) {
-            textToSpeech?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "gratis-reply")
-        }
-    }
-
-    fun stopSpeaking() {
-        textToSpeech?.stop()
-    }
-
-    fun release() {
-        cancelListening()
-        textToSpeech?.stop()
-        textToSpeech?.shutdown()
-        textToSpeech = null
-    }
-
-    override fun onInit(status: Int) {
-        ttsReady = status == TextToSpeech.SUCCESS
-        if (ttsReady) textToSpeech?.language = Locale.getDefault()
-    }
-
     private fun errorMessage(code: Int): String = when (code) {
         SpeechRecognizer.ERROR_AUDIO -> "Microphone audio error."
         SpeechRecognizer.ERROR_CLIENT -> "Speech recognition was cancelled."
         SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission is required."
-        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Speech recognition needs a working network connection."
+        SpeechRecognizer.ERROR_NETWORK,
+        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Speech recognition needs a working network connection."
         SpeechRecognizer.ERROR_NO_MATCH -> "No speech was recognized."
         SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Speech recognition is busy. Try again."
         SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No speech was heard."
@@ -234,6 +503,12 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
     companion object {
         /** Reference 15 and 16 both draw exactly 32 bars in the waveform. */
         const val WAVE_BARS = 32
+
+        /** The sentence the voice mode shows when this device has no speech recogniser at all. */
+        const val SPEECH_UNAVAILABLE_MESSAGE = "Speech recognition is not available on this device."
+
+        /** How long the engine waits after a finished segment before opening a fresh recogniser. */
+        private const val RESTART_DELAY_MS = 250L
 
         /** The rolling gain reference forgets 10 % of its height per microphone callback. */
         private const val PEAK_DECAY = 0.90f

@@ -85,7 +85,9 @@ class ChatScreenUiTest {
         onPickFile: () -> Unit = {},
         onPickImage: () -> Unit = {},
         onTakePhoto: () -> Unit = {},
-        onSend: () -> Unit = {}
+        onSend: () -> Unit = {},
+        onMicDictate: () -> Unit = {},
+        onOpenVoiceMode: () -> Unit = {}
     ) {
         compose.setContent {
             GratisTheme(darkTheme = true) {
@@ -104,6 +106,8 @@ class ChatScreenUiTest {
                             voice = voice,
                             onVoiceText = { draft.value = listOf(draft.value.trim(), it).filter(String::isNotBlank).joinToString(" ") },
                             onVoiceError = {},
+                            onMicDictate = onMicDictate,
+                            onOpenVoiceMode = onOpenVoiceMode,
                             expanded = expanded.value
                         )
                     }
@@ -298,6 +302,28 @@ class ChatScreenUiTest {
         compose.waitForIdle()
         compose.onNodeWithTag("send_message").performClick()
         assertEquals(1, sends)
+    }
+
+    @Test
+    fun micDictatesAndWhiteDiscOpensVoiceModeAsTwoDifferentActions() {
+        val context = ApplicationProvider.getApplicationContext<android.app.Application>()
+        org.robolectric.Shadows.shadowOf(context).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        val draft = mutableStateOf("")
+        val expanded = mutableStateOf(false)
+        var dictates = 0
+        var voiceModes = 0
+        setComposerContent(
+            draft, expanded, NativePreferences(context), VoiceController(context),
+            onMicDictate = { dictates++ },
+            onOpenVoiceMode = { voiceModes++ }
+        )
+        compose.waitForIdle()
+        compose.onNodeWithTag("mic_input").performClick()
+        assertEquals("the grey mic must start dictation", 1, dictates)
+        assertEquals("dictation must not open voice mode", 0, voiceModes)
+        compose.onNodeWithTag("voice_waveform").performClick()
+        assertEquals("the white disc must open voice mode", 1, voiceModes)
+        assertEquals("voice mode must not also dictate", 1, dictates)
     }
 
     @Test
