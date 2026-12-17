@@ -6,6 +6,21 @@
          A normal permission: granted at install, no runtime prompt. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- ANDROID 11+ PACKAGE VISIBILITY. THIS IS WHY THE MIC COULD LOOK BROKEN.
+         From API 30 an app cannot see every installed service by default. Both the recogniser
+         (SpeechRecognizer.isRecognitionAvailable) and the text-to-speech engines are services owned by
+         other packages, so without the two queries below they can be INVISIBLE to Gratis: the app then
+         reports "Speech recognition is not available on this device" and the voice mode cannot speak,
+         even though the phone supports both. These are declarations of intent, not permissions. -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"

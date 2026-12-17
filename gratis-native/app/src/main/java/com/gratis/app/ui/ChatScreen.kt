@@ -768,7 +768,9 @@ fun ChatScreen(
                 wave = voiceMode.wave,
                 heard = voiceMode.heard,
                 reply = voiceMode.reply,
-                error = voiceMode.error,
+                // A failed send reports on the chat screen; while the panel is up it must be visible
+                // THERE, or the owner would sit on "Thinking…" with the reason hidden behind it.
+                error = voiceMode.error.ifBlank { error },
                 onClose = { voiceMode.close() }
             )
         }
