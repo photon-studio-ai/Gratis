@@ -73,6 +73,7 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
     private var callbacksSinceStart = 0
     private var startAttempts = 0
     private var lastCallbackAt = 0L
+    private var dictationStartedAt = 0L
 
     /**
      * Bumped every time a recogniser is created or destroyed. Callbacks carry the session they belong
@@ -155,6 +156,7 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
         // onReadyForSpeech normally flips `recording`, but not every implementation calls it. Setting
         // it here as well means the row appears as soon as the request is accepted.
         recording = true
+        dictationStartedAt = SystemClock.elapsedRealtime()
         armLiveness()
 
         if (launchRecognizer()) return true
@@ -173,6 +175,11 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
      */
     fun stopDictation() {
         if (!recording && !dictating) return
+        // DEBOUNCE THE FIRST 400 ms. The stop square sits in the same slot the mic occupied, so an
+        // impatient second tap right after starting lands on it. In the owner's recording that second tap
+        // was what queued a stop five seconds before the take closed. A take shorter than 400 ms cannot
+        // contain a word, so ignoring a stop that early can never lose speech.
+        if (SystemClock.elapsedRealtime() - dictationStartedAt < STOP_DEBOUNCE_MS) return
         stopRequested = true
         // THE ROW CLOSES NOW, NOT WHEN THE RECOGNISER DECIDES TO ANSWER. The owner's video showed the
         // take staying on screen for FIVE SECONDS after a stop and then closing on the next final
@@ -628,6 +635,9 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
 
         /** The sentence the voice mode shows when this device has no speech recogniser at all. */
         const val SPEECH_UNAVAILABLE_MESSAGE = "Speech recognition is not available on this device."
+
+        /** A stop this soon after the start is the second half of an impatient double tap. */
+        private const val STOP_DEBOUNCE_MS = 400L
 
         /** No callback of any kind for this long means the take's engine has gone silent. */
         private const val LIVENESS_TIMEOUT_MS = 3_000L
