@@ -423,6 +423,8 @@ fun ChatScreen(
     // are two different features, so they have two different state machines here.
     var dictationBase by remember { mutableStateOf("") }
     var dictationHeard by remember { mutableStateOf("") }
+    // The word the recogniser is still revising. Claude draws it in grey after the committed words.
+    var dictationInterim by remember { mutableStateOf("") }
 
     fun joinDictation(partial: String): String = listOf(dictationBase.trim(), dictationHeard.trim(), partial.trim())
         .filter(String::isNotBlank)
@@ -431,10 +433,15 @@ fun ChatScreen(
     fun startDictation() {
         dictationBase = draft
         dictationHeard = ""
+        dictationInterim = ""
         voice.startDictation(
-            onPartial = { partial -> draft = joinDictation(partial) },
+            onPartial = { partial ->
+                dictationInterim = partial
+                draft = joinDictation(partial)
+            },
             onSegment = { segment ->
                 dictationHeard = listOf(dictationHeard, segment).filter(String::isNotBlank).joinToString(" ")
+                dictationInterim = ""
                 draft = joinDictation("")
             },
             onFailure = { message -> error = message }
@@ -753,9 +760,12 @@ fun ChatScreen(
             onDictationStop = { voice.stopDictation() },
             onDictationCancel = {
                 voice.cancelDictation()
+                dictationInterim = ""
                 draft = dictationBase
             },
             onOpenVoiceMode = { voiceMode.open() },
+            dictationCommitted = joinDictation(""),
+            dictationInterim = dictationInterim,
             expanded = keyboardOpen || draft.isNotBlank() || voice.recording,
             autoFocus = autoFocusComposer,
             onAutoFocusDone = onComposerAutoFocused,

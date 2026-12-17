@@ -186,13 +186,8 @@ fun VoiceRecordingRow(
                 modifier = Modifier.size(12.dp)
             )
         }
-        // The gap between the X disc and the first bar is MEASURED and it is not a guess: the reference
-        // leaves 63 px = 22.87 dp there, while the gap on the other side is only 35 px = 12.70 dp. So the
-        // group is laid out from a measured left inset and the remaining space falls on the right, which
-        // lands the 32 bars on the reference's own x 228..747; centring the group instead put it about
-        // 5 dp too far left. 23 dp is that measured inset on the app's own dp grid.
-        Spacer(Modifier.width(23.dp))
-        // The waveform takes the rest of the row; its bars start at its left edge.
+        // The clip shows the waveform CENTRED between the X disc and the stop disc, so the group is
+        // centred inside the space that is left rather than pressed against the X.
         LiveWaveform(
             levels = wave,
             modifier = Modifier
@@ -215,15 +210,17 @@ fun VoiceRecordingRow(
             )
         }
         Spacer(Modifier.width(12.dp))
+        // THE SEND DISC IS WHITE WITH A DARK ARROW in the owner's own Claude recording, not the clay
+        // arrow the typed composer uses. Same 36 dp slot and the same action (send what was heard).
         RecordingDiscButton(
             onClick = onSend,
-            fill = com.gratis.app.ui.theme.GratisPalette.Accent,
+            fill = Color(0xFFF5F5F3),
             tag = "voice_send"
         ) {
             Icon(
                 painterResource(com.gratis.app.R.drawable.ic_send),
                 contentDescription = "Send message",
-                tint = Color.White,
+                tint = Color(0xFF20201E),
                 modifier = Modifier.size(18.dp)
             )
         }
@@ -281,20 +278,22 @@ fun LiveWaveform(
     val ink = RecordingInk
     androidx.compose.foundation.Canvas(modifier = modifier) {
         if (levels.isEmpty()) return@Canvas
-        val barWidth = 3.dp.toPx()
-        val pitch = 5.99.dp.toPx()
+        // MEASURED ON THE OWNER'S CLIP (1080x2400, 2.7551 px/dp): 21 bars, 2.9 dp wide, 6.2 dp pitch,
+        // a 129 dp group CENTRED between the X and the stop disc. The newest samples are drawn; the
+        // history keeps 32 so the group has something to scroll through. Silent samples stay at the 5 dp
+        // resting height, so a pause is a quiet line, not a vanished one.
+        val barWidth = 2.9.dp.toPx()
+        val pitch = 6.2.dp.toPx()
         val count = levels.size
-        // Bars start at the canvas's left edge, because the measured 23 dp inset before the first bar is
-        // already applied by the row's spacer. Left-aligned, not centred: the reference's group starts at
-        // a fixed inset from the cancel disc and ends where it ends.
-        val startX = barWidth / 2f
+        val visible = minOf(count, 21)
+        val groupWidth = (visible - 1) * pitch + barWidth
+        val startX = (size.width - groupWidth) / 2f + barWidth / 2f
         val minHeight = 5.dp.toPx()
         val maxHeight = 25.dp.toPx()
         val centre = size.height / 2f
         val radius = barWidth / 2f
-        for (i in 0 until count) {
-            // The controller hands us 0f..1f; clamping keeps a bad sample from drawing past the band.
-            val level = levels[i].coerceIn(0f, 1f)
+        for (i in 0 until visible) {
+            val level = levels[count - visible + i].coerceIn(0f, 1f)
             val h = (minHeight + (maxHeight - minHeight) * level).coerceAtMost(size.height)
             val x = startX + i * pitch
             drawRoundRect(

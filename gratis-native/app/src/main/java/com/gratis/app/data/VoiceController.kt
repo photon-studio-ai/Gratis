@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -62,6 +63,15 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
 
     /** The legacy [startListening] contract: deliver one segment and end. */
     private var oneShot = false
+
+    /**
+     * A recogniser that accepts startListening but never calls back is not "listening", it is dead. The
+     * clip of Claude's mic shows one continuous take for 10+ seconds; this watchdog is what makes sure a
+     * silent start cannot leave the row up with nothing behind it. It only fires when NO callback has
+     * arrived since the last start, so a normal pause between words can never trip it.
+     */
+    private var callbacksSinceStart = 0
+    private var startAttempts = 0
 
     /**
      * Bumped every time a recogniser is created or destroyed. Callbacks carry the session they belong
@@ -140,6 +150,7 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
         onFailureSink = onFailure
         dictating = true
         stopRequested = false
+        startAttempts = 0
         // onReadyForSpeech normally flips `recording`, but not every implementation calls it. Setting
         // it here as well means the row appears as soon as the request is accepted.
         recording = true
@@ -271,16 +282,39 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
     private fun launchRecognizer(): Boolean {
         destroyRecognizer()
         val session = ++sessionId
+        callbacksSinceStart = 0
         return try {
             val speech = SpeechRecognizer.createSpeechRecognizer(appContext)
             recognizer = speech
             speech.setRecognitionListener(listener(session))
             speech.startListening(recognizerIntent())
+            armStartWatchdog()
             true
         } catch (_: Exception) {
             destroyRecognizer()
             false
         }
+    }
+
+    /**
+     * If THREE seconds pass after a start with no callback at all, the recogniser did not really start.
+     * Try a fresh one (at most three times), then close with an honest message instead of a silent row.
+     */
+    private fun armStartWatchdog() {
+        mainHandler.postDelayed({
+            if (!dictating || stopRequested) return@postDelayed
+            if (callbacksSinceStart > 0) return@postDelayed
+            startAttempts++
+            if (startAttempts <= MAX_START_ATTEMPTS) {
+                if (!launchRecognizer()) {
+                    onFailureSink?.invoke("Speech recognition stopped and could not restart.")
+                    finishDictation()
+                }
+            } else {
+                onFailureSink?.invoke("Speech recognition is not responding. Try again.")
+                finishDictation()
+            }
+        }, START_WATCHDOG_MS)
     }
 
     private fun recognizerIntent(): Intent =
@@ -294,6 +328,11 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
      * Destroying bumps the session first, so anything the old recogniser still tries to report is
      * ignored instead of being mistaken for the new session's first word.
      */
+    private fun markCallback(): Int {
+        callbacksSinceStart++
+        return callbacksSinceStart
+    }
+
     private fun destroyRecognizer() {
         sessionId++
         val current = recognizer
@@ -311,12 +350,14 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
 
     private fun listener(session: Int): RecognitionListener = object : RecognitionListener {
         override fun onReadyForSpeech(params: Bundle?) {
+            callbacksSinceStart = markCallback()
             if (session == sessionId && dictating) recording = true
         }
 
         override fun onBeginningOfSpeech() = Unit
 
         override fun onRmsChanged(rmsdB: Float) {
+            callbacksSinceStart = markCallback()
             // A sample that arrives after the owner pressed stop (or after our own cancel) is not
             // wanted: the row is closing, and letting a late loud sample land would paint one more
             // full-height frame on the way out.
@@ -360,6 +401,7 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
         override fun onEvent(eventType: Int, params: Bundle?) = Unit
 
         override fun onPartialResults(partialResults: Bundle?) {
+            callbacksSinceStart = markCallback()
             if (session != sessionId || !dictating || stopRequested) return
             val text = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 ?.firstOrNull()
@@ -367,11 +409,13 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
         }
 
         override fun onResults(results: Bundle?) {
+            callbacksSinceStart = markCallback()
             if (session != sessionId) return
             handleResults(results)
         }
 
         override fun onError(error: Int) {
+            callbacksSinceStart = markCallback()
             if (session != sessionId) return
             handleError(error)
         }
@@ -418,14 +462,18 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
                 // the service itself hiccuped: replace this one instance, keep the dictation open
                 if (stopRequested) finishDictation() else scheduleRestart(fresh = true)
             else -> {
-                // The owner's own stop can come back as a plain cancellation. That is the end of the
-                // take, not a failure, so it must not put an error in the composer.
-                if (stopRequested && error == SpeechRecognizer.ERROR_CLIENT) {
+                // NOTHING ELSE ENDS THE TAKE WHILE THE OWNER IS DICTATING. He has reported "it still
+                // stops" twice; the only error that can genuinely end dictation is a missing
+                // permission, because no retry can fix that. A network, server or engine error is
+                // retried with a fresh recogniser after a short pause, and the row stays up so he can
+                // press X himself. A recogniser that keeps failing leaves a row he can cancel - which
+                // is visible - instead of a row that silently vanishes.
+                if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                    onFailureSink?.invoke(errorMessage(error))
                     finishDictation()
-                    return
+                } else {
+                    scheduleRestart(fresh = true, delayMs = ERROR_RESTART_DELAY_MS)
                 }
-                onFailureSink?.invoke(errorMessage(error))
-                finishDictation()
             }
         }
     }
@@ -441,7 +489,7 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
      * already being heard, with no visible gap. Only a recogniser that reports CLIENT/BUSY/AUDIO is
      * replaced, because those mean the service itself is unhappy.
      */
-    private fun scheduleRestart(fresh: Boolean = false) {
+    private fun scheduleRestart(fresh: Boolean = false, delayMs: Long = 0L) {
         mainHandler.removeCallbacksAndMessages(null)
         mainHandler.postDelayed({
             if (!dictating || stopRequested) return@postDelayed
@@ -453,7 +501,7 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
                 onFailureSink?.invoke("Speech recognition stopped and could not restart.")
                 finishDictation()
             }
-        }, if (fresh) FRESH_RESTART_DELAY_MS else RESTART_DELAY_MS)
+        }, if (delayMs > 0L) delayMs else if (fresh) FRESH_RESTART_DELAY_MS else RESTART_DELAY_MS)
     }
 
     private fun finishDictation() {
@@ -535,17 +583,22 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
         /** A recogniser that reported CLIENT/BUSY/AUDIO is replaced, with a little more room. */
         private const val FRESH_RESTART_DELAY_MS = 150L
 
-        /**
-         * Room tone stops here. Android reports about -2 dB for silence and 2..5 dB for a quiet room;
-         * below 6 dB nothing is drawn at all, which is what "it takes noises as sound" asked for.
-         */
-        private const val GATE_DB = 6f
+        /** A network/server error is retried on a fresh recogniser after this pause. */
+        private const val ERROR_RESTART_DELAY_MS = 600L
+
 
         /**
-         * This level and louder fills the bar. 6..32 dB leaves real headroom above a normal phone voice,
-         * so a loud syllable cannot pin the whole history to the top (the old auto-gain did exactly that
-         * and read as "it stops when I speak").
+         * Room tone stops here. Android reports about -2 dB for silence; below 3 dB nothing is drawn,
+         * which is what "it takes noises as sound" asked for. Kept LOW on purpose: a 6 dB gate silenced
+         * phones whose recogniser reports quiet speech, which then looked like the row had stopped.
          */
-        private const val FULL_DB = 32f
+        private const val GATE_DB = 3f
+
+        /**
+         * This level and louder fills the bar. 3..24 dB leaves headroom above a normal phone voice, so a
+         * loud syllable cannot pin the whole history to the top (the old auto-gain did exactly that and
+         * read as "it stops when I speak").
+         */
+        private const val FULL_DB = 24f
     }
 }

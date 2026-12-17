@@ -84,6 +84,9 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -108,6 +111,9 @@ private val ChipFill = Color(0xFF2F2F2D)
 private val VoiceFill = Color(0xFFF5F5F3)
 private val PlaceholderInk = Color(0xFF969590)
 private val MutedInk = Color(0xFFAAA9A4)
+
+/** The word the recogniser is still revising, from the owner's Claude clip: dark grey. */
+private val DictationInterimInk = Color(0xFF6E6D69)
 
 // The measured resting/focused geometry, in dp. Every number is from the two reference pictures:
 // card 52 / 100 tall, controls 36, text line 24, 8 dp card padding, 12 dp plus->text gap (resting)
@@ -145,6 +151,10 @@ internal fun GratisComposer(
     onDictationStop: () -> Unit = {},
     onDictationCancel: () -> Unit = {},
     onOpenVoiceMode: () -> Unit = {},
+    // The live transcript while dictating: committed words (white) and the interim words the recogniser
+    // is still revising (grey), exactly the two-tone line Claude's own recording shows.
+    dictationCommitted: String = "",
+    dictationInterim: String = "",
     // The owner's new-chat recording shows what happens when a new chat is created: the composer takes
     // focus and the keyboard comes up, so the user can start typing at once. A one-shot flag, cleared by
     // onAutoFocusDone so returning to the chat later does not steal focus again.
@@ -299,7 +309,7 @@ internal fun GratisComposer(
                 // While dictating it is READ-ONLY but still visible in the expanded card (reference 16),
                 // because the owner watches his words appear; the collapsed recording row (reference 15)
                 // has no text row at all.
-                val showField = !voice.recording || isExpanded
+                val showField = !voice.recording
                 if (showField) {
                     Box(
                         modifier = Modifier
@@ -360,6 +370,46 @@ internal fun GratisComposer(
                 }
 
                 if (voice.recording) {
+                    // THE LIVE TRANSCRIPT, two tones, from the owner's own Claude clip: committed words
+                    // are near-white, the word still being revised is dark grey, and a caret follows.
+                    // It sits exactly where the composer's text sits, so the card does not move when the
+                    // take starts - only its controls change.
+                    if (isExpanded) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = fieldStart, end = fieldEnd, top = fieldTop)
+                                .height(fieldHeight)
+                                .testTag("dictation_transcript")
+                        ) {
+                            androidx.compose.foundation.layout.Row(
+                                verticalAlignment = Alignment.Top,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = androidx.compose.ui.text.buildAnnotatedString {
+                                        append(dictationCommitted)
+                                        if (dictationInterim.isNotBlank()) {
+                                            withStyle(
+                                                androidx.compose.ui.text.SpanStyle(color = DictationInterimInk)
+                                            ) { append(dictationInterim) }
+                                        }
+                                    },
+                                    style = ComposerText,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .padding(top = 3.dp, start = 1.dp)
+                                        .size(width = 1.6.dp, height = 19.dp)
+                                        .background(MaterialTheme.colorScheme.onSurface, RoundedCornerShape(1.dp))
+                                )
+                            }
+                        }
+                    }
                     // References 15 and 16: the recording controls sit in the SAME slot as the normal
                     // controls row. The host owns the draft: cancel restores the words from before the
                     // dictation, stop keeps everything heard.
