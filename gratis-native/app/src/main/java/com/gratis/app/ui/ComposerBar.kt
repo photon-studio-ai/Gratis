@@ -169,6 +169,9 @@ internal fun GratisComposer(
     var fieldFocused by remember { mutableStateOf(false) }
     var fieldValue by remember { mutableStateOf(TextFieldValue(draft, selection = TextRange(draft.length))) }
     var measuredLineCount by remember { mutableStateOf(1) }
+    // How many lines the live transcript currently wraps to. The take card GROWS with it, exactly as the
+    // owner's clip does (100 dp at one line, 150 dp at three), instead of forcing one line.
+    var dictationLines by remember { mutableStateOf(1) }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val focusRequester = remember { FocusRequester() }
@@ -229,7 +232,8 @@ internal fun GratisComposer(
         ),
         label = "composer open progress"
     )
-    val targetHeight = if (isExpanded) (FocusedBaseDp + measuredLineCount * LineDp).dp else RestingHeightDp.dp
+    val activeLines = if (voice.recording) dictationLines else measuredLineCount
+    val targetHeight = if (isExpanded) (FocusedBaseDp + activeLines * LineDp).dp else RestingHeightDp.dp
     val cardHeight by animateDpAsState(
         targetValue = targetHeight,
         animationSpec = tween(
@@ -243,7 +247,7 @@ internal fun GratisComposer(
     val fieldTop = (8f + 8f * progress).dp
     val fieldStart = (CollapsedTextStartDp + (14f - CollapsedTextStartDp) * progress).dp
     val fieldEnd = (CollapsedTextEndDp + (14f - CollapsedTextEndDp) * progress).dp
-    val fieldHeight = (36f + ((measuredLineCount * LineDp) - 36f) * progress).dp
+    val fieldHeight = (36f + ((activeLines * LineDp) - 36f) * progress).dp
 
     LaunchedEffect(draft) {
         if (fieldValue.text != draft) {
@@ -384,42 +388,32 @@ internal fun GratisComposer(
                                 .height(fieldHeight)
                                 .testTag("dictation_transcript")
                         ) {
-                            // The line SCROLLS to the newest words instead of ellipsising them away: a
-                            // dictation that hides the word being said would look broken. One line, like
-                            // the clip, with the caret pinned after the grey interim word.
-                            val transcriptScroll = rememberScrollState()
-                            LaunchedEffect(dictationCommitted, dictationInterim) {
-                                // Instant, not animated: partials arrive several times a second and an
-                                // animation that restarts on every word would lag behind the voice.
-                                transcriptScroll.scrollTo(transcriptScroll.maxValue)
-                            }
-                            androidx.compose.foundation.layout.Row(
-                                verticalAlignment = Alignment.Top,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(transcriptScroll)
-                            ) {
-                                Text(
-                                    text = androidx.compose.ui.text.buildAnnotatedString {
-                                        append(dictationCommitted)
-                                        if (dictationInterim.isNotBlank()) {
-                                            withStyle(
-                                                androidx.compose.ui.text.SpanStyle(color = DictationInterimInk)
-                                            ) { append(dictationInterim) }
-                                        }
-                                    },
-                                    style = ComposerText,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .padding(top = 3.dp, start = 1.dp)
-                                        .size(width = 1.6.dp, height = 19.dp)
-                                        .background(MaterialTheme.colorScheme.onSurface, RoundedCornerShape(1.dp))
-                                )
-                            }
+                            // THE LIVE TRANSCRIPT WRAPS AND THE CARD GROWS. Measured in the clip: 100 dp
+                            // at one line, 150.6 dp at three, with a caret after the grey in-progress
+                            // word. The bar character is appended inside the same annotated string, so
+                            // it follows the last line wherever it wraps to.
+                            Text(
+                                text = androidx.compose.ui.text.buildAnnotatedString {
+                                    append(dictationCommitted)
+                                    if (dictationInterim.isNotBlank()) {
+                                        withStyle(
+                                            androidx.compose.ui.text.SpanStyle(color = DictationInterimInk)
+                                        ) { append(dictationInterim) }
+                                    }
+                                    withStyle(
+                                        androidx.compose.ui.text.SpanStyle(
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    ) { append("|") }
+                                },
+                                style = ComposerText,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 6,
+                                overflow = TextOverflow.Ellipsis,
+                                onTextLayout = { result ->
+                                    dictationLines = result.lineCount.coerceIn(1, 6)
+                                }
+                            )
                         }
                     }
                     // References 15 and 16: the recording controls sit in the SAME slot as the normal
