@@ -243,8 +243,10 @@ internal fun AddToChatSheet(
                     .height(55.94.dp)
                     .clip(RoundedCornerShape(27.97.dp))
                     .background(AddSheetSurfaceFill)
-                    .padding(horizontal = 12.dp)
-                    .testTag("add_web_search_row"),
+                    // The tag is BEFORE the row's content padding on purpose: it names the whole 368.40 dp
+                    // row (left edge 12 dp), not the 12 dp-inset content box inside it.
+                    .testTag("add_web_search_row")
+                    .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 AddSheetIconPlate(R.drawable.ic_web)

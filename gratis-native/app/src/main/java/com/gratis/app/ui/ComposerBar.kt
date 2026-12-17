@@ -257,7 +257,9 @@ internal fun GratisComposer(
                 // focus requester to act on and requesting focus would be meaningless. The press
                 // animation still plays - the tap simply has nothing to focus until dictation ends.
                 .gratisTap {
-                    if (isExpanded || !voice.recording) {
+                    // NEVER request focus while dictating: the text field is not in the composition
+                    // then, and asking a FocusRequester with no attached node throws.
+                    if (!voice.recording) {
                         focusRequester.requestFocus()
                         keyboard?.show()
                     }
@@ -271,10 +273,10 @@ internal fun GratisComposer(
                     // controls ARE the single row (reference 15).
                     VoiceRecordingRow(
                         voice = voice,
-                        onCancel = {
-                            voice.cancelListening()
-                            if (isExpanded) focusRequester.requestFocus()
-                        },
+                        // Cancel only ends the dictation. The field is not composed yet at this
+                        // instant, so it must NOT be asked for focus here (that would throw); the next
+                        // tap on the card restores the keyboard in the normal way.
+                        onCancel = { voice.cancelListening() },
                         onStop = { voice.stopListening() },
                         onSend = onSend,
                         modifier = Modifier

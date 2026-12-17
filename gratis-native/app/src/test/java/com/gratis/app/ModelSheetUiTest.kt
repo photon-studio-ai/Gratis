@@ -19,6 +19,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -260,8 +261,7 @@ class ModelSheetUiTest {
         assertPixelNear(Color(0xFF151515), "more_models", 2f, 2f)
         assertPixelNear(Color(0xFF20201E), "more_models", 10f, 10f)
         // The current value is its own node and reads the stored effort, capitalised.
-        compose.onNodeWithTag("effort_current", useUnmergedTree = true).assertExists()
-        compose.onNodeWithText("Medium", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("effort_current", useUnmergedTree = true).assertTextEquals("Medium")
     }
 
     @Test
