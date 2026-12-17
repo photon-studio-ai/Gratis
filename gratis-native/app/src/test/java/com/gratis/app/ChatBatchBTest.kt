@@ -236,11 +236,11 @@ class ChatBatchBTest {
         // costs some match on the OLDER 05 screen and gains it on the newer one - stated, not hidden.
         val bitmap = captureNode("message_user")
         val fill = bitmap.getPixel(bitmap.width / 2, 4)
-        val expected = intArrayOf(0x17, 0x29, 0x3B)
+        val expected = intArrayOf(0x2C, 0x2C, 0x2A)
         val actual = intArrayOf((fill shr 16) and 0xFF, (fill shr 8) and 0xFF, fill and 0xFF)
         for (channel in 0..2) {
             assertTrue(
-                "bubble fill channel $channel is ${actual[channel]}, newest reference #17293B allows 6",
+                "bubble fill channel $channel is ${actual[channel]}, neutral grey #2C2C2A allows 6",
                 abs(actual[channel] - expected[channel]) <= 6
             )
         }

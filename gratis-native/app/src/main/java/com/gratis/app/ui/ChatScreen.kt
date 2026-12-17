@@ -911,7 +911,12 @@ private fun MessageBubble(
                         // MEASURED 2026-12-06: the v2 reference's bubble is BLUE-TINTED #17293B, and that
                         // is a design change rather than a colour cast - the page and the code card in the
                         // SAME picture are perfectly neutral (blue-minus-red = 0) while the bubble is +36.
-                        Modifier.background(GratisPalette.UserBubbleV2, RoundedCornerShape(11.dp))
+                        // NEUTRAL BUBBLE, NOT THE OLD BLUE TINT. The newest reference (the owner's own
+                        // 2026-12-17 recording of the current app) is a neutral grey interface, and the
+                        // project's palette rule allows no blue outside code blocks. This is the measured
+                        // grey the older reference also carried (#2C2C2A), so the chat reads as one palette
+                        // again while the layout is unchanged.
+                        Modifier.background(GratisPalette.UserBubble, RoundedCornerShape(11.dp))
                     } else {
                         Modifier
                     }

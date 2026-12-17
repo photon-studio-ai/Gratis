@@ -1,7 +1,11 @@
 package com.gratis.app.data
 
 import android.content.Context
+import android.content.ContentValues
 import android.content.Intent
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -74,6 +78,15 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
     private var startAttempts = 0
     private var lastCallbackAt = 0L
     private var dictationStartedAt = 0L
+
+    /**
+     * A human-readable record of one take, written to Downloads as `gratis-mic-log.txt` when the take
+     * ends. It exists because the microphone can only be proven on a real phone: after one press, the log
+     * says whether the engine started, what partials and finals arrived, which errors came, why the take
+     * ended, and the text that was handed to the composer. No audio is stored, only event names and words.
+     */
+    private val takeLog = StringBuilder()
+    private var lastPartialLogged = ""
 
     /**
      * Bumped every time a recogniser is created or destroyed. Callbacks carry the session they belong
@@ -157,6 +170,9 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
         // it here as well means the row appears as soon as the request is accepted.
         recording = true
         dictationStartedAt = SystemClock.elapsedRealtime()
+        takeLog.setLength(0)
+        lastPartialLogged = ""
+        logTake("start")
         armLiveness()
 
         if (launchRecognizer()) return true
@@ -181,6 +197,7 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
         // contain a word, so ignoring a stop that early can never lose speech.
         if (SystemClock.elapsedRealtime() - dictationStartedAt < STOP_DEBOUNCE_MS) return
         stopRequested = true
+        logTake("stop")
         // THE ROW CLOSES NOW, NOT WHEN THE RECOGNISER DECIDES TO ANSWER. The owner's video showed the
         // take staying on screen for FIVE SECONDS after a stop and then closing on the next final
         // result - which looked exactly like "it stops by itself" (and a second tap on the stop slot,
@@ -404,6 +421,7 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
     private fun listener(session: Int): RecognitionListener = object : RecognitionListener {
         override fun onReadyForSpeech(params: Bundle?) {
             callbacksSinceStart = markCallback()
+            logTake("ready")
             if (session == sessionId && dictating) recording = true
         }
 
@@ -458,7 +476,13 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
             if (session != sessionId || !dictating || stopRequested) return
             val text = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 ?.firstOrNull()
-            if (!text.isNullOrBlank()) onPartialSink?.invoke(text)
+            if (!text.isNullOrBlank()) {
+                if (text != lastPartialLogged) {
+                    lastPartialLogged = text
+                    logTake("partial", text)
+                }
+                onPartialSink?.invoke(text)
+            }
         }
 
         override fun onResults(results: Bundle?) {
@@ -478,6 +502,7 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
         if (!dictating) return
         val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
         if (!text.isNullOrBlank()) {
+            logTake("result", text)
             onSegmentSink?.invoke(text)
         } else if (oneShot) {
             onFailureSink?.invoke("No speech was recognized.")
@@ -500,6 +525,7 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
             finishDictation()
             return
         }
+        logTake("error", errorName(error))
         when (error) {
             // A pause, a cough, a quiet room, or the recogniser's own bus/client hiccup is NOT a
             // failure to the owner. This is the "it still stops when I speak" fix: some devices emit
@@ -563,6 +589,57 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
         }, if (delayMs > 0L) delayMs else if (fresh) FRESH_RESTART_DELAY_MS else RESTART_DELAY_MS)
     }
 
+    private fun logTake(tag: String, detail: String = "") {
+        val ms = if (dictationStartedAt == 0L) 0 else SystemClock.elapsedRealtime() - dictationStartedAt
+        takeLog.append(ms).append(" ms  ").append(tag)
+        if (detail.isNotBlank()) takeLog.append("  ").append(detail)
+        takeLog.append('\n')
+    }
+
+    /**
+     * Write the take log to Downloads through MediaStore (no storage permission is needed on API 29+).
+     * The previous file is replaced so the newest take is always the one at a stable path.
+     */
+    private fun publishTakeLog() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        val body = buildString {
+            append("Gratis mic log  ").append(java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(java.util.Date())).append('\n')
+            append("device SDK ").append(Build.VERSION.SDK_INT).append('\n')
+            append("recognition available: ").append(isRecognitionAvailable()).append('\n')
+            append("---\n")
+            append(takeLog)
+        }
+        Thread {
+            try {
+                val resolver = appContext.contentResolver
+                val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                resolver.query(
+                    collection,
+                    arrayOf(MediaStore.Downloads._ID),
+                    "${MediaStore.Downloads.DISPLAY_NAME} = ?",
+                    arrayOf(LOG_FILE_NAME),
+                    null
+                )?.use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val id = cursor.getLong(0)
+                        resolver.delete(
+                            android.content.ContentUris.withAppendedId(collection, id), null, null
+                        )
+                    }
+                }
+                val values = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, LOG_FILE_NAME)
+                    put(MediaStore.Downloads.MIME_TYPE, "text/plain")
+                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                }
+                val uri = resolver.insert(collection, values) ?: return@Thread
+                resolver.openOutputStream(uri)?.use { it.write(body.toByteArray()) }
+            } catch (_: Exception) {
+                // A diagnostic file must never crash or block the microphone.
+            }
+        }.start()
+    }
+
     private fun finishDictation() {
         val wasRecording = recording
         dictating = false
@@ -578,9 +655,11 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
             pushLevel(0f)
         }
         recording = false
+        logTake("finish")
         onPartialSink = null
         onSegmentSink = null
         onFailureSink = null
+        publishTakeLog()
     }
 
     // ------------------------------------------------------------------ text to speech
@@ -617,6 +696,19 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
         wave = lastLevel.copyOf()
     }
 
+    private fun errorName(code: Int): String = when (code) {
+        SpeechRecognizer.ERROR_AUDIO -> "ERROR_AUDIO"
+        SpeechRecognizer.ERROR_CLIENT -> "ERROR_CLIENT"
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "ERROR_INSUFFICIENT_PERMISSIONS"
+        SpeechRecognizer.ERROR_NETWORK -> "ERROR_NETWORK"
+        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "ERROR_NETWORK_TIMEOUT"
+        SpeechRecognizer.ERROR_NO_MATCH -> "ERROR_NO_MATCH"
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "ERROR_RECOGNIZER_BUSY"
+        SpeechRecognizer.ERROR_SERVER -> "ERROR_SERVER"
+        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "ERROR_SPEECH_TIMEOUT"
+        else -> "ERROR_" + code
+    }
+
     private fun errorMessage(code: Int): String = when (code) {
         SpeechRecognizer.ERROR_AUDIO -> "Microphone audio error."
         SpeechRecognizer.ERROR_CLIENT -> "Speech recognition was cancelled."
@@ -635,6 +727,9 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
 
         /** The sentence the voice mode shows when this device has no speech recogniser at all. */
         const val SPEECH_UNAVAILABLE_MESSAGE = "Speech recognition is not available on this device."
+
+        /** The diagnostic file's stable name in Downloads. */
+        private const val LOG_FILE_NAME = "gratis-mic-log.txt"
 
         /** A stop this soon after the start is the second half of an impatient double tap. */
         private const val STOP_DEBOUNCE_MS = 400L
