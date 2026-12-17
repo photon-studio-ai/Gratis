@@ -70,7 +70,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -274,24 +279,33 @@ fun LiveWaveform(
     modifier: Modifier = Modifier
 ) {
     val ink = RecordingInk
+    // SMOOTH SCROLL, measured from the owner's clip: at 20 fps the bar group moves a fraction of a bar
+    // EVERY FRAME, not one whole bar per microphone callback. We keep the same 32-sample history but
+    // animate a one-pitch shift whenever a new sample arrives, so the row glides instead of stepping.
+    val shift = remember { Animatable(0f) }
+    LaunchedEffect(levels) {
+        // A new sample slides in from the right and settles in 70 ms. Starting at +1 pitch and moving to
+        // 0 is what keeps the motion continuous: the array has already dropped its oldest bar, so the
+        // +1 offset cancels that shift and the bars do not jump backwards between samples.
+        shift.snapTo(1f)
+        shift.animateTo(0f, animationSpec = tween(durationMillis = 70, easing = LinearEasing))
+    }
     androidx.compose.foundation.Canvas(modifier = modifier) {
         if (levels.isEmpty()) return@Canvas
-        // MEASURED ON THE OWNER'S CLIP (1080x2400, 2.7551 px/dp): 21 bars, 2.9 dp wide, 6.2 dp pitch,
-        // a 129 dp group CENTRED between the X and the stop disc. The newest samples are drawn; the
-        // history keeps 32 so the group has something to scroll through. Silent samples stay at the 5 dp
-        // resting height, so a pause is a quiet line, not a vanished one.
+        // 32 bars, 2.9 dp wide, 5.8 dp pitch (measured 8 px / 16 px at 2.7551 px per dp), centred in the
+        // space between the discs. Silence is a DOT: the minimum height equals the bar width, which is
+        // what the clip's quiet tail looks like, not a 5 dp stub.
         val barWidth = 2.9.dp.toPx()
-        val pitch = 6.2.dp.toPx()
+        val pitch = 5.8.dp.toPx()
         val count = levels.size
-        val visible = minOf(count, 21)
-        val groupWidth = (visible - 1) * pitch + barWidth
-        val startX = (size.width - groupWidth) / 2f + barWidth / 2f
-        val minHeight = 5.dp.toPx()
+        val groupWidth = (count - 1) * pitch + barWidth
+        val startX = (size.width - groupWidth) / 2f + barWidth / 2f + shift.value * pitch
+        val minHeight = barWidth
         val maxHeight = 25.dp.toPx()
         val centre = size.height / 2f
         val radius = barWidth / 2f
-        for (i in 0 until visible) {
-            val level = levels[count - visible + i].coerceIn(0f, 1f)
+        for (i in 0 until count) {
+            val level = levels[i].coerceIn(0f, 1f)
             val h = (minHeight + (maxHeight - minHeight) * level).coerceAtMost(size.height)
             val x = startX + i * pitch
             drawRoundRect(

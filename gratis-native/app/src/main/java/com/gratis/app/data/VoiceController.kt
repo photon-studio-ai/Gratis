@@ -72,6 +72,7 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
      */
     private var callbacksSinceStart = 0
     private var startAttempts = 0
+    private var lastCallbackAt = 0L
 
     /**
      * Bumped every time a recogniser is created or destroyed. Callbacks carry the session they belong
@@ -154,6 +155,7 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
         // onReadyForSpeech normally flips `recording`, but not every implementation calls it. Setting
         // it here as well means the row appears as soon as the request is accepted.
         recording = true
+        armLiveness()
 
         if (launchRecognizer()) return true
         onFailure("Could not start speech recognition.")
@@ -322,6 +324,14 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            // ASK THE ENGINE NOT TO CLOSE ON A PAUSE. The owner's Claude clip is ONE take of ~19 seconds;
+            // Android's default ends a session after roughly a second of silence, which is why our take
+            // looked like it stopped to type every sentence. These extras are honoured by the Google
+            // recogniser (and ignored harmlessly by others): keep the session alive for a minute, and do
+            // not finalise merely because the speaker paused.
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 60_000L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 60_000L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1_500L)
         }
 
     /**
@@ -330,7 +340,38 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
      */
     private fun markCallback(): Int {
         callbacksSinceStart++
+        lastCallbackAt = SystemClock.elapsedRealtime()
         return callbacksSinceStart
+    }
+
+    /**
+     * Liveness. If a take is running and NO callback of any kind arrives for three seconds, the engine is
+     * not listening any more (some implementations go silent instead of reporting an error). A fresh
+     * recogniser is opened, the transcript already collected stays, and the row never closes. The check
+     * itself is cheap: one main-thread tick every 1.5 s for the duration of a take.
+     */
+    private val liveness = object : Runnable {
+        override fun run() {
+            if (!dictating || stopRequested) return
+            // Only a take that HAD callbacks can be stalled mid-way; a listener that never called back at
+            // all is the start watchdog's job, so the two can never restart each other in a loop.
+            if (callbacksSinceStart > 0 &&
+                SystemClock.elapsedRealtime() - lastCallbackAt > LIVENESS_TIMEOUT_MS
+            ) {
+                if (!launchRecognizer()) {
+                    onFailureSink?.invoke("Speech recognition stopped and could not restart.")
+                    finishDictation()
+                    return
+                }
+            }
+            mainHandler.postDelayed(this, LIVENESS_TICK_MS)
+        }
+    }
+
+    private fun armLiveness() {
+        mainHandler.removeCallbacks(liveness)
+        lastCallbackAt = SystemClock.elapsedRealtime()
+        mainHandler.postDelayed(liveness, LIVENESS_TICK_MS)
     }
 
     private fun destroyRecognizer() {
@@ -495,11 +536,17 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
             if (!dictating || stopRequested) return@postDelayed
             if (!fresh) {
                 val live = recognizer
-                if (live != null && runCatching { live.startListening(recognizerIntent()) }.isSuccess) return@postDelayed
+                if (live != null && runCatching { live.startListening(recognizerIntent()) }.isSuccess) {
+                    armLiveness()
+                    armStartWatchdog()
+                    return@postDelayed
+                }
             }
             if (!launchRecognizer()) {
                 onFailureSink?.invoke("Speech recognition stopped and could not restart.")
                 finishDictation()
+            } else {
+                armLiveness()
             }
         }, if (delayMs > 0L) delayMs else if (fresh) FRESH_RESTART_DELAY_MS else RESTART_DELAY_MS)
     }
@@ -576,6 +623,12 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
 
         /** The sentence the voice mode shows when this device has no speech recogniser at all. */
         const val SPEECH_UNAVAILABLE_MESSAGE = "Speech recognition is not available on this device."
+
+        /** No callback of any kind for this long means the take's engine has gone silent. */
+        private const val LIVENESS_TIMEOUT_MS = 3_000L
+
+        /** How often the liveness check runs during a take. */
+        private const val LIVENESS_TICK_MS = 1_500L
 
         /** No callback for this long after a start means the recogniser never really started. */
         private const val START_WATCHDOG_MS = 3_000L

@@ -389,7 +389,9 @@ internal fun GratisComposer(
                             // the clip, with the caret pinned after the grey interim word.
                             val transcriptScroll = rememberScrollState()
                             LaunchedEffect(dictationCommitted, dictationInterim) {
-                                transcriptScroll.animateScrollTo(transcriptScroll.maxValue)
+                                // Instant, not animated: partials arrive several times a second and an
+                                // animation that restarts on every word would lag behind the voice.
+                                transcriptScroll.scrollTo(transcriptScroll.maxValue)
                             }
                             androidx.compose.foundation.layout.Row(
                                 verticalAlignment = Alignment.Top,
