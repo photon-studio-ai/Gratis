@@ -409,11 +409,14 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
             // ERROR_CLIENT or ERROR_RECOGNIZER_BUSY mid-speech (audio focus, an engine restart), and
             // treating those as fatal closed the recording row in the middle of a sentence.
             SpeechRecognizer.ERROR_NO_MATCH,
-            SpeechRecognizer.ERROR_SPEECH_TIMEOUT,
+            SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+                // silence: the same recogniser is healthy, keep it
+                if (stopRequested) finishDictation() else scheduleRestart()
             SpeechRecognizer.ERROR_CLIENT,
             SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
             SpeechRecognizer.ERROR_AUDIO ->
-                if (stopRequested) finishDictation() else scheduleRestart()
+                // the service itself hiccuped: replace this one instance, keep the dictation open
+                if (stopRequested) finishDictation() else scheduleRestart(fresh = true)
             else -> {
                 // The owner's own stop can come back as a plain cancellation. That is the end of the
                 // take, not a failure, so it must not put an error in the composer.
@@ -427,17 +430,30 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
         }
     }
 
-    private fun scheduleRestart() {
-        destroyRecognizer()
+    /**
+     * Continue the SAME recogniser after a finished sentence.
+     *
+     * THE OLD CODE DESTROYED AND RE-CREATED IT EVERY TIME, and that is the "it stops and feels like it
+     * is stopping to type what I said" the owner reported: a destroy + create costs 200-400 ms, the row's
+     * bars fall while it happens, and some devices refuse the new instance outright (which closed the
+     * row). Android's SpeechRecognizer is reusable after onResults, so the normal path now just calls
+     * startListening again on the live object, 60 ms later - the sentence is typed and the next one is
+     * already being heard, with no visible gap. Only a recogniser that reports CLIENT/BUSY/AUDIO is
+     * replaced, because those mean the service itself is unhappy.
+     */
+    private fun scheduleRestart(fresh: Boolean = false) {
         mainHandler.removeCallbacksAndMessages(null)
         mainHandler.postDelayed({
-            if (dictating && !stopRequested) {
-                if (!launchRecognizer()) {
-                    onFailureSink?.invoke("Speech recognition stopped and could not restart.")
-                    finishDictation()
-                }
+            if (!dictating || stopRequested) return@postDelayed
+            if (!fresh) {
+                val live = recognizer
+                if (live != null && runCatching { live.startListening(recognizerIntent()) }.isSuccess) return@postDelayed
             }
-        }, RESTART_DELAY_MS)
+            if (!launchRecognizer()) {
+                onFailureSink?.invoke("Speech recognition stopped and could not restart.")
+                finishDictation()
+            }
+        }, if (fresh) FRESH_RESTART_DELAY_MS else RESTART_DELAY_MS)
     }
 
     private fun finishDictation() {
@@ -513,8 +529,11 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
         /** The sentence the voice mode shows when this device has no speech recogniser at all. */
         const val SPEECH_UNAVAILABLE_MESSAGE = "Speech recognition is not available on this device."
 
-        /** How long the engine waits after a finished segment before opening a fresh recogniser. */
-        private const val RESTART_DELAY_MS = 250L
+        /** The seamless handoff between two sentences on the SAME recogniser. */
+        private const val RESTART_DELAY_MS = 60L
+
+        /** A recogniser that reported CLIENT/BUSY/AUDIO is replaced, with a little more room. */
+        private const val FRESH_RESTART_DELAY_MS = 150L
 
         /**
          * Room tone stops here. Android reports about -2 dB for silence and 2..5 dB for a quiet room;
