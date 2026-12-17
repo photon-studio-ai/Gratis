@@ -89,13 +89,17 @@ private val RecordingDisc = Color(0xFF313131)
 private val RecordingInk = Color(0xFFF9F9F7)
 
 /**
- * The composer's voice action: start dictation after checking the microphone permission.
+ * One entrance to dictation, used by BOTH of the composer's voice controls: the grey MIC disc (dictate
+ * into the field) and the white WAVEFORM disc (listen and send). Each caller passes its own `onText`, so
+ * the disc the owner pressed decides what happens to the transcript, and the behaviour of this action is
+ * the same for both.
  *
- * WHY THIS REPLACES TWO BUTTONS WITH ONE. The owner's newer Claude recording shows ONE disc at the right
- * of the composer, not two. Gratis had a dark MIC disc at 284 dp AND a white WAVEFORM disc at 332 dp, both
- * of which started dictation - "there are two voice buttons", exactly as the owner said. Both are now a
- * single disc at 332 dp that carries the waveform when the draft is empty, the clay send arrow when there
- * is text, and the stop square while a reply streams. That disc is the ComposerActionDisc in ComposerBar.
+ * BOTH DISCS EXIST ON PURPOSE, and an earlier version of this comment was wrong about it. It said the
+ * two discs had been merged into one and the separate mic was gone; the composer the owner uses now draws
+ * a grey mic at the left of its controls and a white waveform disc at the right, and calls this action
+ * from each. What this file still owns is the RECORDING ROW below - the cancel / live waveform / stop /
+ * send controls that replace the composer's contents while dictation runs (references 15 and 16). No mic
+ * button is drawn here, because the composer already draws one.
  *
  * The permission check is made INSIDE the returned action, at tap time, and not during composition:
  * checkSelfPermission is an IPC to the system's package manager, and reading it on every recomposition
@@ -140,8 +144,10 @@ fun rememberVoiceStartAction(
  *
  * THE WAVEFORM IS NOT AN ANIMATION. It draws `wave` from the controller, which is filled only by
  * SpeechRecognizer's onRmsChanged - the real microphone level. No timer, no random number, no phase
- * offset. When nobody is speaking the recogniser reports a low level and the bars are short; when a
- * recogniser never reports at all the bars sit at their resting height rather than pretending to move.
+ * offset. The controller auto-gains each sample against the loudest recent one and shapes it, so the bars
+ * follow the words instead of sitting on a flat top line; when the callbacks stop it fades the history to
+ * zero, so the row cannot freeze at its last height. When nobody is speaking the bars are short, and a
+ * recogniser that never reports at all leaves them at their resting height rather than pretending to move.
  *
  * IT DRAWS NO CONTAINER OF ITS OWN, ON PURPOSE. Both pictures show these controls INSIDE the composer
  * pill, which keeps its own #20201E fill, its 0.7 dp #3C3C3A outline and its 8 dp padding. Drawing a
@@ -248,9 +254,15 @@ private fun RecordingDiscButton(
  *
  * Geometry is the reference's, not a preference: 32 bars, 3 dp wide, a measured 5.99 dp centre-to-centre
  * pitch, rounded ends (each bar is a capsule), each bar centred vertically on the row's centre line. The
- * height of each bar is the amplitude sample the controller recorded for that slot, mapped onto the
- * measured live band - a resting level about 5 dp, a loud one about 25 dp - so the drawing can only ever
- * show what the microphone actually measured.
+ * height of each bar is the amplitude sample the controller recorded for that slot. That sample arrives
+ * already normalised to 0f..1f by VoiceController.pushLevel (mapped in dB, auto-gained against the recent
+ * peak, shaped with pow(0.8)), and the drawing maps it onto the measured live band:
+ *
+ *   level 0f  ->  5 dp   (resting: silence, a pause, or no sample yet)
+ *   level 1f  -> 25 dp   (the loudest recent sample)
+ *   height    = 5 dp + 20 dp * level, clamped to the 28 dp canvas
+ *
+ * so the drawing can only ever show what the microphone actually measured - it never invents a level.
  *
  * WHY A FIXED PITCH RATHER THAN STRETCHING THE BARS TO FILL THE SPACE: the reference's 32 bars span
  * 188.74 dp at a 5.99 dp pitch, which is wider than one 3 dp bar plus a 3 dp gap and is what makes the row
@@ -281,6 +293,7 @@ fun LiveWaveform(
         val centre = size.height / 2f
         val radius = barWidth / 2f
         for (i in 0 until count) {
+            // The controller hands us 0f..1f; clamping keeps a bad sample from drawing past the band.
             val level = levels[i].coerceIn(0f, 1f)
             val h = (minHeight + (maxHeight - minHeight) * level).coerceAtMost(size.height)
             val x = startX + i * pitch

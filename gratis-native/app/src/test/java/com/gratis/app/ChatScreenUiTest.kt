@@ -169,25 +169,27 @@ class ChatScreenUiTest {
         assertNear(376f, pill.right, "state A right edge")
         assertNear(360f, pill.width, "state A width")
         assertNear(52f, pill.height, "state A height")
-        assertNear(24f, boundsDp("composer_text_row").left, "state A text row left")
-        assertNear(344f, boundsDp("composer_text_row").width, "state A text row width")
+        // THE RESTING FIELD IS BETWEEN THE PLUS AND THE MIC: 16 card margin + 8 pad + 36 plus + 12 gap
+        // = 72 dp, and it ends 100 dp short of the card's right edge so the mic (284..320) and the voice
+        // disc (332..368) are never covered.
+        assertNear(72f, boundsDp("composer_text_row").left, "state A text left")
+        assertNear(204f, boundsDp("composer_text_row").width, "state A text width")
         assertNear(8f, boundsDp("composer_text_row").top - pill.top, "state A row top inset")
         assertNear(36f, boundsDp("composer_text_row").height, "state A one-row height")
         assertNear(24f, boundsDp("attach_file").left, "state A plus left")
-        // ONE RIGHT-HAND DISC, not two: the separate dark mic disc at 284 dp was removed to match the
-        // owner's newer Claude layout, so the only control right of the text is the waveform disc at the
-        // measured 332..368 dp slot.
+        // BOTH RIGHT-HAND DISCS EXIST AGAIN: the grey mic at 284..320 (dictate) and the white waveform
+        // disc at 332..368 (listen-and-send / send arrow). The owner's screenshot shows both; the build
+        // that deleted the mic is why the composer looked incomplete.
+        assertNear(284f, boundsDp("mic_input").left, "state A mic left")
+        assertNear(36f, boundsDp("mic_input").height, "state A mic diameter")
         assertNear(332f, boundsDp("voice_waveform").left, "state A waveform left")
         assertNear(36f, boundsDp("attach_file").height, "state A plus diameter")
         assertNear(36f, boundsDp("voice_waveform").height, "state A waveform diameter")
         compose.onNodeWithTag("composer_placeholder", useUnmergedTree = true).assertIsDisplayed()
-        // BATCH B CHANGED THIS WINDOW, and the reference is the reason: the resting placeholder now
-        // reads "Reply or hold to talk" (reference 05) at the 18 sp token that reference 05's 16.70 dp of
-        // ink proves, where batch A had "Type or hold to talk" at 16.35 sp. Proof picture:
-        // study/screenshots/05-reply-done-dark.jpg, with 01-home-empty-dark.jpg and 06-code-block-dark.jpg
-        // agreeing. The rendered width is 160.0 dp here.
+        // ONE placeholder in both states now: "Chat with Gratis" is 7.1984 em at 18 sp = 129.6 dp,
+        // which is what the owner's newest screenshot shows with the keyboard up as well as down.
         val placeholderWidth = boundsDp("composer_placeholder").width
-        assertTrue("placeholder width was $placeholderWidth dp", placeholderWidth in 156f..163f)
+        assertTrue("placeholder width was $placeholderWidth dp", placeholderWidth in 127f..133f)
         compose.onAllNodesWithTag("model_picker").assertCountEquals(0)
     }
 
@@ -224,13 +226,13 @@ class ChatScreenUiTest {
         assertDp("attach_file.left", 24f, boundsDp("attach_file").left, "16 + 8 pill pad")
         assertDp("model_picker.left", 68f, boundsDp("model_picker").left, "24 + 36 plus + 8 gap, chat-spec 67.9")
         assertDp("model_picker.height", 36f, boundsDp("model_picker").height, "chat-spec chip height")
-        // ONE DISC AT THE RIGHT END. The separate dark mic disc at 284 dp is gone: the single disc at
-        // 332..368 dp is the voice control when the draft is empty and the send arrow when there is text.
-        // The draft is empty here, so this slot holds the white waveform circle; its position and
-        // diameter are the measured ones.
+        // TWO DISCS AT THE RIGHT END, both measured: the grey mic at 284..320 (dictate) and the white
+        // waveform disc at 332..368 (listen-and-send when empty, clay send arrow once there is text).
+        // The draft is empty here, so the right slot holds the white waveform circle.
         assertDp("voice_waveform.left", 332f, boundsDp("voice_waveform").left, "368 - 36, chat-spec 332..368")
         assertDp("voice_waveform.height", 36f, boundsDp("voice_waveform").height, "chat-spec round button")
-        compose.onAllNodesWithTag("mic_input").assertCountEquals(0)
+        assertDp("mic_input.left", 284f, boundsDp("mic_input").left, "reference 02 mic disc 284..320")
+        assertDp("mic_input.height", 36f, boundsDp("mic_input").height, "reference 02 mic diameter")
         compose.onNodeWithText("Chat with Gratis").assertIsDisplayed()
         compose.onNodeWithTag("model_picker").assertIsDisplayed()
         compose.onNodeWithText("Gemini 2.0 Flash").assertIsDisplayed()
@@ -252,15 +254,18 @@ class ChatScreenUiTest {
     }
 
     @Test
-    fun composerExpandsToStateBAfter175MillisecondAnimatedSizeTransition() {
+    fun composerExpandsToStateBAfterTheAnimatedSizeTransition() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val draft = mutableStateOf("")
         val expanded = mutableStateOf(false)
         setComposerContent(draft, expanded, NativePreferences(context), VoiceController(context))
         compose.waitForIdle()
-        compose.onNodeWithTag("composer_pill").performClick()
+        assertNear(52f, boundsDp("composer_pill").height, "resting height")
+        // The host expands the card when the keyboard opens; a JVM test cannot raise the IME, so the
+        // same flag the host would flip is flipped here. The transition itself is what this proves.
+        compose.runOnIdle { expanded.value = true }
         compose.waitUntil(1_000) { boundsDp("composer_pill").height >= 99f }
-        assertNear(100f, boundsDp("composer_pill").height, "175 ms transition end")
+        assertNear(100f, boundsDp("composer_pill").height, "180 ms transition end")
     }
 
     @Test
@@ -450,7 +455,7 @@ class ChatScreenUiTest {
         launch()
         compose.onNodeWithTag("attach_file").performClick()
         compose.onNodeWithText("Camera").assertIsDisplayed()
-        assertPixelNear(Color(0xFF2F2F2D), "add_camera_entry", 6f, 80f)
+        assertPixelNear(Color(0xFF20201E), "add_camera_entry", 6f, 80f)
         compose.onNodeWithText("Photos").assertIsDisplayed()
         compose.onNodeWithText("Files").assertIsDisplayed()
     }

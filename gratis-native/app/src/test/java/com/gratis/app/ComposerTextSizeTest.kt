@@ -1,7 +1,7 @@
 // Task 2, item 1 — the ONE composer text token.
 //
-// The placeholder ("Reply or hold to talk" / "Chat with Gratis") and the typed lines must all use
-// ui/theme/Type.kt's ComposerText, and the resting placeholder must measure 156..163 dp in its box.
+// The placeholder ("Chat with Gratis") and the typed lines must all use ui/theme/Type.kt's
+// ComposerText, and the resting placeholder must measure 127..133 dp in its box.
 //
 // BATCH B CHANGED THIS TEST, and the reference picture is the reason: reference 05 measures the resting
 // placeholder's ink at 16.70 dp, while the batch A token of 16.35 sp renders 15.24 dp. That is a ratio of
@@ -56,7 +56,9 @@ class ComposerTextSizeTest {
     val compose = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
     // Advance sums measured from fonts-source/inter_tight.woff2, in em, at 0.02 em tracking.
-    private val placeholderEm = 8.8546f
+    // "Chat with Gratis" = 7.1984 em at the 0.02 em tracking, the ONE placeholder both composer
+    // states show now (the owner's newest screenshot uses the same words with the keyboard up or down).
+    private val placeholderEm = 7.1984f
 
     private fun launch(state: MutableState<Boolean>) {
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -99,22 +101,22 @@ class ComposerTextSizeTest {
 
     @Test
     fun theTokenSizeAndLineHeightAreTheMeasuredNumbers() {
-        // 159.4 dp at the measured 8.8546 em: inside the 156..163 dp window for the placeholder.
+        // 129.6 dp at the measured 7.1984 em: inside the 127..133 dp window for the placeholder.
         assertEquals(18f, ComposerText.fontSize.value, 0.001f)
         assertEquals(ComposerText.fontSize.value * 1.35f, ComposerText.lineHeight.value, 0.001f)
         val predicted = ComposerText.fontSize.value * placeholderEm
-        assertTrue("predicted placeholder width was $predicted dp", predicted in 156f..163f)
+        assertTrue("predicted placeholder width was $predicted dp", predicted in 127f..133f)
     }
 
     @Test
-    fun placeholderIsBetweenOneHundredFiftySixAndOneHundredSixtyThreeDpWide() {
+    fun restingPlaceholderUsesTheSameWordsAndMeasuredWidthAsTheFocusedOne() {
         val expanded = mutableStateOf(false)
         launch(expanded)
         compose.waitForIdle()
         compose.onNodeWithTag("composer_placeholder", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("Reply or hold to talk", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Chat with Gratis", useUnmergedTree = true).assertIsDisplayed()
         val width = widthDp("composer_placeholder")
-        assertTrue("placeholder width was $width dp", width in 156f..163f)
+        assertTrue("placeholder width was $width dp", width in 127f..133f)
     }
 
     @Test

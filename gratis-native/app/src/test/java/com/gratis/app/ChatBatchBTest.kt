@@ -336,10 +336,10 @@ class ChatBatchBTest {
         clearStore()
         seedChat(listOf(haikuPrompt))
         launchAndOpenFirstChat()
-        // Reference 05: a chat with a finished reply rests on "Reply or hold to talk", and that text starts
-        // at 72.96 dp.
+        // Reference 05 measures the resting row (and its 72.96 dp text start); the placeholder WORDS
+        // follow the owner's newest screenshot, which uses one line with the keyboard up or down.
         compose.onNodeWithTag("composer_placeholder", useUnmergedTree = true)
-            .assertTextEquals("Reply or hold to talk")
+            .assertTextEquals("Chat with Gratis")
         assertDp("resting placeholder left", 72.96f, boundsDp("composer_placeholder").left, 2f, "(reference 05)")
         // Reference 05's placeholder ink is 16.70 dp, which is this token's 18 sp, not batch A's 16.35 sp.
         assertEquals("composer text size", 18f, ComposerText.fontSize.value, 0.01f)

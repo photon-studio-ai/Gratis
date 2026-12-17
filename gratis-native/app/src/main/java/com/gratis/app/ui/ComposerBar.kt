@@ -1,20 +1,39 @@
 // Chat composer geometry measured from study/screenshots/01-home-empty-dark.jpg and
 // study/screenshots/02-keyboard-open-dark.jpg with PIL: state A 52 dp, state B 100 dp,
 // 360 dp width, 26 dp / 24 dp corner radii, 36 dp controls, 24 sp placeholder.
+//
+// THE TWO STATES AND THE SMOOTH OPEN ANIMATION (owner, 2026-12-17).
+// He sent a screen recording of the Claude composer opening and said the animation did not match.
+// The two reference pictures and that recording say the same thing, measured:
+//
+//   RESTING (52 dp): ONE row. plus disc at x 24..60, placeholder at 72.96, mic disc at 284..320,
+//                    white voice disc at 332..368. NO model chip.
+//   FOCUSED (100 dp): the SAME bottom row (plus 24, chip 68, mic 284, disc 332) plus a text row
+//                    ABOVE it (24 dp of text at y 16..40), placeholder ink centred at 27.9 dp.
+//
+// So the composer does not "swap layouts": the controls stay on the bottom row and the card grows
+// UPWARD by 48 dp, while the text field slides from the middle of the single row to its own top row
+// and the model chip grows out of the plus button. Everything is driven by one 180 ms progress value,
+// so nothing pops. The chip is hidden while resting: the owner's screenshot showed it in the resting
+// composer, which only happened because `fieldFocused` kept the card expanded after the keyboard had
+// gone; expansion is now driven by the keyboard and the draft, never by a stale focus flag.
 package com.gratis.app.ui
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,7 +47,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
@@ -53,6 +71,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
@@ -84,6 +103,17 @@ private val VoiceFill = Color(0xFFF5F5F3)
 private val PlaceholderInk = Color(0xFF969590)
 private val MutedInk = Color(0xFFAAA9A4)
 
+// The measured resting/focused geometry, in dp. Every number is from the two reference pictures:
+// card 52 / 100 tall, controls 36, text line 24, 8 dp card padding, 12 dp plus->text gap (resting)
+// and 8 dp plus->chip gap (focused), 12 dp mic->voice gap, chip starts at 68 from the screen edge.
+private const val RestingHeightDp = 52f
+private const val FocusedBaseDp = 76f       // 16 top + 40 gap + 36 row / 8 bottom for the first line
+private const val LineDp = 24f
+private const val CollapsedTextStartDp = 56f // 8 pad + 36 plus + 12 gap (expanded: 8 + 6)
+private const val CollapsedTextEndDp = 100f  // keeps the field clear of the mic at 284..320
+private const val ComposerOpenMs = 180
+private const val ComposerCloseMs = 160
+
 @Composable
 internal fun GratisComposer(
     draft: String,
@@ -102,6 +132,10 @@ internal fun GratisComposer(
     projectName: String = "None",
     projects: List<ProjectChoice> = emptyList(),
     onSelectProject: (String?) -> Unit = {},
+    // The white voice disc is a SECOND, different action from the mic. The mic dictates into the
+    // field for review; this one listens and sends what it heard at once (the "voice mode" the white
+    // waveform disc means in the reference). Two real actions, never two buttons doing one thing.
+    onVoiceSend: (String) -> Unit = {},
     // The owner's new-chat recording shows what happens when a new chat is created: the composer takes
     // focus and the keyboard comes up, so the user can start typing at once. A one-shot flag, cleared by
     // onAutoFocusDone so returning to the chat later does not steal focus again.
@@ -114,12 +148,13 @@ internal fun GratisComposer(
     var fieldFocused by remember { mutableStateOf(false) }
     var fieldValue by remember { mutableStateOf(TextFieldValue(draft, selection = TextRange(draft.length))) }
     var measuredLineCount by remember { mutableStateOf(1) }
-    val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
     val focusRequester = remember { FocusRequester() }
-    // ONE voice action for the composer's single right-hand disc: it starts dictation (after the
-    // microphone-permission check). See VoiceControls.kt for why the old separate MIC disc is gone.
+    // Dictation into the field (the grey mic disc).
     val startVoice = rememberVoiceStartAction(voice, onVoiceText, onVoiceError)
+    // Listen-and-send (the white waveform disc).
+    val startVoiceSend = rememberVoiceStartAction(voice, onVoiceSend, onVoiceError)
     // One-shot autofocus for a brand-new chat: focus the field and raise the keyboard, exactly as the
     // owner's new-chat recording shows. Keyed on the flag so it runs once and never on re-entry.
     LaunchedEffect(autoFocus) {
@@ -142,14 +177,46 @@ internal fun GratisComposer(
         ).toDp()
     }
     // B5. Reference 04 is a reply arriving and its composer is ONE resting row with the grey stop disc,
-    // so a live stream keeps the composer collapsed even while the field still holds focus: an expanded
-    // card measured 99.81 dp against the reference's 51.90 dp.
+    // so a live stream keeps the composer collapsed even while the field still holds focus.
+    // THE FOCUS FLAG ALONE DOES NOT KEEP THE CARD OPEN ANY MORE. It used to, and that is exactly the
+    // state the owner photographed: keyboard dismissed, composer still expanded with the model chip.
+    // Focus still expands the card (a hardware keyboard or a JVM test has no IME), but as soon as the
+    // host reports the keyboard closed on an empty draft, focus is dropped below, so the card folds back
+    // to its resting 52 dp row instead of sitting half-open.
     val isExpanded = (expanded || draft.isNotEmpty() || fieldFocused) && !streaming
     val shape = RoundedCornerShape(if (isExpanded) 24.dp else 26.dp)
+
+    // ONE progress value drives the whole opening motion, so the field, the chip and the card cannot
+    // disagree mid-animation. 0 = resting, 1 = focused.
+    val progress by animateFloatAsState(
+        targetValue = if (isExpanded) 1f else 0f,
+        animationSpec = tween(if (isExpanded) ComposerOpenMs else ComposerCloseMs),
+        label = "composer open progress"
+    )
+    val targetHeight = if (isExpanded) (FocusedBaseDp + measuredLineCount * LineDp).dp else RestingHeightDp.dp
+    val cardHeight by animateDpAsState(
+        targetValue = targetHeight,
+        animationSpec = tween(ComposerOpenMs),
+        label = "composer card height"
+    )
+    // The text field's own box: it slides from the single resting row up to the focused top row and
+    // narrows from 56..100 to 14..14 inside the card, exactly where the two pictures measure it.
+    val fieldTop = (8f + 8f * progress).dp
+    val fieldStart = (CollapsedTextStartDp + (14f - CollapsedTextStartDp) * progress).dp
+    val fieldEnd = (CollapsedTextEndDp + (14f - CollapsedTextEndDp) * progress).dp
+    val fieldHeight = (36f + ((measuredLineCount * LineDp) - 36f) * progress).dp
 
     LaunchedEffect(draft) {
         if (fieldValue.text != draft) {
             fieldValue = TextFieldValue(draft, selection = TextRange(draft.length))
+        }
+    }
+    // The keyboard has closed on an empty draft: give the focus back, so the card can rest. Keyed on
+    // `expanded` and the draft, NOT on focus - otherwise this would immediately re-run and undo the tap
+    // that just focused the field (which is what a JVM test does, since it can never raise an IME).
+    LaunchedEffect(expanded, draft) {
+        if (!expanded && draft.isEmpty() && fieldFocused) {
+            focusManager.clearFocus()
         }
     }
 
@@ -166,8 +233,7 @@ internal fun GratisComposer(
         // reference's panel stays unbuilt until he asks. He has now asked. The controls are built in
         // ui/VoiceControls.kt from the two pictures' own measurements, and they are driven by
         // VoiceController.recording - a real flag set by SpeechRecognizer's callbacks - not by a local
-        // guess in a button. There is no invented text anywhere in them: only the measured cancel disc, the
-        // real-amplitude waveform, the stop disc and the send disc.
+        // guess in a button.
         //
         // WHERE THEY GO, AND WHY IT IS NOT A PANEL OF THEIR OWN: in both pictures the controls sit INSIDE
         // the composer pill, which keeps its own fill #20201E, its 0.7 dp #3C3C3A outline and its 8 dp
@@ -178,7 +244,7 @@ internal fun GratisComposer(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .animateContentSize(animationSpec = tween(175))
+                .height(cardHeight)
                 .clip(shape)
                 .background(ComposerFill)
                 .border(0.7.dp, ComposerBorder, shape)
@@ -196,148 +262,95 @@ internal fun GratisComposer(
                         keyboard?.show()
                     }
                 }
-                .padding(
-                    start = 8.dp,
-                    end = 8.dp,
-                    top = if (isExpanded) 16.dp else 8.dp,
-                    bottom = 8.dp
-                )
-                .testTag("composer_pill"),
-            verticalArrangement = Arrangement.spacedBy(if (isExpanded) 16.dp else 0.dp)
+                .testTag("composer_pill")
         ) {
-            // Reference 15: collapsed and recording, so the controls replace the whole row.
-            if (voice.recording && !isExpanded) {
-                VoiceRecordingRow(
-                    voice = voice,
-                    // Cancel simply ends the dictation. The pill's own tap handler is what restores the
-                    // keyboard and focus, and it is guarded above so it cannot request focus while the
-                    // text field is absent from the composition.
-                    onCancel = { voice.cancelListening() },
-                    onStop = { voice.stopListening() },
-                    onSend = onSend
-                )
-            } else {
-                // One persistent BasicTextField stays in the same composition position in both states.
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = if (isExpanded) 6.dp else 0.dp)
-                        .requiredHeight(if (isExpanded) (measuredLineCount * 24f).dp else 36.dp)
-                        .testTag("composer_text_row"),
-                    verticalAlignment = if (isExpanded) Alignment.Top else Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Start
-                ) {
-                    if (!isExpanded) {
-                        AddFilesButton(
-                            expanded = addMenu,
-                            setExpanded = { addMenu = it },
-                            onPickFile = onPickFile,
-                            onPickImage = onPickImage,
-                            onTakePhoto = onTakePhoto
-                        )
-                        // B5 follow-up: reference 05 and 04 both start the placeholder at 72.96 dp, and this
-                        // gap was 8 dp, which started it at 68.96 dp. It is 12 dp now.
-                        Spacer(Modifier.width(12.dp))
-                    }
-                    BasicTextField(
-                        value = fieldValue,
-                        onValueChange = {
-                            fieldValue = it
-                            onDraftChange(it.text)
-                        },
-                        onTextLayout = { result: TextLayoutResult ->
-                            measuredLineCount = result.lineCount.coerceIn(1, 6)
-                        },
-                        singleLine = !isExpanded,
-                        maxLines = if (isExpanded) 6 else 1,
-                        keyboardOptions = KeyboardOptions(
-                            capitalization = KeyboardCapitalization.Sentences,
-                            imeAction = ImeAction.Send
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .focusRequester(focusRequester)
-                            .onFocusChanged {
-                                fieldFocused = it.isFocused
-                                if (it.isFocused) keyboard?.show()
-                            }
-                            .testTag("chat_composer"),
-                        textStyle = ComposerText.copy(color = MaterialTheme.colorScheme.onSurface),
-                        cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.onSurface),
-                        decorationBox = { inner ->
-                            Box(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.CenterStart
-                            ) {
-                                if (draft.isEmpty()) {
-                                    // B5. Reference 05 (a finished reply) reads "Reply or hold to talk" in a chat;
-                                    // reference 02/03 keep "Chat with Gratis" for the focused card; reference 04
-                                    // reads "Reply to Gratis" while the answer is still arriving.
-                                    Text(
-                                        text = when {
-                                            streaming -> "Reply to Gratis"
-                                            isExpanded -> "Chat with Gratis"
-                                            else -> "Reply or hold to talk"
-                                        },
-                                        color = PlaceholderInk,
-                                        style = ComposerText,
-                                        modifier = Modifier.testTag("composer_placeholder"),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                inner()
-                            }
-                        }
-                    )
-                    if (!isExpanded) {
-                        // ONE DISC ON THE RIGHT. The owner's newer Claude recording shows a single white
-                        // waveform disc at the right of the resting composer; the previous layout carried
-                        // a separate dark MIC disc beside the waveform ("there are two voice buttons").
-                        // This is the same disc as the expanded state uses: waveform when empty, clay send
-                        // arrow when there is text, grey stop while a reply streams. Its touch target is
-                        // still 36 dp at x 332..368 dp, the measured slot.
-                        val restingDraft = draft.isNotBlank()
-                        ComposerActionDisc(
-                            streaming = streaming,
-                            hasDraft = restingDraft,
-                            onClick = {
-                                when {
-                                    streaming -> onStop()
-                                    restingDraft -> onSend()
-                                    else -> startVoice()
-                                }
-                            },
-                            modifier = Modifier.testTag(
-                                when {
-                                    streaming -> "stop_stream"
-                                    restingDraft -> "send_message"
-                                    else -> "voice_waveform"
-                                }
-                            )
-                        )
-                    }
-                }
-            }
-
-            // Reference 16: expanded pill. The text row above stays, and the controls replace the
-            // bottom row - the same slot, the same 36 dp discs, the same measured offsets.
-            if (isExpanded) {
+            Box(modifier = Modifier.fillMaxSize()) {
                 if (voice.recording) {
+                    // Recording replaces the text field but keeps the card itself. When the card is
+                    // expanded the controls take the bottom row (reference 16); when it is collapsed the
+                    // controls ARE the single row (reference 15).
                     VoiceRecordingRow(
                         voice = voice,
                         onCancel = {
                             voice.cancelListening()
-                            focusRequester.requestFocus()
+                            if (isExpanded) focusRequester.requestFocus()
                         },
                         onStop = { voice.stopListening() },
-                        onSend = onSend
+                        onSend = onSend,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
                     )
                 } else {
-                    Row(
+                    // THE TEXT FIELD LIVES IN EVERY STATE. It is not swapped between two compositions,
+                    // because a re-created BasicTextField loses focus - and losing focus closes the
+                    // keyboard that caused the expansion in the first place. It slides instead.
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .padding(start = fieldStart, end = fieldEnd, top = fieldTop)
+                            .height(fieldHeight)
+                            .testTag("composer_text_row")
+                    ) {
+                        BasicTextField(
+                            value = fieldValue,
+                            onValueChange = {
+                                fieldValue = it
+                                onDraftChange(it.text)
+                            },
+                            onTextLayout = { result: TextLayoutResult ->
+                                measuredLineCount = result.lineCount.coerceIn(1, 6)
+                            },
+                            singleLine = !isExpanded,
+                            maxLines = if (isExpanded) 6 else 1,
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Sentences,
+                                imeAction = ImeAction.Send
+                            ),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .focusRequester(focusRequester)
+                                .onFocusChanged {
+                                    fieldFocused = it.isFocused
+                                    if (it.isFocused) keyboard?.show()
+                                }
+                                .testTag("chat_composer"),
+                            textStyle = ComposerText.copy(color = MaterialTheme.colorScheme.onSurface),
+                            cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.onSurface),
+                            decorationBox = { inner ->
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = if (isExpanded) Alignment.TopStart else Alignment.CenterStart
+                                ) {
+                                    if (draft.isEmpty()) {
+                                        // ONE placeholder in both resting and focused states, which is what the
+                                        // owner's newest screenshot shows (the composer reads the same words
+                                        // whether the keyboard is up or down). It is also the honest string now
+                                        // that a real mic sits in the row: the old "Reply or hold to talk"
+                                        // promised a hold gesture that no control performed. While a reply is
+                                        // arriving the words change to "Reply to Gratis" (reference 04).
+                                        Text(
+                                            text = if (streaming) "Reply to Gratis" else "Chat with Gratis",
+                                            color = PlaceholderInk,
+                                            style = ComposerText,
+                                            modifier = Modifier.testTag("composer_placeholder"),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    inner()
+                                }
+                            }
+                        )
+                    }
+
+                    // THE BOTTOM ROW. It is the SAME row in both states; only the chip appears beside
+                    // the plus, which is why the mic and the white disc never move while the card opens.
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .fillMaxWidth()
+                            .padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
                             .height(36.dp)
                             .testTag("composer_controls_row"),
                         verticalAlignment = Alignment.CenterVertically,
@@ -350,36 +363,40 @@ internal fun GratisComposer(
                             onPickImage = onPickImage,
                             onTakePhoto = onTakePhoto
                         )
-                        Spacer(Modifier.width(8.dp))
-                        // The chip is NOT weighted on purpose. With a second `Spacer(Modifier.weight(1f))`
-                        // in this row, a `weight(1f, fill = false)` chip would be capped at its share —
-                        // (344 - 124) / 2 = 110 dp — while its content needs 176.8 dp (measured: 14 + 95.9
-                        // for "Gemini 2.0 Flash" + 6 + 46.9 for "Medium" + 14 at 13 sp), so the model name
-                        // would be ellipsised on a full-width screen. Wrapping the chip and letting the
-                        // weighted Spacer absorb the slack gives the same flush-right row (mic 284..320,
-                        // 12 dp gap, send 332..368, all measured from reference 02) and keeps the effort word
-                        // uncut.
-                        ModelChip(preferences, onOpen = { modelMenu = true })
+                        // THE CHIP GROWS OUT OF THE PLUS. In the owner's recording the model pill is not
+                        // there at rest and slides/fades in beside the plus as the keyboard comes up,
+                        // instead of popping into place. expandHorizontally from the start edge is what
+                        // makes it read as the plus "opening" into the chip.
+                        AnimatedVisibility(
+                            visible = isExpanded,
+                            enter = expandHorizontally(
+                                expandFrom = Alignment.Start,
+                                animationSpec = tween(ComposerOpenMs)
+                            ) + fadeIn(animationSpec = tween(ComposerOpenMs)),
+                            exit = shrinkHorizontally(
+                                shrinkTowards = Alignment.Start,
+                                animationSpec = tween(ComposerCloseMs)
+                            ) + fadeOut(animationSpec = tween(90))
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Spacer(Modifier.width(8.dp))
+                                ModelChip(preferences, onOpen = { modelMenu = true })
+                            }
+                        }
                         Spacer(Modifier.weight(1f))
-                        // NO SEPARATE MIC DISC ANY MORE: the single right-hand disc is the voice control
-                        // when the draft is empty, and it morphs into the clay send arrow as soon as there
-                        // is text. The owner's newer Claude recording shows exactly this one disc.
-                        // Three states, each measured: an empty draft shows the white waveform circle
-                        // (reference 02 focused, 05 after a reply), typed text shows the clay arrow
-                        // (reference 03, #C5613F measured), and a reply still arriving shows the grey stop
-                        // circle with a white square outline (reference 04, #313131 measured). The slot is
-                        // always the same 36 dp at x 332..368, so only the fill and the glyph change.
+                        // THE MIC IS BACK, AND IT IS A DIFFERENT ACTION FROM THE WHITE DISC.
+                        // The owner's screenshot shows both discs; the white one morphs to the send arrow
+                        // when there is text, so the mic owns dictation and the white disc owns
+                        // listen-and-send. The earlier build deleted the mic, which is why the composer
+                        // looked incomplete.
+                        ComposerMic(
+                            onClick = startVoice,
+                            modifier = Modifier.testTag("mic_input")
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        // The right-hand disc: waveform at rest (listen-and-send), clay send when there is
+                        // text, grey stop while a reply streams. It morphs - fill crossfades, glyph scales.
                         val hasDraft = draft.isNotBlank()
-                        // THE DISC MORPHS, IT NO LONGER SNAPS. The owner pointed at exactly this: "The
-                        // right one animates to the send button when I write something in the keyboard."
-                        // Before this it was a hard `when` swap - the glyph and the fill both jumped in one
-                        // frame, which is why the composer felt static next to the reference.
-                        //
-                        // Now the FILL crossfades white -> clay -> grey and the GLYPH scales and fades
-                        // through the change, both inside the app's one motion language (rules 51/56).
-                        // The test tag stays on the outer disc and changes with the state immediately, so
-                        // the tests still match exactly one node: the animation happens strictly inside it,
-                        // which is why AnimatedContent here cannot make onNodeWithTag see two nodes.
                         ComposerActionDisc(
                             streaming = streaming,
                             hasDraft = hasDraft,
@@ -387,9 +404,7 @@ internal fun GratisComposer(
                                 when {
                                     streaming -> onStop()
                                     hasDraft -> onSend()
-                                    // An empty draft must never SEND. The tap starts dictation instead,
-                                    // which is what the waveform glyph means.
-                                    else -> startVoice()
+                                    else -> startVoiceSend()
                                 }
                             },
                             modifier = Modifier.testTag(
@@ -445,6 +460,26 @@ private fun ComposerCircle(
 }
 
 /**
+ * The microphone disc, measured from reference 02: a 36 dp #313131 circle at x 284..320 holding the
+ * mic glyph at 14.16 x 16.33 dp. It dictates into the text field; the white disc beside it sends.
+ */
+@Composable
+private fun ComposerMic(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    ComposerCircle(
+        onClick = onClick,
+        fill = Color(0xFF313131),
+        modifier = modifier
+    ) {
+        Icon(
+            painterResource(com.gratis.app.R.drawable.ic_mic),
+            contentDescription = "Dictate",
+            tint = Color(0xFFF0F0EE),
+            modifier = Modifier.size(17.dp)
+        )
+    }
+}
+
+/**
  * The composer's right-hand disc, with the three states the reference shows.
  *
  * EMPTY draft: a white disc carrying the five-bar WAVEFORM glyph (reference 02/05).
@@ -455,10 +490,6 @@ private fun ComposerCircle(
  * one scales down and fades, so typing a character reads as the button transforming rather than flickering.
  * The owner asked for exactly this. Both numbers live in the spec objects below, and the duration sits in
  * the 120-220 ms band rule 56 sets.
- *
- * WHY THE GLYPHS ARE SIZED TO THEIR INK: ic_voice and ic_send were both redrawn so their ink fills the view
- * box, which means the box size IS the ink size. Those ink sizes are measured from the reference pictures,
- * so the caller passes the measured number and nothing has to remember a factor.
  */
 @Composable
 private fun ComposerActionDisc(
@@ -533,7 +564,7 @@ private fun ComposerActionDisc(
 
 private enum class ComposerDiscState { RESTING, SENDING, STOPPING }
 
-// Measured from the owner's Claude recording and reference 03 (1080x2400 px at 2.7551 px per dp).
+// Measured from the owner's Claude recording and reference 03 (1080x2400 px at 2.7551 px per dp):
 private val ComposerVoiceInkDp = 18.15.dp
 private val ComposerSendInkDp = 11.98.dp
 private const val ComposerMorphMs = 180

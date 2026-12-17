@@ -139,19 +139,23 @@ class ComposerRowUiTest {
         assertNear(36f, chip.height, "model chip height")
         assertNear(68f, chip.left, "model chip left edge (16 margin + 8 pill pad + 36 plus + 8 spacer)")
 
-        // NO SEPARATE MIC DISC ANYMORE: the single right-hand disc IS the voice control when the draft
-        // is empty and becomes the send arrow when there is text. Empty draft here, so the last control
-        // is the white waveform circle.
+        // BOTH right-hand discs, in the measured order: the mic (dictate) at 284..320 and the white
+        // waveform disc (listen-and-send, then the clay send arrow once there is text) at 332..368.
+        val mic = boundsDp("mic_input")
+        assertNear(36f, mic.height, "mic circle height")
+        assertNear(284f, mic.left, "mic left edge")
+        assertNear(320f, mic.right, "mic right edge")
+
         val send = boundsDp("voice_waveform")
         assertNear(36f, send.height, "last circle height")
         assertNear(332f, send.left, "send left edge")
         assertNear(368f, send.right, "send right edge (24 + 344 row width)")
 
         assertTrue(
-            "controls must run plus, model chip, voice/send from left to right; " +
+            "controls must run plus, model chip, mic, voice/send from left to right; " +
                 "plus=${attach.left}..${attach.right}, chip=${chip.left}..${chip.right}, " +
-                "send=${send.left}..${send.right}",
-            attach.right <= chip.left && chip.right <= send.left
+                "mic=${mic.left}..${mic.right}, send=${send.left}..${send.right}",
+            attach.right <= chip.left && chip.right <= mic.left && mic.right <= send.left
         )
     }
 

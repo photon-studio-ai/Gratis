@@ -682,6 +682,15 @@ fun ChatScreen(
             preferences = preferences,
             voice = voice,
             onVoiceText = { spoken -> draft = listOf(draft.trim(), spoken).filter { it.isNotBlank() }.joinToString(" ") },
+            // The white waveform disc listens and sends at once ("voice mode"); the grey mic
+            // dictates into the field for review. Assigning the draft first and then calling send()
+            // is safe because `draft` is a MutableState delegate read inside send() at call time.
+            onVoiceSend = { spoken ->
+                if (spoken.isNotBlank()) {
+                    draft = spoken
+                    send()
+                }
+            },
             onVoiceError = { error = it },
             expanded = keyboardOpen || draft.isNotBlank(),
             autoFocus = autoFocusComposer,

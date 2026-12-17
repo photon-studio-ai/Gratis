@@ -1,6 +1,9 @@
-// Select-model sheet checks against the 392 dp reference canvas:
-// card 61.5 dp tall, 2 dp between cards, card fill 0xFF20201E, no border and no tint on the selected card,
-// the check mark is the only selected-state signal.
+// Select-model sheet checks against the 392 dp reference canvas (reference 13, 13-model-picker-dark.jpg).
+// The numbers here are the measured ones from study/measure/sheets-screens.md sections 3, 4 and 5:
+// side inset 12 dp, rows 60.62 dp tall, 2 dp gaps, group corners 15.8 dp (top) / 15.15 dp (bottom) with
+// 2.54 dp inner corners, Effort and More models 55.91 dp tall, 12 dp between the footnote, Effort and
+// More models, sheet fill #151515, row fill #20201E, no drag handle. A selected row carries NO border and
+// NO tint: it differs only by the clay check mark at its right end.
 package com.gratis.app
 
 import android.content.Context
@@ -22,6 +25,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -123,14 +127,19 @@ class ModelSheetUiTest {
         )
     }
 
-    @Test
-    fun selectedCardHasNoBorderAndOnlyACheckMark() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
+    private fun setupSheet(context: Context): NativePreferences {
         resetPreferences(context)
         val preferences = NativePreferences(context)
         preferences.setModel("gemini", "gemini-2.0-flash")
         renderComposerExpanded(context, preferences)
         openModelSheet()
+        return preferences
+    }
+
+    @Test
+    fun selectedCardHasNoBorderAndOnlyACheckMark() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        setupSheet(context)
 
         compose.onNodeWithTag("model_picker_sheet").assertIsDisplayed()
         compose.onNodeWithTag("model_sheet_title").assertIsDisplayed()
@@ -139,92 +148,145 @@ class ModelSheetUiTest {
         compose.onAllNodesWithTag("model_check_openai/gpt-4o-mini", useUnmergedTree = true).assertCountEquals(0)
 
         // A 1 dp accent border would leave an orange line at both sampled edges; the fill is flat here.
-        assertPixelNear(Color(0xFF20201E), "model_option_gemini_gemini_2.0_flash", 1f, 30f)
-        assertPixelNear(Color(0xFF20201E), "model_option_gemini_gemini_2.0_flash", 30f, 1f)
-        // An unselected card is filled exactly the same way.
-        assertPixelNear(Color(0xFF20201E), "model_option_gemini_gemini_2.5_pro", 1f, 30f)
-        assertPixelNear(Color(0xFF20201E), "model_option_gemini_gemini_2.5_pro", 30f, 1f)
+        // The samples avoid the 15.8 dp top-left/right corner arc of the first row.
+        assertPixelNear(Color(0xFF20201E), "model_option_gemini_gemini_2.0_flash", 3f, 30f)
+        assertPixelNear(Color(0xFF20201E), "model_option_gemini_gemini_2.0_flash", 30f, 3f)
+        // An unselected row is filled exactly the same way.
+        assertPixelNear(Color(0xFF20201E), "model_option_gemini_gemini_2.5_pro", 3f, 30f)
+        assertPixelNear(Color(0xFF20201E), "model_option_gemini_gemini_2.5_pro", 30f, 3f)
     }
 
     @Test
     fun cardsAreTwoDpApartAndUseNestedRadii() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        resetPreferences(context)
-        val preferences = NativePreferences(context)
-        preferences.setModel("gemini", "gemini-2.0-flash")
-        renderComposerExpanded(context, preferences)
-        openModelSheet()
+        setupSheet(context)
 
         val first = boundsDp("model_option_gemini_gemini_2.0_flash")
         val second = boundsDp("model_option_gemini_gemini_2.5_pro")
-        assertEquals("space between the two cards in dp", 2f, second.top - first.bottom, 0.6f)
-        assertEquals("first card height in dp", 61.5f, first.height, 1.5f)
-        assertEquals("second card height in dp", 61.5f, second.height, 1.5f)
-        assertEquals("cards are full width", first.width, second.width, 0.6f)
-        assertTrue("the second card sits below the first", second.top > first.top)
+        // The block is ONE grouped list at the measured 11.79 dp / 11.44 dp inset, which the source rounds
+        // to 12 dp on both sides: 392 - 24 = 368 dp wide, starting 12 dp from the page edge.
+        assertEquals("block left inset in dp", 12f, first.left, 0.6f)
+        assertEquals("block width in dp", 368f, first.width, 1.2f)
+        assertEquals("space between two rows in dp", 2f, second.top - first.bottom, 0.6f)
+        assertEquals("row height in dp", 60.62f, first.height, 1.0f)
+        assertEquals("second row height in dp", 60.62f, second.height, 1.0f)
+        assertEquals("rows are the same width", first.width, second.width, 0.6f)
+        assertTrue("the second row sits below the first", second.top > first.top)
     }
 
     @Test
     fun footnoteFillsTheSpaceBetweenTheLastCardAndTheEffortRow() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        resetPreferences(context)
-        val preferences = NativePreferences(context)
-        // Selecting Gemini first pins the card order the catalogue produces: gemini-2.0-flash,
-        // gemini-2.5-pro, gratis-1, then this OpenRouter card as the 4th and last of the visible four.
-        preferences.setModel("gemini", "gemini-2.0-flash")
-        renderComposerExpanded(context, preferences)
-        openModelSheet()
+        setupSheet(context)
 
         val fourth = boundsDp("model_option_openrouter_gpt_4o_mini")
         val effort = boundsDp("effort_row")
         val note = boundsDp("model_sheet_footnote")
-        // Reference 13 does not leave this space empty: the last card bottom to the Effort row top is
-        // 161 px = 58.4 dp and it holds the two-line muted footnote. Before this change the space was
-        // 55.54 dp of nothing (the Effort block carried `padding(top = 47.5.dp)` on top of an 8 dp
-        // spacedBy), and for one round it was wrongly shrunk to 8 dp; both are replaced by the measured
-        // 12 + footnote + 12 dp stack below.
-        // The measured gap comes first, because it is the property the reference proves. The sheet is
-        // scrollable, so existence and geometry are asserted rather than "on screen right now": what
-        // matters is that the footnote occupies this band, not where the list happens to be scrolled.
-        val gap = effort.top - fourth.bottom
-        assertEquals("last card bottom to Effort row top in dp", 58.4f, gap, 2f)
+        // The reference does not leave this space empty: the block's last row bottom sits 14.34 dp above
+        // the two-line footnote's ink and 35.21 dp above the Effort row, which the 12 dp block pitch plus
+        // the text box's own leading reproduces as 12 dp to the text box on both sides.
+        assertEquals("last row bottom to footnote top in dp", 12f, note.top - fourth.bottom, 1.5f)
+        assertEquals("footnote bottom to Effort row top in dp", 12f, effort.top - note.bottom, 1.5f)
+        // Two lines at 12.5 sp with a 17 sp line height is a 34 dp box. One line would be ~17 dp and three
+        // would be ~51 dp, so this pins the reference's two-line footnote.
+        assertEquals("two-line footnote height in dp", 34f, note.height, 3f)
         compose.onNodeWithTag("model_sheet_footnote", useUnmergedTree = true).assertExists()
         compose.onNodeWithText(
             "Gratis 1 works offline and needs no key. Other models need your own API key from " +
                 "Google, OpenRouter or another provider.",
             useUnmergedTree = true
         ).assertExists()
-        assertTrue("the footnote starts below the last card: ${note.top} vs ${fourth.bottom}", note.top >= fourth.bottom)
+        assertTrue("the footnote starts below the last row: ${note.top} vs ${fourth.bottom}", note.top >= fourth.bottom)
         assertTrue("the footnote ends above the Effort row: ${note.bottom} vs ${effort.top}", note.bottom <= effort.top + 0.5f)
     }
 
     @Test
     fun modelCardsAreFlatWithNoBorder() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        resetPreferences(context)
-        val preferences = NativePreferences(context)
-        preferences.setModel("gemini", "gemini-2.0-flash")
-        renderComposerExpanded(context, preferences)
-        openModelSheet()
+        setupSheet(context)
 
-        // The reference 13 cards are flat 0xFF20201E fills with no stroke. A 1 dp lighter border would
-        // move the channels of the pixels just inside both edges, so each edge is sampled 1 dp in from
-        // the card bounds at the card's vertical centre.
+        // The reference rows are flat 0xFF20201E fills with no stroke. A 1 dp lighter border would move
+        // the channels of the pixels just inside both edges, so each edge is sampled 1 dp in from the row
+        // bounds at the row's vertical centre, where the 2.54 dp inner corners do not cut in.
         val tag = "model_option_gemini_gemini_2.5_pro"
-        val card = boundsDp(tag)
-        val centreY = card.height / 2f
+        val row = boundsDp(tag)
+        val centreY = row.height / 2f
         assertPixelNear(Color(0xFF20201E), tag, 1f, centreY)
-        assertPixelNear(Color(0xFF20201E), tag, card.width - 1f, centreY)
+        assertPixelNear(Color(0xFF20201E), tag, row.width - 1f, centreY)
+    }
+
+    @Test
+    fun groupedBlockDrawsTheMeasuredOuterAndInnerCorners() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        setupSheet(context)
+
+        val first = "model_option_gemini_gemini_2.0_flash"
+        val middle = "model_option_gemini_gemini_2.5_pro"
+        val last = "model_option_openrouter_gpt_4o_mini"
+        val firstRect = boundsDp(first)
+        val lastRect = boundsDp(last)
+
+        // First row: 15.8 dp top corners, so 2 dp in from the corner the sheet fill shows through, while
+        // 10 dp in is row fill. A square corner or a 2.54 dp inner corner would already be row fill at 2 dp.
+        // Every sample is kept at least a whole pixel clear of the arc so antialiasing cannot blend the two
+        // fills into a value between them.
+        assertPixelNear(Color(0xFF151515), first, 2f, 2f)
+        assertPixelNear(Color(0xFF20201E), first, 10f, 10f)
+        // Middle rows: 2.54 dp corners, so 2 dp in from the corner is already row fill.
+        assertPixelNear(Color(0xFF20201E), middle, 2f, 2f)
+        // Last row: 15.15 dp bottom corners.
+        assertPixelNear(Color(0xFF151515), last, 2f, lastRect.height - 2f)
+        assertPixelNear(Color(0xFF20201E), last, 10f, lastRect.height - 10f)
+        // The first row's own top-left corner sample is inside its capture, so the block's surface behind
+        // it is the sheet: the two fills differ, which is what makes the 2 dp gaps visible in the picture.
+        assertTrue("the block's rows sit on the sheet fill", firstRect.left >= 11f)
+    }
+
+    @Test
+    fun effortAndMoreModelsRowsUseTheMeasuredGeometry() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        setupSheet(context)
+
+        val effort = boundsDp("effort_row")
+        val more = boundsDp("more_models")
+        assertEquals("Effort row height in dp", 55.91f, effort.height, 1.0f)
+        assertEquals("More models row height in dp", 55.9f, more.height, 1.0f)
+        assertEquals("gap between the Effort and More models rows in dp", 12f, more.top - effort.bottom, 0.6f)
+        assertEquals("row left inset in dp", 12f, effort.left, 0.6f)
+        assertEquals("row width in dp", 368f, effort.width, 1.2f)
+        // 15.8 dp corners on both action rows.
+        assertPixelNear(Color(0xFF151515), "effort_row", 2f, 2f)
+        assertPixelNear(Color(0xFF20201E), "effort_row", 10f, 10f)
+        assertPixelNear(Color(0xFF151515), "more_models", 2f, 2f)
+        assertPixelNear(Color(0xFF20201E), "more_models", 10f, 10f)
+        // The current value is its own node and reads the stored effort, capitalised.
+        compose.onNodeWithTag("effort_current", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Medium", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun headerSitsDirectlyUnderTheSheetTopWithNoDragHandle() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        setupSheet(context)
+
+        // The sheet draws NO drag handle (reference 13 has 0 pixels above its surface brighter than it),
+        // so the content column starts at the sheet's top edge and the title's box begins 12 dp of header
+        // padding plus the row's centring below it. With the old 9 dp grabber block this would be 35 dp or
+        // more; the window below still catches that regression.
+        val sheet = boundsDp("model_picker_sheet")
+        val title = boundsDp("model_sheet_title")
+        val offset = title.top - sheet.top
+        assertTrue("title box top is ${offset} dp below the sheet top", offset in 18f..32f)
+        // The close control keeps its 48 dp touch target, and the header keeps the sheet's title.
+        val close = boundsDp("sheet_close")
+        assertEquals("close touch target in dp", 48f, close.height, 0.6f)
+        compose.onNodeWithText("Select model", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test
     fun selectingADifferentModelMovesTheCheckMark() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        resetPreferences(context)
-        val preferences = NativePreferences(context)
-        preferences.setModel("gemini", "gemini-2.0-flash")
-        renderComposerExpanded(context, preferences)
-        openModelSheet()
+        val preferences = setupSheet(context)
 
         compose.onNodeWithTag("model_option_gemini_gemini_2.5_pro", useUnmergedTree = true).performClick()
         compose.waitForIdle()
@@ -243,21 +305,21 @@ class ModelSheetUiTest {
         resetPreferences(context)
         val preferences = NativePreferences(context)
         // No setModel here: a fresh store starts on the offline demo, and the sheet puts the SELECTED
-        // provider's cards first, so this is the only state in which the demo is the top card.
+        // provider's rows first, so this is the only state in which the demo is the top row.
         renderComposerExpanded(context, preferences)
         openModelSheet()
 
         compose.onNodeWithTag("model_picker_sheet").assertIsDisplayed()
-        // Same tag rule as every other card: provider + the model id with '-' written as '_'.
+        // Same tag rule as every other row: provider + the model id with '-' written as '_'.
         compose.onNodeWithTag("model_option_gratis_gratis_1", useUnmergedTree = true).assertIsDisplayed()
-        // Two nodes read "Gratis 1" at this moment: this card and the composer chip behind the sheet, so
+        // Two nodes read "Gratis 1" at this moment: this row and the composer chip behind the sheet, so
         // the assertion is a count rather than a single-node lookup ("Expected exactly 1 node but found 2").
         compose.onAllNodesWithText("Gratis 1", useUnmergedTree = true).assertCountEquals(2)
         compose.onNodeWithText("Offline demo", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithTag("model_check_gratis-1", useUnmergedTree = true).assertIsDisplayed()
         val offline = boundsDp("model_option_gratis_gratis_1")
         val gemini = boundsDp("model_option_gemini_gemini_2.0_flash")
-        assertTrue("the selected offline card sits above the Gemini card", offline.top < gemini.top)
+        assertTrue("the selected offline row sits above the Gemini row", offline.top < gemini.top)
 
         // A keyed model must still be selectable from the same sheet.
         compose.onNodeWithTag("model_option_gemini_gemini_2.0_flash", useUnmergedTree = true).performClick()
@@ -276,5 +338,52 @@ class ModelSheetUiTest {
         compose.waitForIdle()
         assertEquals("gratis", preferences.selectedProvider())
         assertEquals("gratis-1", preferences.selectedModel())
+    }
+
+    @Test
+    fun effortMenuChangesTheStoredEffort() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val preferences = setupSheet(context)
+
+        compose.onNodeWithTag("effort_row").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("effort_high").performClick()
+        compose.waitForIdle()
+        assertEquals("high", preferences.effort())
+        // The row's own value follows the store, capitalised, and the sheet stays open.
+        compose.onNodeWithText("High", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("model_picker_sheet").assertIsDisplayed()
+    }
+
+    @Test
+    fun moreModelsExpandsTheCatalogueBelowTheRow() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        setupSheet(context)
+
+        compose.onAllNodesWithTag("model_option_nvidia_llama_3.1_8b_instruct", useUnmergedTree = true)
+            .assertCountEquals(0)
+        compose.onNodeWithTag("more_models").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("model_option_nvidia_llama_3.1_8b_instruct", useUnmergedTree = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+        // The expansion is a second grouped block with the same measured row geometry.
+        assertEquals("expanded row height in dp", 60.62f, boundsDp("model_option_nvidia_llama_3.1_8b_instruct").height, 1.0f)
+        // The row stays open on a second tap, which is the existing collapse behaviour.
+        compose.onNodeWithTag("more_models").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("model_option_nvidia_llama_3.1_8b_instruct", useUnmergedTree = true)
+            .assertCountEquals(0)
+    }
+
+    @Test
+    fun closeButtonDismissesTheSheet() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        setupSheet(context)
+
+        compose.onNodeWithTag("model_picker_sheet").assertIsDisplayed()
+        compose.onNodeWithTag("sheet_close").performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("model_picker_sheet").assertCountEquals(0)
     }
 }
