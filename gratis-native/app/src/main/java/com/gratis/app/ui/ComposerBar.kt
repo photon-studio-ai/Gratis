@@ -422,7 +422,7 @@ internal fun GratisComposer(
                     // controls row. The host owns the draft: cancel restores the words from before the
                     // dictation, stop keeps everything heard.
                     VoiceRecordingRow(
-                        voice = voice,
+                        wave = voice.wave,
                         onCancel = onDictationCancel,
                         onStop = onDictationStop,
                         // Sending straight from the recording row stops the microphone first; otherwise the

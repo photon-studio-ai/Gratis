@@ -162,13 +162,12 @@ fun rememberVoiceStartAction(
  */
 @Composable
 fun VoiceRecordingRow(
-    voice: VoiceController,
+    wave: FloatArray,
     onCancel: () -> Unit,
     onStop: () -> Unit,
     onSend: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val wave = voice.wave
     // THE WAVEFORM IS CENTRED ON THE CARD, not on the space left between the discs. In the owner's clip
     // the 129 dp group sits at x 141..270 dp of a 392 dp screen, i.e. its centre is the card's own centre;
     // centring it inside the remaining row put it 24 dp too far left. A Box lets the group fill the card
