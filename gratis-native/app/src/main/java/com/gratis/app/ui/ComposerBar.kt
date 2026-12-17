@@ -94,6 +94,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -251,6 +253,33 @@ internal fun GratisComposer(
     val fieldEnd = (CollapsedTextEndDp + (14f - CollapsedTextEndDp) * progress).dp
     val fieldHeight = (36f + ((activeLines * LineDp) - 36f) * progress).dp
 
+    // HOW MANY LINES THE LIVE TRANSCRIPT NEEDS, measured against the width it will really have (the card
+    // is 344 dp inside its padding and the recording field is 316 dp wide). This cannot be taken from the
+    // Text's own layout: the Text sits in a box whose height we are about to grow, so its constrained
+    // lineCount would always say 1 and the card would never grow. Measuring the same string separately
+    // breaks that cycle, and is what makes the card reach the clip's 150 dp at three lines.
+    val transcriptText = androidx.compose.ui.text.buildAnnotatedString {
+        append(dictationCommitted)
+        if (dictationInterim.isNotBlank()) {
+            withStyle(androidx.compose.ui.text.SpanStyle(color = DictationInterimInk)) {
+                append(dictationInterim)
+            }
+        }
+        withStyle(
+            androidx.compose.ui.text.SpanStyle(color = MaterialTheme.colorScheme.onSurface)
+        ) { append("|") }
+    }
+    val transcriptMeasurer = rememberTextMeasurer()
+    val transcriptWidthPx = with(insetsDensity) { 316.dp.roundToPx() }
+    val measuredTranscriptLines = remember(transcriptText, transcriptWidthPx) {
+        transcriptMeasurer.measure(
+            text = transcriptText,
+            style = ComposerText,
+            constraints = Constraints(maxWidth = transcriptWidthPx)
+        ).lineCount.coerceIn(1, 6)
+    }
+    LaunchedEffect(measuredTranscriptLines) { dictationLines = measuredTranscriptLines }
+
     LaunchedEffect(draft) {
         if (fieldValue.text != draft) {
             fieldValue = TextFieldValue(draft, selection = TextRange(draft.length))
@@ -395,19 +424,7 @@ internal fun GratisComposer(
                             // word. The bar character is appended inside the same annotated string, so
                             // it follows the last line wherever it wraps to.
                             Text(
-                                text = androidx.compose.ui.text.buildAnnotatedString {
-                                    append(dictationCommitted)
-                                    if (dictationInterim.isNotBlank()) {
-                                        withStyle(
-                                            androidx.compose.ui.text.SpanStyle(color = DictationInterimInk)
-                                        ) { append(dictationInterim) }
-                                    }
-                                    withStyle(
-                                        androidx.compose.ui.text.SpanStyle(
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    ) { append("|") }
-                                },
+                                text = transcriptText,
                                 style = ComposerText,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 6,

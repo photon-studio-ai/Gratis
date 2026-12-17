@@ -174,9 +174,14 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
     fun stopDictation() {
         if (!recording && !dictating) return
         stopRequested = true
-        // A restart that has not fired yet has no recogniser to deliver anything, so there is nothing to
-        // wait for: finish now rather than leaving the recording row up with nothing behind it.
+        // THE ROW CLOSES NOW, NOT WHEN THE RECOGNISER DECIDES TO ANSWER. The owner's video showed the
+        // take staying on screen for FIVE SECONDS after a stop and then closing on the next final
+        // result - which looked exactly like "it stops by itself" (and a second tap on the stop slot,
+        // which sits where the mic was, guaranteed it). `recording` is cleared immediately, so the card
+        // returns at the moment of the tap; the words already heard stay in the draft, and a late final
+        // result may still replace the last partial through onSegment.
         mainHandler.removeCallbacksAndMessages(null)
+        recording = false
         val current = recognizer
         if (current == null) {
             finishDictation()
