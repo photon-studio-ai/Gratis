@@ -237,6 +237,13 @@ class BatchCTest {
         compose.onNodeWithTag("drawer_row_chats").performClick()
         compose.waitForIdle()
 
+        // C3-0: the body starts on the PANEL's top edge, not on the header band's. 2026-12-17 measured
+        // the owner's two captures: Claude's pills end at 87.5 dp and its panel begins at 97.6 dp, a
+        // 10.2 dp gap, while ours was 4.0 dp. So a screen starts 6 dp (HeaderTopShiftDp) + 58 dp
+        // (GratisShellSpec.PanelTopInsetDp = the 52 dp band plus the measured 6 dp gap) = 64 dp from
+        // the content area's top, which leaves the band's bottom edge at 58 dp clear.
+        assertDp("the body starts on the panel's top edge", 64f, boundsDp("chats_list_screen").top, 1.5f)
+
         // C3a: reference 18 has no right-hand column at all, so no three-dot trigger may exist
         compose.onAllNodesWithText("⋮").assertCountEquals(0)
         compose.onAllNodesWithTag("chat_row_menu_$id").assertCountEquals(0)
@@ -304,9 +311,13 @@ class BatchCTest {
         assertDp("fade height", 28f, fade.height, 1f)
         assertDp("the fade sits on the band's bottom edge", band.bottom, fade.bottom, 1f)
         val list = boundsDp("chat_list")
-        assertDp("the list starts at the top of the screen area, under the band", 0f, list.top, 2f)
+        // 6 dp, not 0: since 2026-12-17 the whole shell carries GratisApp's measured top-bar shift
+        // (Claude's header band is centred on 65.7 dp against our 59.9 dp, so the body starts 6 dp
+        // lower). The list still starts at the top of the area it is given, and still runs UNDER the
+        // 52 dp band - only that area's own origin moved.
+        assertDp("the list starts at the top of the screen area, under the band", 6f, list.top, 2f)
         val firstBubble = boundsDp("message_user")
-        assertDp("the first message still starts 64 dp down", 64f, firstBubble.top, 3f)
+        assertDp("the first message starts 64 dp down from the list top, i.e. 70 dp on screen", 70f, firstBubble.top, 3f)
     }
 
     // This one test runs on the dp-for-dp fixture (440 dpi, the same one ChatScreenshotTest captures
@@ -476,11 +487,21 @@ class BatchCTest {
         // The status bar inset itself is supplied by the Scaffold's contentWindowInsets, and this JVM
         // does not deliver a dispatched status-bar inset into Compose's inset holder (the IME case is
         // the same), so the status bar is a phone test. What is provable here is that the header starts
-        // at the top of the content area it is given, with no gap and no overlap of its own.
+        // at the top of the content area it is given, with no gap and no overlap of its own - and since
+        // 2026-12-17 that content area itself starts 6 dp down (GratisApp's measured top-bar shift, which
+        // takes the header circle from 59.9 dp to 65.7 dp on the device). So: 6 dp, then the 52 dp band.
         clearStore()
         launch()
-        assertDp("the header starts at the top of the content area", 0f, boundsDp("header_band").top, 1f)
+        assertDp("the header starts 6 dp below the content area's top", 6f, boundsDp("header_band").top, 1f)
         assertDp("and keeps its 52 dp", 52f, boundsDp("header_band").height, 1f)
-        assertDp("the fade sits on its bottom edge", 52f, boundsDp("header_fade").bottom, 1f)
+        assertDp("the fade sits on its bottom edge", 58f, boundsDp("header_fade").bottom, 1f)
+        // The panel is a SEPARATE measurement from the band (2026-12-17): Claude's pills end at 87.5 dp
+        // and its panel begins at 97.6 dp, a 10.2 dp gap against our old 4.0 dp. So the band ends at
+        // 6 + 52 = 58 dp, the panel's painted fill begins 6 dp later at 64 dp, and on the device those
+        // two lines read 91.9 dp and 97.9 dp - the reference's 91.7 and 97.6, within a rounding step.
+        val bandBottom = boundsDp("header_band").bottom
+        val panelTop = boundsDp("shell_panel").top
+        assertDp("the panel starts 6 dp under the header band", 64f, panelTop, 1.5f)
+        assertDp("the measured gap between band and panel", 6f, panelTop - bandBottom, 1.5f)
     }
 }

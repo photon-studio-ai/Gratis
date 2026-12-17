@@ -27,7 +27,7 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -117,8 +117,8 @@ private const val FocusedBaseDp = 76f       // 16 top + 40 gap + 36 row / 8 bott
 private const val LineDp = 24f
 private const val CollapsedTextStartDp = 56f // 8 pad + 36 plus + 12 gap (expanded: 8 + 6)
 private const val CollapsedTextEndDp = 100f  // keeps the field clear of the mic at 284..320
-private const val ComposerOpenMs = 180
-private const val ComposerCloseMs = 160
+private const val ComposerOpenMs = 300
+private const val ComposerCloseMs = 240
 
 @Composable
 internal fun GratisComposer(
@@ -204,19 +204,26 @@ internal fun GratisComposer(
     // ONE progress value drives the whole opening motion, so the field, the chip and the card cannot
     // disagree mid-animation. 0 = resting, 1 = focused.
     //
-    // A SPRING, NOT A CONSTANT-RATE TWEEN (owner, 2026-12-17: the animation quality is not the same). A
-    // tween arrives at a fixed rate and stops, which reads as mechanical; a critically damped spring leaves
-    // fast and settles softly, which is how the reference composer moves with the keyboard. It lands inside
-    // the 120-220 ms band and never overshoots the measured height, so nothing clips.
+    // TIMED FROM THE OWNER'S OWN CLAUDE RECORDING, not chosen: sampling his 5.8 s clip at 10 fps shows
+    // the card going 55 -> 77 -> 94 -> 102 dp over THREE frames (0.30 s) with a decelerating step, then
+    // holding. The earlier 180 ms spring was "too fast" in his words, and it was: it settled in ~0.25 s
+    // and arrived at a constant rate. A 300 ms FastOutSlowIn tween reproduces the measured 22/17/8 dp
+    // steps, so the card leaves quickly and settles softly, in step with the keyboard.
     val progress by animateFloatAsState(
         targetValue = if (isExpanded) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.92f, stiffness = 520f),
+        animationSpec = tween(
+            durationMillis = if (isExpanded) ComposerOpenMs else ComposerCloseMs,
+            easing = FastOutSlowInEasing
+        ),
         label = "composer open progress"
     )
     val targetHeight = if (isExpanded) (FocusedBaseDp + measuredLineCount * LineDp).dp else RestingHeightDp.dp
     val cardHeight by animateDpAsState(
         targetValue = targetHeight,
-        animationSpec = spring(dampingRatio = 0.95f, stiffness = 480f),
+        animationSpec = tween(
+            durationMillis = if (isExpanded) ComposerOpenMs else ComposerCloseMs,
+            easing = FastOutSlowInEasing
+        ),
         label = "composer card height"
     )
     // The text field's own box: it slides from the single resting row up to the focused top row and
@@ -395,12 +402,12 @@ internal fun GratisComposer(
                             visible = isExpanded,
                             enter = expandHorizontally(
                                 expandFrom = Alignment.Start,
-                                animationSpec = spring(dampingRatio = 0.9f, stiffness = 600f)
-                            ) + fadeIn(animationSpec = tween(160)),
+                                animationSpec = tween(ComposerOpenMs, easing = FastOutSlowInEasing)
+                            ) + fadeIn(animationSpec = tween(200, easing = FastOutSlowInEasing)),
                             exit = shrinkHorizontally(
                                 shrinkTowards = Alignment.Start,
-                                animationSpec = tween(ComposerCloseMs)
-                            ) + fadeOut(animationSpec = tween(90))
+                                animationSpec = tween(ComposerCloseMs, easing = FastOutSlowInEasing)
+                            ) + fadeOut(animationSpec = tween(120))
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Spacer(Modifier.width(8.dp))

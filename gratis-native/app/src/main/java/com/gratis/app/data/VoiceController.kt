@@ -14,7 +14,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.util.Locale
-import kotlin.math.pow
 
 // Explicit user-triggered Android speech input and spoken replies.
 //
@@ -52,13 +51,6 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
     private var ttsReady = false
 
     private val lastLevel = FloatArray(WAVE_BARS)
-
-    /**
-     * The rolling gain reference: the loudest level seen recently, decaying 10 % per callback so a
-     * quieter voice is not displayed as if it were silence. Fixed scale cannot do this - speech from
-     * 8 dB to 20 dB would share one band - so each sample is divided by this peak instead.
-     */
-    private var peak = 0f
 
     private val mainHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
 
@@ -265,6 +257,11 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
         val tts = textToSpeech
         if (ttsReady && tts != null) {
             tts.language = Locale.getDefault()
+            // "It is too fast" (owner, 2026-12-17): Android's default 1.0 rate reads an answer in a
+            // rush. 0.92 is still a normal speaking pace but lets each sentence land, which is what a
+            // hands-free conversation needs. Pitch stays default.
+            tts.setSpeechRate(0.92f)
+            tts.setPitch(1.0f)
             tts.setOnUtteranceProgressListener(speechProgress)
         }
     }
@@ -336,8 +333,22 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
             //
             // pushLevel() then auto-gains this against the recent peak, so the bars swing through the
             // row instead of clipping flat at the top.
-            val aboveSilence = (rmsdB - SILENCE_DB).coerceIn(0f, LEVEL_SPAN_DB)
-            pushLevel(aboveSilence / LEVEL_SPAN_DB)
+            // ABSOLUTE SCALE WITH A NOISE GATE. There is no auto-gain any more, and the reason is
+            // the owner's report "it takes noises as sound and still stops when I speak":
+            //  - normalising every sample against the recent loudest one lifted ROOM NOISE to full bars
+            //    as soon as the room went quiet, and
+            //  - while he spoke, a sustained vowel made peak == level, so every sample became 1.0 and the
+            //    row froze as a wall of full bars - the SAME symptom the previous curve was meant to fix.
+            // A fixed window from GATE_DB (below this it is room tone, clamped to 0) to FULL_DB (this
+            // and louder is the top of the bar) keeps a real dynamic range, so syllables visibly differ
+            // and silence draws nothing.
+            val aboveGate = (rmsdB - GATE_DB).coerceIn(0f, FULL_DB - GATE_DB)
+            // A SQUARE-ROOT presence curve, not a linear one: it lifts the quiet half of speech so the
+            // bars are readable, while compressing the loud half so a shout does not pin the whole
+            // history to the top. It is still a fixed scale - the level maps to the same bar every time,
+            // so room noise below the gate stays at zero instead of being amplified by the old auto-gain.
+            val level = kotlin.math.sqrt(aboveGate / (FULL_DB - GATE_DB))
+            pushLevel(level)
         }
 
         override fun onBufferReceived(buffer: ByteArray?) = Unit
@@ -393,9 +404,15 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
             return
         }
         when (error) {
-            // A pause, a cough or a quiet room is not a failure to the owner: keep the dictation open
-            // and give the recogniser a fresh session instead of showing an error in the composer.
-            SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+            // A pause, a cough, a quiet room, or the recogniser's own bus/client hiccup is NOT a
+            // failure to the owner. This is the "it still stops when I speak" fix: some devices emit
+            // ERROR_CLIENT or ERROR_RECOGNIZER_BUSY mid-speech (audio focus, an engine restart), and
+            // treating those as fatal closed the recording row in the middle of a sentence.
+            SpeechRecognizer.ERROR_NO_MATCH,
+            SpeechRecognizer.ERROR_SPEECH_TIMEOUT,
+            SpeechRecognizer.ERROR_CLIENT,
+            SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
+            SpeechRecognizer.ERROR_AUDIO ->
                 if (stopRequested) finishDictation() else scheduleRestart()
             else -> {
                 // The owner's own stop can come back as a plain cancellation. That is the end of the
@@ -461,7 +478,6 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
      * bars behind.
      */
     private fun resetWave() {
-        peak = 0f
         lastLevel.fill(0f)
         wave = FloatArray(WAVE_BARS)
     }
@@ -469,22 +485,12 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
     private fun pushLevel(level: Float) {
         val sample = level.coerceIn(0f, 1f)
 
-        // ROLLING AUTO-GAIN. The reference is the loudest recent sample, decaying 10 % per callback so
-        // it follows a quieter voice instead of holding the loud one forever. Dividing by it is what
-        // turns a narrow dB band into the full 5..25 dp height: the loud end reaches 1.0 and every
-        // syllable below it keeps its own height instead of sitting on a flat top line.
-        peak = maxOf(sample, peak * PEAK_DECAY)
-        val norm = if (peak < 0.02f) 0f else (sample / peak).coerceIn(0f, 1f)
-        // Gentle presence curve, so quiet speech is still visible without flattening the loud end at 1.
-        val shaped = if (norm < 0.01f) 0f else norm.pow(0.80f)
-
-        // A LIGHT blend, 75 % new / 25 % previous, not the old 60/40: two neighbouring bars stay close
-        // enough to read as one wave, but each sample keeps its own height instead of a flat top line.
-        val smoothed = shaped * 0.75f + lastLevel[WAVE_BARS - 1] * 0.25f
+        // A very light blend so neighbouring bars read as one wave, not as flicking sticks. 85 % new /
+        // 15 % previous: enough to smooth, not enough to flatten a syllable into its neighbour.
+        val smoothed = sample * 0.85f + lastLevel[WAVE_BARS - 1] * 0.15f
         for (i in 0 until WAVE_BARS - 1) lastLevel[i] = lastLevel[i + 1]
-        // A very low sample falls to 0 rather than sticking at the smallest visible height: silence
-        // (level 0 from the dB gate) shrinks the blend by three quarters per sample until it is gone.
-        lastLevel[WAVE_BARS - 1] = if (smoothed < 0.004f) 0f else smoothed
+        // Anything the gate already called silence is exact 0, so room tone cannot draw a bar.
+        lastLevel[WAVE_BARS - 1] = if (smoothed < 0.02f) 0f else smoothed
         wave = lastLevel.copyOf()
     }
 
@@ -510,17 +516,17 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
         /** How long the engine waits after a finished segment before opening a fresh recogniser. */
         private const val RESTART_DELAY_MS = 250L
 
-        /** The rolling gain reference forgets 10 % of its height per microphone callback. */
-        private const val PEAK_DECAY = 0.90f
+        /**
+         * Room tone stops here. Android reports about -2 dB for silence and 2..5 dB for a quiet room;
+         * below 6 dB nothing is drawn at all, which is what "it takes noises as sound" asked for.
+         */
+        private const val GATE_DB = 6f
 
         /**
-         * Speech starts here. 0 dB is the quietest level worth drawing as a bar: Android reports about
-         * -2 dB for silence, and everything at or below 0 dB is room tone, so drawing it would put the
-         * auto-gain in charge of a room and lift the row back to the top while nobody is speaking.
+         * This level and louder fills the bar. 6..32 dB leaves real headroom above a normal phone voice,
+         * so a loud syllable cannot pin the whole history to the top (the old auto-gain did exactly that
+         * and read as "it stops when I speak").
          */
-        private const val SILENCE_DB = 0f
-
-        /** How many dB above [SILENCE_DB] fill the full bar height: 0 dB -> 0, 18 dB -> 1. */
-        private const val LEVEL_SPAN_DB = 18f
+        private const val FULL_DB = 32f
     }
 }

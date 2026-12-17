@@ -182,7 +182,13 @@ class ChatBatchBTest {
         assertTrue("the title must produce a text layout", layouts.isNotEmpty())
         assertEquals("the header title must be the interface sans, not the reply's serif",
             InterTight, layouts.first().layoutInput.style.fontFamily)
-        assertEquals("header title size", 15f, layouts.first().layoutInput.style.fontSize.value, 0.01f)
+        // 16 sp, not the 15 sp this pinned before 2026-12-17. The owner's own two captures (1080x2400,
+        // 2.7551 px per dp, same status bar) measure the reference title ink at 32 px = 11.61 dp of cap
+        // and ours at 30 px = 10.89 dp, a 6.6 % shortfall; 15 sp renders 0.726 dp of cap per sp, so
+        // 11.61 / 0.726 = 16 sp. The line height moved with it (16 x 1.31 = 21 sp) so the box grows with
+        // the glyph instead of clipping it.
+        assertEquals("header title size", 16f, layouts.first().layoutInput.style.fontSize.value, 0.01f)
+        assertEquals("header title line height", 21f, layouts.first().layoutInput.style.lineHeight.value, 0.01f)
     }
 
     // ---------------------------------------------------------------- B2

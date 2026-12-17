@@ -19,6 +19,17 @@ object GratisShellSpec {
     const val DrawerPageShiftDp = 12f
 
     const val PanelTopDp = 98.36f       // v2: the panel's top edge, y 271 px
+    // 2026-12-17, from the owner's two 1080x2400 captures (2.7551 px per dp, same status bar): PanelTopDp
+    // above is measured in the PICTURE, status bar included. THIS is the same edge in the space the app
+    // lays out in, and the gap it is built from is its own measurement: Claude's header pills end at
+    // 87.5 dp and its panel begins at 97.6 dp, a 10.2 dp gap, while ours was 4.0 dp. So the panel starts
+    // 6 dp below the 52 dp band instead of flush with it: 52 + 6 = 58 dp. On the device, with those
+    // captures' 33.9 dp status bar, the band spans 39.9..91.9 dp and the panel's top edge lands at
+    // 39.9 + 58 = 97.9 dp against the reference's 97.6, a 0.3 dp rounding difference. The band stays
+    // 52 dp - growing it would move the pills a second time, and their centre is already right.
+    // Used for BOTH the panel's fill and the body screens' top padding: a screen that started at 52 dp
+    // would paint its own background into the shell-coloured gap above the panel and show a seam.
+    const val PanelTopInsetDp = 58f
     const val PanelRadiusDp = 27.6f     // v2: corner circle fit, r = 76 px
     const val HeaderPillDp = 43.9f      // v2: the header's rounded pill buttons are 43.6-44.6 dp
     const val HeaderPillInsetDp = 16.0f // v2: the left pill starts at x 16.0

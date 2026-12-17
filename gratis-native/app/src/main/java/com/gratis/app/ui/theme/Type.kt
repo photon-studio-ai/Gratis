@@ -69,18 +69,26 @@ val ComposerText = TextStyle(
 
 // The screen title in the header. Reference 05 measures its ink at 11.61 dp tall and SANS, the same
 // interface face as the user's own bubble text, not the reply's serif; and its ink sits on the same line
-// as the pencil's (title 59.89..71.14 dp, pencil 56.62..74.41 dp). 15 sp of Inter Tight renders 11.6 dp of
-// ink here, measured, and the header centres it against the icons.
+// as the pencil's (title 59.89..71.14 dp, pencil 56.62..74.41 dp).
+//
+// WHY 16 sp, and not the 15 sp this token shipped with (2026-12-17). The owner installed the build and
+// said the top bar does not match Claude, so his two 1080x2400 captures were measured at 2.7551 px per dp
+// with the same status bar: Claude's title ink is 32 px = 11.61 dp of cap, ours was 30 px = 10.89 dp, so
+// ours was 6.6 % too small. 15 sp renders 0.726 dp of cap per sp here (10.89 / 15), so 11.61 dp needs
+// 16 sp, which renders 11.62 dp. Both captures agree on the reference's 11.61 dp, so 16 sp is the size.
+// lineHeight grows with the glyph, 16 x 1.31 = 21 sp (it was 20 sp at 15 sp), so the line box moves with
+// the ink instead of clipping it; the tracking stays the one shared token formula.
 val HeaderTitle = TextStyle(
     fontFamily = InterTight,
-    fontSize = 15.sp,
-    lineHeight = 20.sp,
-    letterSpacing = (15f * InterfaceLetterSpacingEm).sp
+    fontSize = 16.sp,
+    lineHeight = 21.sp,
+    letterSpacing = (16f * InterfaceLetterSpacingEm).sp
 )
 
 // C3d. Reference 18-chats-list-search-dark.jpg measures the "Chats" cap at 36 px = 13.07 dp, which is
-// 18 sp of Inter Tight (capHeight 0.7275 em -> 13.1 dp). The chat screen keeps the 15 sp above, because
-// reference 05 measures THAT title at 11.61 dp and batch B matched it exactly.
+// 18 sp of Inter Tight (capHeight 0.7275 em -> 13.1 dp). The chat screen keeps the 16 sp above (it was
+// 15 sp until 2026-12-17), because reference 05 measures THAT title at 11.61 dp and the owner's own
+// capture showed 15 sp rendering 10.89 dp - so the 16 sp above is what matches that picture now.
 val HeaderTitleLarge = TextStyle(
     fontFamily = InterTight,
     fontSize = 18.sp,

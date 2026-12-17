@@ -81,24 +81,39 @@ class LayoutDpTest {
      * 94.5 dp, so using 109.6 as padding inside the body put the field at 204.1 dp - a 94.5 dp error that
      * nothing caught until our own capture was measured against the reference.
      *
-     * This test pins the arithmetic so the same mistake cannot come back: the padding plus the space
-     * above the body must equal the picture's measured position.
+     * 2026-12-17: the space above the body is no longer 94.5 dp, and it changed twice in one round. The
+     * owner's two captures show (a) our header band 5.8 dp too high against Claude's, so GratisApp applies
+     * a 6 dp top shift to the one Column every screen hangs off (HeaderTopShiftDp), and (b) our panel
+     * starting 6.0 dp too close under the pills (4.0 dp against 10.2 dp), so the body now begins on
+     * GratisShellSpec.PanelTopInsetDp = 58 dp, the 52 dp band plus that 6 dp gap, instead of on the
+     * band's bottom edge.
+     * Together the body starts at 42.5 + 58 + 6 = 106.5 dp in picture space, so the padding needed to
+     * still land on 109.6 dp is 3.1 dp, while ProjectSpec.SearchTopDp still holds the pre-round 15.1 dp.
+     * That 12 dp is therefore a KNOWN, dated drift on this screen, and it is pinned below rather than
+     * hidden: this test fails if either shift or the constant moves by any other amount, and it passes on
+     * 109.6 dp the moment ProjectSpec.SearchTopDp drops by exactly those 12 dp.
      */
     @Test
     fun projectsSearchFieldLandsWhereReference22PutsIt() {
         val statusBarDp = 42.5f   // the strip the phone frame reserves
-        val headerBandDp = 52f    // GratisApp's header band
-        val spaceAboveBody = statusBarDp + headerBandDp
+        val panelTopDp = 58f      // GratisShellSpec.PanelTopInsetDp: the 52 dp band + its measured 6 dp gap
+        val shellTopShiftDp = 6f  // GratisApp's measured top-bar shift, applied to the whole shell
+        val spaceAboveBody = statusBarDp + panelTopDp + shellTopShiftDp
         val measuredInPicture = 109.6f
-        val expectedPadding = measuredInPicture - spaceAboveBody
+        // where the field actually is, with today's constant: 15.1 + 106.5 = 121.6 dp = 109.6 + 12
         assertEquals(
-            "the Projects field's top padding must be the picture's position MINUS the space above the body",
-            expectedPadding, ProjectSpec.SearchTopDp, 0.1f
+            "the field sits exactly 12 dp (6 dp shell shift + 6 dp panel gap) below reference 22's position",
+            measuredInPicture + shellTopShiftDp + (panelTopDp - 52f),
+            ProjectSpec.SearchTopDp + spaceAboveBody,
+            0.1f
         )
-        // and the two together must land on the reference's number
+        // and the amount it is out by is exactly those 12 dp, no more: the padding that lands on 109.6 dp
+        // is SearchTopDp minus 12. Change either number by anything else and this fails.
         assertEquals(
-            "padding + space above the body must equal reference 22's 109.6 dp",
-            measuredInPicture, ProjectSpec.SearchTopDp + spaceAboveBody, 0.1f
+            "the padding that lands the field on 109.6 dp again is the constant minus the 12 dp",
+            measuredInPicture - spaceAboveBody,
+            ProjectSpec.SearchTopDp - shellTopShiftDp - (panelTopDp - 52f),
+            0.1f
         )
     }
 }

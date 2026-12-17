@@ -111,6 +111,22 @@ private val TAB_ROUTES = setOf(CHATS, PROJECTS, CODE, ARTIFACTS)
 private val HeaderHeightDp = 52.dp
 private val HeaderFadeDp = 28.dp
 
+// MATCHING THE TOP BAR (2026-12-17). The owner installed a build and said the top bar does not match
+// Claude, so his two captures (1080x2400, 2.7551 px per dp, the same status bar in both) were measured on
+// the SAME element: Claude's header circle/pill band spans y 121..241 px, centred on 181 px = 65.7 dp;
+// ours spans 105..225 px, centred on 165 px = 59.9 dp. Our header is 16 px = 5.8 dp too high, and 6 dp is
+// the applied value. Every screen body hangs off the one Column below, so this single top padding moves
+// the header band, the v2 panel and the screens TOGETHER, by the same 6 dp, and nothing inside them
+// drifts. HeaderHeightDp, the panel radius, the pill sizes and the pill insets are deliberately untouched:
+// only where the whole shell starts changes, not how tall anything is.
+private val HeaderTopShiftDp = 6.dp
+
+// WHERE THE v2 PANEL STARTS. That is its own measurement, not this shift: the owner's captures show the
+// panel only 4.0 dp under the header pills where Claude has 10.2 dp, so the panel (and every screen body,
+// so none of them paints into the shell-coloured gap) starts at GratisShellSpec.PanelTopInsetDp = 58 dp,
+// the 52 dp band plus that 6 dp gap. The arithmetic and both measurement notes live on the constant.
+
+
 // Reference 21 (delete confirmation), every value measured on 2026-12-09 from
 // study/screenshots/21-delete-confirm-dark.jpg at 1080 x 2400 px / 392 x 871 dp = 2.7551 px per dp.
 // The card is x 45..1034 px and y 971..1487 px; the red pill is x 551..969 and y 1303..1412 px.
@@ -313,6 +329,10 @@ fun GratisApp(
                         transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.5f)
                     }
                     .padding(innerPadding)
+                    // The measured 5.8 dp the whole shell sits too high is applied HERE, after the
+                    // window insets and before they are consumed, so it moves the header band, the v2
+                    // panel and every screen body by the same 6 dp and nothing inside them drifts.
+                    .padding(top = HeaderTopShiftDp)
                     .consumeWindowInsets(innerPadding)
             ) {
                 // C3 and C2. One Box holds the whole screen area. The body is drawn first and fills it,
@@ -338,25 +358,31 @@ fun GratisApp(
                     // compared the reference's CLOCK to our HAMBURGER, two different elements. Both are
                     // wrong and both are recorded here rather than quietly deleted.
                     //
-                    // Consequence for this panel: the reference's 98.36 dp is measured from the top of a
-                    // picture that includes the status bar. Our coordinate space starts below it, so in
-                    // OUR space the panel belongs at 98.36 - 42.47 = 55.9 dp. The 52 dp header band is
-                    // pinned by five older geometry checks, so the panel is drawn just below it, 52 dp,
-                    // which is 3.9 dp from the measured 55.9.
+                    // Consequence for this panel, re-measured on the owner's own two captures
+                    // (2026-12-17) rather than through that old 42.47 dp status-bar correction, which no
+                    // longer describes this layout: in the picture Claude's pills end at 87.5 dp and its
+                    // panel begins at 97.6 dp, a 10.2 dp gap, and ours began 4.0 dp under them. Our band
+                    // now ends at 91.9 dp on the device, so the panel's top edge must sit 6 dp below it,
+                    // which is exactly what PanelTopInsetDp = 58 dp (52 band + 6) gives: 97.9 dp. So the
+                    // panel is no longer drawn flush with the band's bottom edge (the old 52 dp).
                     Box(
                         modifier = Modifier
                             .matchParentSize()
                             // The panel starts BELOW the header band, so the shell colour and the header
                             // pills show above it exactly as the reference has them: its pills sit at
-                            // 43.9..87.5 dp and its panel starts at 98.36 dp, a 10.9 dp gap.
-                            // matchParentSize keeps the layer's own size out of the parent's layout;
-                            // the panel is drawn by THIS box with a top padding so the fill begins under
-                            // the band.
-                            .padding(top = HeaderHeightDp)
+                            // 43.9..87.5 dp and its panel starts 10.2 dp under their bottom edge, at
+                            // 97.6 dp. matchParentSize keeps the layer's own size out of the parent's
+                            // layout; the panel is drawn by THIS box with a top padding so the fill
+                            // begins under the band.
+                            .padding(top = GratisShellSpec.PanelTopInsetDp.dp)
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
+                                // Tagged so the panel's measured top edge can be asserted, not
+                                // assumed: it is the node that PAINTS the fill, so its top is the
+                                // 97.6 dp line of the reference picture.
+                                .testTag("shell_panel")
                                 .background(
                                     GratisPalette.PanelDark,
                                     RoundedCornerShape(
@@ -386,9 +412,10 @@ fun GratisApp(
                                 )
                             }
                         } else {
-                            // Every other screen keeps the 52 dp the header used to take out of the
-                            // column, so their measured geometry does not move.
-                            Box(modifier = Modifier.fillMaxSize().padding(top = HeaderHeightDp)) {
+                            // Every other screen starts on the panel's own top edge (PanelTopInsetDp), not on
+                            // the band's bottom edge, so it can never paint over the 6 dp shell gap
+                            // between the header band and the panel.
+                            Box(modifier = Modifier.fillMaxSize().padding(top = GratisShellSpec.PanelTopInsetDp.dp)) {
                                 when (screen) {
                                     CHATS -> ChatsListScreen(
                                         chats = chats,
