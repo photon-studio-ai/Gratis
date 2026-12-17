@@ -441,11 +441,17 @@ fun ChatScreen(
         )
     }
 
+    // Every message that already existed before a voice turn. The reply that voice mode is allowed to
+    // speak must be one of the NEW ones: without this, a failed send (which removes its empty assistant
+    // message) would make the effect below find an OLDER reply and speak it as if it were the answer.
+    var voiceTurnKnownIds by remember { mutableStateOf(emptySet<String>()) }
+
     // The conversation controller is created AFTER send() so its callback can reuse the real send path.
     // Its remember has no keys on purpose: the callbacks only touch remember-backed state.
     val voiceMode = remember(voice) {
         VoiceModeController(voice) { spoken ->
             if (spoken.isNotBlank()) {
+                voiceTurnKnownIds = messages.map { it.id }.toSet()
                 draft = spoken
                 send()
             }
@@ -455,9 +461,13 @@ fun ChatScreen(
     // When a reply finishes (streaming goes false), voice mode speaks it and then listens again. It
     // ignores replies it did not ask for (awaitingReply is false), so a normal typed chat cannot make the
     // phone talk.
-    LaunchedEffect(streaming, messages) {
+    LaunchedEffect(streaming, messages, voiceTurnKnownIds) {
         if (!streaming) {
-            val lastReply = messages.lastOrNull { it.role == "assistant" }?.text.orEmpty()
+            // ONLY a reply created by this voice turn is eligible; deliverReply() additionally ignores
+            // anything while awaitingReply is false.
+            val lastReply = messages
+                .lastOrNull { it.role == "assistant" && it.id !in voiceTurnKnownIds }
+                ?.text.orEmpty()
             if (lastReply.isNotBlank()) {
                 // Speak the WORDS, not the markdown: a code fence read out as backticks is noise. The
                 // on-screen reply stays exactly as written; only the spoken copy is cleaned.
