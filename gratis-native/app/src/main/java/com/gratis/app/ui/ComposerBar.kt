@@ -126,6 +126,9 @@ private const val LineDp = 24f
 private const val CollapsedTextStartDp = 56f // 8 pad + 36 plus + 12 gap (expanded: 8 + 6)
 private const val CollapsedTextEndDp = 100f  // keeps the field clear of the mic at 284..320
 private const val ComposerOpenMs = 300
+
+/** The take card's own entry, measured at 150 ms in the owner's mic clip. */
+private const val RecordingOpenMs = 150
 private const val ComposerCloseMs = 240
 
 @Composable
@@ -224,22 +227,21 @@ internal fun GratisComposer(
     // holding. The earlier 180 ms spring was "too fast" in his words, and it was: it settled in ~0.25 s
     // and arrived at a constant rate. A 300 ms FastOutSlowIn tween reproduces the measured 22/17/8 dp
     // steps, so the card leaves quickly and settles softly, in step with the keyboard.
+    // THE TAKE CARD OPENS FASTER THAN THE KEYBOARD CARD. Measured on the owner's mic clip at 20 fps:
+    // tapping the mic takes the card 55 -> 86 -> 98 -> 102 dp in THREE frames = 150 ms, while the
+    // keyboard's own expansion in his other recording is 300 ms. Two different gestures, two different
+    // speeds; using the keyboard's 300 ms here made the take feel sluggish against the clip.
+    val morphMs = if (voice.recording) RecordingOpenMs else if (isExpanded) ComposerOpenMs else ComposerCloseMs
     val progress by animateFloatAsState(
         targetValue = if (isExpanded) 1f else 0f,
-        animationSpec = tween(
-            durationMillis = if (isExpanded) ComposerOpenMs else ComposerCloseMs,
-            easing = FastOutSlowInEasing
-        ),
+        animationSpec = tween(durationMillis = morphMs, easing = FastOutSlowInEasing),
         label = "composer open progress"
     )
     val activeLines = if (voice.recording) dictationLines else measuredLineCount
     val targetHeight = if (isExpanded) (FocusedBaseDp + activeLines * LineDp).dp else RestingHeightDp.dp
     val cardHeight by animateDpAsState(
         targetValue = targetHeight,
-        animationSpec = tween(
-            durationMillis = if (isExpanded) ComposerOpenMs else ComposerCloseMs,
-            easing = FastOutSlowInEasing
-        ),
+        animationSpec = tween(durationMillis = morphMs, easing = FastOutSlowInEasing),
         label = "composer card height"
     )
     // The text field's own box: it slides from the single resting row up to the focused top row and
