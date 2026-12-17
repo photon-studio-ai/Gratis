@@ -182,9 +182,10 @@ class ComposerRowUiTest {
         val expanded = mutableStateOf(true)
         setComposerContent(draft, expanded, NativePreferences(context), VoiceController(context))
         compose.waitForIdle()
-        // Reference 03: the circle is clay (#C5613F measured there, #C46141 in our capture) with a white arrow.
+        // THE OWNER'S NEWEST CLIP (2026-12-17, 22.0 s): the typed send disc is WHITE with a DARK arrow -
+        // not the clay disc of the older reference 03. The glyph still changes, the fill does not.
         compose.onNodeWithTag("send_message").assertIsDisplayed()
-        assertPixelNearCircle(Color(0xFFC46141), "send_message")
+        assertPixelNearCircle(Color(0xFFF5F5F3), "send_message")
         // The typed state, for comparison with reference 03.
         compose.onNodeWithTag("composer_pill").captureRoboImage("build/screenshots/composer-typed-dark.png")
     }

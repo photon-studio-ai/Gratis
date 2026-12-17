@@ -289,7 +289,7 @@ class ChatScreenUiTest {
         assertPixelNear(Color(0xFF2F2F2D), "model_picker", 6f, 18f)
         compose.runOnIdle { draft.value = "send" }
         compose.waitForIdle()
-        assertPixelNear(Color(0xFFC46141), "send_message", 6f, 18f)
+        assertPixelNear(Color(0xFFF5F5F3), "send_message", 6f, 18f)
     }
 
     @Test

@@ -39,7 +39,9 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -382,9 +384,18 @@ internal fun GratisComposer(
                                 .height(fieldHeight)
                                 .testTag("dictation_transcript")
                         ) {
+                            // The line SCROLLS to the newest words instead of ellipsising them away: a
+                            // dictation that hides the word being said would look broken. One line, like
+                            // the clip, with the caret pinned after the grey interim word.
+                            val transcriptScroll = rememberScrollState()
+                            LaunchedEffect(dictationCommitted, dictationInterim) {
+                                transcriptScroll.animateScrollTo(transcriptScroll.maxValue)
+                            }
                             androidx.compose.foundation.layout.Row(
                                 verticalAlignment = Alignment.Top,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(transcriptScroll)
                             ) {
                                 Text(
                                     text = androidx.compose.ui.text.buildAnnotatedString {
@@ -397,9 +408,8 @@ internal fun GratisComposer(
                                     },
                                     style = ComposerText,
                                     color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                                 Box(
                                     modifier = Modifier
@@ -600,10 +610,13 @@ private fun ComposerActionDisc(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // THE DISC STAYS WHITE. The owner's newest Claude clip (2026-12-17, 22.0 s) shows the send button
+    // in the typed state as a WHITE disc with a DARK up arrow - not the clay one older references had.
+    // Only the GLYPH changes between waveform, arrow and stop square; the fill goes grey only while a
+    // reply streams, so the button never changes identity, just meaning.
     val fill by animateColorAsState(
         targetValue = when {
             streaming -> Color(0xFF31312F)
-            hasDraft -> GratisPalette.Accent
             else -> Color(0xFFF5F5F3)
         },
         animationSpec = tween(ComposerMorphMs),
@@ -648,7 +661,7 @@ private fun ComposerActionDisc(
                 ComposerDiscState.SENDING -> Icon(
                     painterResource(com.gratis.app.R.drawable.ic_send),
                     contentDescription = "Send message",
-                    tint = Color.White,
+                    tint = Color(0xFF20201E),
                     // 11.98 dp is the measured arrow ink height in reference 03.
                     modifier = Modifier.size(ComposerSendInkDp)
                 )

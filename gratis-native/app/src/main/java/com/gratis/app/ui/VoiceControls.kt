@@ -164,15 +164,11 @@ fun VoiceRecordingRow(
     modifier: Modifier = Modifier
 ) {
     val wave = voice.wave
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(36.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Start
-    ) {
-        // Cancel disc. Measured 36 dp, and it lands 8 dp in from the pill's inner edge because the pill
-        // already applies that padding.
+    // THE WAVEFORM IS CENTRED ON THE CARD, not on the space left between the discs. In the owner's clip
+    // the 129 dp group sits at x 141..270 dp of a 392 dp screen, i.e. its centre is the card's own centre;
+    // centring it inside the remaining row put it 24 dp too far left. A Box lets the group fill the card
+    // and centre itself while the discs stay on their measured ends.
+    Box(modifier = modifier.fillMaxWidth().height(36.dp)) {
         RecordingDiscButton(
             onClick = onCancel,
             fill = RecordingDisc,
@@ -182,47 +178,49 @@ fun VoiceRecordingRow(
                 painterResource(com.gratis.app.R.drawable.ic_close),
                 contentDescription = "Cancel dictation",
                 tint = RecordingInk,
-                // Measured glyph: 11.98 dp square.
                 modifier = Modifier.size(12.dp)
             )
         }
-        // The clip shows the waveform CENTRED between the X disc and the stop disc, so the group is
-        // centred inside the space that is left rather than pressed against the X.
         LiveWaveform(
             levels = wave,
             modifier = Modifier
-                .weight(1f)
+                .align(Alignment.Center)
+                .fillMaxWidth()
                 .height(28.dp)
                 .testTag("voice_waveform_live")
         )
-        RecordingDiscButton(
-            onClick = onStop,
-            fill = RecordingDisc,
-            tag = "voice_stop"
+        Row(
+            modifier = Modifier.align(Alignment.CenterEnd),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            // Measured glyph: a white ROUNDED square 11.98 dp across, not the outlined square the
-            // streaming stop uses.
-            Box(
-                modifier = Modifier
-                    .size(12.dp)
-                    .clip(RoundedCornerShape(2.5.dp))
-                    .background(RecordingInk)
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        // THE SEND DISC IS WHITE WITH A DARK ARROW in the owner's own Claude recording, not the clay
-        // arrow the typed composer uses. Same 36 dp slot and the same action (send what was heard).
-        RecordingDiscButton(
-            onClick = onSend,
-            fill = Color(0xFFF5F5F3),
-            tag = "voice_send"
-        ) {
-            Icon(
-                painterResource(com.gratis.app.R.drawable.ic_send),
-                contentDescription = "Send message",
-                tint = Color(0xFF20201E),
-                modifier = Modifier.size(18.dp)
-            )
+            RecordingDiscButton(
+                onClick = onStop,
+                fill = RecordingDisc,
+                tag = "voice_stop"
+            ) {
+                // Measured glyph: a white ROUNDED square 11.98 dp across.
+                Box(
+                    modifier = Modifier
+                        .size(12.dp)
+                        .clip(RoundedCornerShape(2.5.dp))
+                        .background(RecordingInk)
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            // THE SEND DISC IS WHITE WITH A DARK ARROW in the owner's own Claude recording, not the clay
+            // arrow the typed composer uses. Same 36 dp slot and the same action (send what was heard).
+            RecordingDiscButton(
+                onClick = onSend,
+                fill = Color(0xFFF5F5F3),
+                tag = "voice_send"
+            ) {
+                Icon(
+                    painterResource(com.gratis.app.R.drawable.ic_send),
+                    contentDescription = "Send message",
+                    tint = Color(0xFF20201E),
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
     }
 }

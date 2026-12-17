@@ -577,6 +577,12 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
         /** The sentence the voice mode shows when this device has no speech recogniser at all. */
         const val SPEECH_UNAVAILABLE_MESSAGE = "Speech recognition is not available on this device."
 
+        /** No callback for this long after a start means the recogniser never really started. */
+        private const val START_WATCHDOG_MS = 3_000L
+
+        /** A dead start is retried this many times before the take closes with a message. */
+        private const val MAX_START_ATTEMPTS = 3
+
         /** The seamless handoff between two sentences on the SAME recogniser. */
         private const val RESTART_DELAY_MS = 60L
 
