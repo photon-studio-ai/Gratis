@@ -114,7 +114,7 @@ private val VoiceFill = Color(0xFFF5F5F3)
 private val PlaceholderInk = Color(0xFF969590)
 private val MutedInk = Color(0xFFAAA9A4)
 
-/** The word the recogniser is still revising, from the owner's Claude clip: dark grey. */
+// The word the recogniser is still revising, from the owner's own recording: dark grey.
 private val DictationInterimInk = Color(0xFF6E6D69)
 
 // The measured resting/focused geometry, in dp. Every number is from the two reference pictures:
