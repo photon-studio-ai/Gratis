@@ -338,6 +338,7 @@ fun VoiceComposer(
     // can never leave the field thinking it is focused while the keyboard is down.
     var focusTap by remember { mutableStateOf(0) }
     val imeVisible = WindowInsets.isImeVisible
+    val expanded = idle && (imeVisible || text.isNotBlank())
     LaunchedEffect(focusTap) {
         if (focusTap > 0) {
             // ALWAYS drop the focus first, even if the field already has it: a focused field whose IME was
@@ -348,13 +349,25 @@ fun VoiceComposer(
             keyboard?.show()
         }
     }
-    fun focusFromTap() {
-        focusTap++
+    // ONE shared opener. Every tap path calls this and nothing else: the card, the empty space, the
+    // padding, and a press that lands on the input itself. It is also safe to call when the composer is
+    // already open, where it only re-raises the keyboard and never tears the focus down.
+    fun openComposer() {
+        val alreadyOpen = expanded && imeVisible
+        android.util.Log.d(
+            "GratisComposer",
+            "tap openComposer alreadyOpen=" + alreadyOpen + " focused=" + fieldFocused +
+                " ime=" + imeVisible + " text=" + text.length
+        )
+        if (alreadyOpen) {
+            keyboard?.show()
+        } else {
+            focusTap++
+        }
     }
     // THE KEYBOARD IS THE STATE, not focus. The owner's recording showed a blinking cursor in the
     // collapsed bar - a focused field with the keyboard down - and every tap then did nothing, because
     // Android does not raise the IME again for a field that already has focus.
-    val expanded = idle && (imeVisible || text.isNotBlank())
     val progress = animateFloatAsState(
         targetValue = if (expanded) 1f else 0f,
         animationSpec = if (expanded) openSpec else closeSpec,
@@ -400,7 +413,7 @@ fun VoiceComposer(
                         )
                         layout(placeable.width, heightPx) { placeable.place(0, 0) }
                     }
-                    .gratisTap { focusFromTap() }
+                    .gratisTap { openComposer() }
             ) {
                 Box(
                     Modifier
@@ -422,7 +435,16 @@ fun VoiceComposer(
                             awaitPointerEventScope {
                                 while (true) {
                                     val event = awaitPointerEvent(PointerEventPass.Initial)
-                                    if (event.type == PointerEventType.Press) focusFromTap()
+                                    if (event.type == PointerEventType.Press) {
+                                        val x = event.changes.first().position.x
+                                        // The two button zones: from the card's left edge to the end of
+                                        // the plus, and the mic + waveform block on the right. This row
+                                        // is drawn full width, so those presses must NOT be treated as
+                                        // text presses or the buttons would open the keyboard.
+                                        val plusEnd = 34.dp.toPx()
+                                        val buttonsStart = size.width - 86.dp.toPx()
+                                        if (!expanded && x > plusEnd && x < buttonsStart) openComposer()
+                                    }
                                 }
                             }
                         }
