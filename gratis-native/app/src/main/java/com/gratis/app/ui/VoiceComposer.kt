@@ -312,17 +312,20 @@ fun VoiceComposer(
         animationSpec = tween(200, easing = FastOutSlowInEasing),
         label = "composer open",
     )
-    val fieldHeight = if (expanded) (textLines.coerceIn(1, 3) * 22).dp else 22.dp
+    val fieldHeight = if (expanded) (textLines.coerceIn(1, 3) * 24).dp else 24.dp
     val cardHeight by animateDpAsState(
-        targetValue = if (expanded) 70.dp + fieldHeight else 52.dp,
+        // Measured on the owner's two screenshots at 1080 x 2400 px: the resting bar is 55.5 dp and the
+        // open card is 103.4 dp. 79 dp is everything that is NOT the text row (14 top + 20 gap + 36
+        // controls + 9 bottom), so one line of words gives 103 dp.
+        targetValue = if (expanded) 79.dp + fieldHeight else 56.dp,
         animationSpec = tween(200, easing = FastOutSlowInEasing),
         label = "composer height",
     )
     // The text row slides from the resting row up to the top of the open card and widens from
     // "after the plus / before the mic" to the card's own 14 dp inset, over the same 200 ms.
-    val fieldStart = (52f + (14f - 52f) * open).dp
-    val fieldEnd = (98f + (14f - 98f) * open).dp
-    val fieldTop = (15f + (10f - 15f) * open).dp
+    val fieldStart = (52f + (8f - 52f) * open).dp
+    val fieldEnd = (96f + (8f - 96f) * open).dp
+    val fieldTop = (16f + (14f - 16f) * open).dp
 
     Surface(
         modifier = modifier.fillMaxWidth().testTag("composer_pill"),
@@ -376,7 +379,7 @@ fun VoiceComposer(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                        .padding(start = 8.dp, end = 8.dp, bottom = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     CircleButton(Icons.Filled.Add, "Add", tag = "attach_file", onClick = {})
@@ -390,7 +393,7 @@ fun VoiceComposer(
                         exit = fadeOut(tween(140)) + scaleOut(tween(140), targetScale = 0.9f),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(8.dp))
                             ModelChip(modelLabel, onModelClick)
                         }
                     }
@@ -398,7 +401,7 @@ fun VoiceComposer(
                     Spacer(Modifier.weight(1f))
 
                     MicCircleButton(onClick = ::onMicTap)
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(8.dp))
 
                     when {
                         streaming -> CircleButton(
@@ -470,14 +473,14 @@ fun VoiceComposer(
 private fun VoiceModeDisc(onClick: () -> Unit) {
     Box(
         Modifier
-            .size(40.dp)
+            .size(36.dp)
             .clip(CircleShape)
             .background(Fg)
             .testTag("voice_mode")
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(18.dp)) {
+        Canvas(Modifier.size(16.dp)) {
             val bar = 2.dp.toPx()
             val gap = 2.6.dp.toPx()
             val widths = floatArrayOf(0.35f, 0.7f, 1f, 0.55f, 0.3f)
@@ -520,7 +523,7 @@ private fun ModelChip(label: String, onClick: () -> Unit) {
 private fun MicCircleButton(onClick: () -> Unit) {
     Box(
         Modifier
-            .size(40.dp)
+            .size(36.dp)
             .clip(CircleShape)
             .background(Color.Transparent)
             .testTag("mic_input")
@@ -531,7 +534,7 @@ private fun MicCircleButton(onClick: () -> Unit) {
             painter = androidx.compose.ui.res.painterResource(com.gratis.app.R.drawable.ic_mic),
             contentDescription = "Dictate",
             tint = Fg,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(18.dp),
         )
     }
 }
@@ -548,7 +551,7 @@ private fun CircleButton(
 ) {
     Box(
         Modifier
-            .size(40.dp)
+            .size(36.dp)
             .alpha(if (enabled) 1f else 0.4f)
             .clip(CircleShape)
             .background(if (primary) Fg else if (ghost) Color.Transparent else Btn)
@@ -556,7 +559,7 @@ private fun CircleButton(
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, description, tint = if (primary) Bg else Fg, modifier = Modifier.size(22.dp))
+        Icon(icon, description, tint = if (primary) Bg else Fg, modifier = Modifier.size(20.dp))
     }
 }
 
