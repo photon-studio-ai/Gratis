@@ -593,18 +593,20 @@ fun GratisApp(
                                             modifier = Modifier.testTag("header_copy_chat")
                                         ) {
                                             Icon(
-                                                painterResource(com.gratis.app.R.drawable.ic_document),
+                                                painterResource(com.gratis.app.R.drawable.ic_document_thin),
                                                 contentDescription = "Copy conversation",
-                                                modifier = Modifier.size(21.dp).testTag("header_copy_icon")
+                                                tint = Color(0xFFECECEC),
+                                                modifier = Modifier.size(22.dp).testTag("header_copy_icon")
                                             )
                                         }
                                     }
                                     HeaderPill(shape = RoundedCornerShape(GratisShellSpec.HeaderPillCornerDp.dp)) {
                                         IconButton(onClick = { newChat() }, modifier = Modifier.testTag("header_new_chat")) {
                                             Icon(
-                                                painterResource(com.gratis.app.R.drawable.ic_edit),
+                                                painterResource(com.gratis.app.R.drawable.ic_edit_thin),
                                                 contentDescription = "New chat",
-                                                modifier = Modifier.size(21.dp).testTag("header_edit_icon")
+                                                tint = Color(0xFFECECEC),
+                                                modifier = Modifier.size(22.dp).testTag("header_edit_icon")
                                             )
                                         }
                                     }
@@ -614,9 +616,10 @@ fun GratisApp(
                                     HeaderPill(shape = RoundedCornerShape(GratisShellSpec.HeaderPillCornerDp.dp)) {
                                         IconButton(onClick = { chatMenuExpanded = true }, modifier = Modifier.testTag("header_chat_menu")) {
                                             Icon(
-                                                painterResource(com.gratis.app.R.drawable.ic_more_vertical),
+                                                painterResource(com.gratis.app.R.drawable.ic_more_vertical_thin),
                                                 contentDescription = "Chat menu",
-                                                modifier = Modifier.testTag("header_more_icon")
+                                                tint = Color(0xFFECECEC),
+                                                modifier = Modifier.size(22.dp).testTag("header_more_icon")
                                             )
                                         }
                                     }

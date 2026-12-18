@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copy-conversation glyph: a page with a folded corner, 1.5 unit light stroke, round joins. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M14,3 H7.5 A2.5,2.5 0 0 0 5,5.5 v13 A2.5,2.5 0 0 0 7.5,21 h9 A2.5,2.5 0 0 0 19,18.5 V8 z"
+        android:strokeColor="#ECECEC"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M14,3 v5 h5"
+        android:strokeColor="#ECECEC"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

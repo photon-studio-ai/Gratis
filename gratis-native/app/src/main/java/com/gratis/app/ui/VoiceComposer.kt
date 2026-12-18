@@ -88,6 +88,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -104,12 +108,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.delay
 import kotlin.math.pow
 
 // NEUTRAL GREY, measured from the owner's newest correction: no warm or olive tint anywhere.
@@ -334,9 +340,10 @@ fun VoiceComposer(
     val imeVisible = WindowInsets.isImeVisible
     LaunchedEffect(focusTap) {
         if (focusTap > 0) {
-            if (fieldFocused && !imeVisible) {
-                focus.clearFocus(force = true)
-            }
+            // ALWAYS drop the focus first, even if the field already has it: a focused field whose IME was
+            // dismissed will not raise it again, which is exactly the dead tap the owner recorded.
+            focus.clearFocus(force = true)
+            delay(30)
             focusRequester.requestFocus()
             keyboard?.show()
         }
@@ -344,7 +351,10 @@ fun VoiceComposer(
     fun focusFromTap() {
         focusTap++
     }
-    val expanded = idle && (fieldFocused || text.isNotBlank())
+    // THE KEYBOARD IS THE STATE, not focus. The owner's recording showed a blinking cursor in the
+    // collapsed bar - a focused field with the keyboard down - and every tap then did nothing, because
+    // Android does not raise the IME again for a field that already has focus.
+    val expanded = idle && (imeVisible || text.isNotBlank())
     val progress = animateFloatAsState(
         targetValue = if (expanded) 1f else 0f,
         animationSpec = if (expanded) openSpec else closeSpec,
@@ -361,9 +371,11 @@ fun VoiceComposer(
     LaunchedEffect(imeVisible) {
         if (imeVisible) {
             imeWasVisible = true
-        } else if (imeWasVisible) {
+        } else {
+            // EVERY keyboard dismissal clears the focus, so the cursor disappears with the keyboard and
+            // State A can never hold a focused field.
             imeWasVisible = false
-            if (text.isBlank()) focus.clearFocus()
+            focus.clearFocus(force = true)
         }
     }
 
@@ -403,6 +415,17 @@ fun VoiceComposer(
                             translationX = (1f - open) * 40.dp.toPx()
                         }
                         .testTag("composer_text_row")
+                        // An INITIAL-pass detector: it sees the press even when the text field consumes
+                        // it, and it runs BEFORE the field's own focus handling. Buttons are outside this
+                        // box, so +, mic and the disc never open the keyboard.
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    if (event.type == PointerEventType.Press) focusFromTap()
+                                }
+                            }
+                        }
                 ) {
                     BasicTextField(
                         value = text,
@@ -443,7 +466,13 @@ fun VoiceComposer(
                         .padding(start = 10.dp, end = 10.dp, bottom = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CircleButton(Icons.Filled.Add, "Add", tag = "attach_file", onClick = {})
+                    CircleButton(
+                        icon = null,
+                        description = "Add",
+                        tag = "attach_file",
+                        painter = painterResource(com.gratis.app.R.drawable.ic_plus_thin),
+                        onClick = {}
+                    )
 
                     // THE MODEL PILL IS ALWAYS COMPOSED. In the resting row it is at alpha 0 and accepts
                     // no taps, so it cannot appear or be pressed there; opening the card fades it in from
@@ -546,7 +575,7 @@ private fun VoiceModeDisc(onClick: () -> Unit) {
     ) {
         Canvas(Modifier.size(18.dp)) {
             // FINE, ROUNDED BARS at about half the disc's width; thin, not bold.
-            val bar = 1.6.dp.toPx()
+            val bar = 1.5.dp.toPx()
             val gap = 2.4.dp.toPx()
             val widths = floatArrayOf(0.30f, 0.62f, 1f, 0.52f, 0.28f)
             val total = widths.size * bar + (widths.size - 1) * gap
@@ -610,21 +639,22 @@ private fun MicCircleButton(onClick: () -> Unit) {
             contentDescription = "Dictate",
             // Thin outline, dimmer than bright white, and 22 dp so its own ink lands near the half of
             // the 36 dp circle the owner asked for (the vector's ink is 20.1/24 of its box).
-            tint = Color(0xFFCFCEC8),
-            modifier = Modifier.size(22.dp),
+            tint = Color(0xFFB5B5B5),
+            modifier = Modifier.size(23.dp),
         )
     }
 }
 
 @Composable
 private fun CircleButton(
-    icon: ImageVector,
+    icon: ImageVector?,
     description: String,
     onClick: () -> Unit,
     enabled: Boolean = true,
     ghost: Boolean = false,
     primary: Boolean = false,
     tag: String = "",
+    painter: Painter? = null,
 ) {
     Box(
         Modifier
@@ -639,11 +669,13 @@ private fun CircleButton(
         // Material's Add ink spans 14 of its 24 units, so a 25 dp box paints 14.6 dp of ink, about
         // 41 % of the 36 dp circle - deliberately larger than the old 20 dp box without touching the
         // circle itself.
-        Icon(
-            icon, description,
-            tint = if (primary) Bg else Fg,
-            modifier = Modifier.size(if (primary) 20.dp else 25.dp)
-        )
+        val tint = if (primary) Bg else Fg
+        val box = if (primary) 20.dp else 24.dp
+        if (painter != null) {
+            Icon(painter, description, tint = tint, modifier = Modifier.size(box))
+        } else if (icon != null) {
+            Icon(icon, description, tint = tint, modifier = Modifier.size(box))
+        }
     }
 }
 

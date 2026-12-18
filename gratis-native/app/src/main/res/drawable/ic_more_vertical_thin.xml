@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The only FILLED mark in the set: three dots, radius 1.55, evenly spaced. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path android:fillColor="#ECECEC" android:pathData="M12,3.4 m-1.55,0 a1.55,1.55 0 1,0 3.1,0 a1.55,1.55 0 1,0 -3.1,0" />
+    <path android:fillColor="#ECECEC" android:pathData="M12,12 m-1.55,0 a1.55,1.55 0 1,0 3.1,0 a1.55,1.55 0 1,0 -3.1,0" />
+    <path android:fillColor="#ECECEC" android:pathData="M12,20.6 m-1.55,0 a1.55,1.55 0 1,0 3.1,0 a1.55,1.55 0 1,0 -3.1,0" />
+</vector>

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- New-chat glyph: a square with a pencil crossing its top right corner, 1.5 unit light stroke. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M12,4.5 H6 A2.5,2.5 0 0 0 3.5,7 v11 A2.5,2.5 0 0 0 6,20.5 h11 A2.5,2.5 0 0 0 19.5,18 v-6"
+        android:strokeColor="#ECECEC"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M18.4,2.6 a2,2 0 0 1 2.8,2.8 L13.4,13.2 9,14.2 10,9.8 z"
+        android:strokeColor="#ECECEC"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

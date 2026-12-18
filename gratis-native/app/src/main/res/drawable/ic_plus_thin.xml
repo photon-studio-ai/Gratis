@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The composer's plus: TWO THIN CROSSING LINES, not Material's chunky Add.
+
+  The owner's order is ink "about 50 % of the circle diameter": the lines span 18 of the 24 units, plus
+  the 1.5 unit stroke, so at the caller's 24 dp box the ink is 19.5 dp inside a 36 dp circle - 54 %.
+  Round caps, 1.5 unit stroke, no fill: the same light stroke language as every other icon here.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M3,12 L21,12"
+        android:strokeColor="#ECECEC"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M12,3 L12,21"
+        android:strokeColor="#ECECEC"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round" />
+</vector>
