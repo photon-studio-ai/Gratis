@@ -382,7 +382,7 @@ private fun CircleButton(
 // frame). The phone reports loudness only now and then, so between reports the
 // level fades out smoothly instead of freezing.
 // ---------------------------------------------------------------------------
-private class WaveState {
+private class VoiceWaveState {
     val bars = ArrayList<Float>()
     var prevLevel = -1f
     var latest = 0f
@@ -398,7 +398,7 @@ private const val MAX_BARS = 600
 
 @Composable
 private fun Waveform(level: State<Float>, modifier: Modifier = Modifier) {
-    val w = remember { WaveState() }
+    val w = remember { VoiceWaveState() }
     var frame by remember { mutableStateOf(0L) }
 
     LaunchedEffect(Unit) {
