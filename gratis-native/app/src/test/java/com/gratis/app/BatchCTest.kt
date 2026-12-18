@@ -383,7 +383,7 @@ class BatchCTest {
         // two lines read 91.9 dp and 97.9 dp - the reference's 91.7 and 97.6, within a rounding step.
         val bandBottom = boundsDp("header_band").bottom
         val panelTop = boundsDp("shell_panel").top
-        assertDp("the panel starts 6 dp under the header band", 64f, panelTop, 1.5f)
+        assertDp("the panel starts below the solid band", 64f, panelTop, 1.5f)
         assertDp("the measured gap between band and panel", 6f, panelTop - bandBottom, 1.5f)
     }
 }

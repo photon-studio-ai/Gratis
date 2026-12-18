@@ -29,7 +29,7 @@ object GratisShellSpec {
     // 52 dp - growing it would move the pills a second time, and their centre is already right.
     // Used for BOTH the panel's fill and the body screens' top padding: a screen that started at 52 dp
     // would paint its own background into the shell-coloured gap above the panel and show a seam.
-    const val PanelTopInsetDp = 74f
+    const val PanelTopInsetDp = 58f
     const val PanelRadiusDp = 27.6f     // v2: corner circle fit, r = 76 px
     const val HeaderPillDp = 43.9f      // v2: the header's rounded pill buttons are 43.6-44.6 dp
     const val HeaderPillInsetDp = 16.0f // v2: the left pill starts at x 16.0
