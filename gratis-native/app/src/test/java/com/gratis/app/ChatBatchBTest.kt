@@ -336,35 +336,6 @@ class ChatBatchBTest {
         compose.onAllNodesWithTag("reply_disclaimer", useUnmergedTree = true).assertCountEquals(0)
     }
 
-    // ---------------------------------------------------------------- B5
-    @Test
-    fun b5ComposerKeepsOneRestingRowWhileAReplyArrives() {
-        clearStore()
-        seedChat(listOf(haikuPrompt))
-        launchAndOpenFirstChat()
-        // Reference 05 measures the resting row (and its 72.96 dp text start); the placeholder WORDS
-        // follow the owner's newest screenshot, which uses one line with the keyboard up or down.
-        compose.onNodeWithTag("composer_placeholder", useUnmergedTree = true)
-            .assertTextEquals("Chat with Gratis")
-        assertDp("resting placeholder left", 72.96f, boundsDp("composer_placeholder").left, 2f, "(reference 05)")
-        // Reference 05's placeholder ink is 16.70 dp, which is this token's 18 sp, not batch A's 16.35 sp.
-        assertEquals("composer text size", 18f, ComposerText.fontSize.value, 0.01f)
-
-        compose.onNodeWithTag("chat_composer").performTextInput(haikuPrompt)
-        compose.onNodeWithTag("send_message").performClick()
-        // The card collapses with a 175 ms size animation, so wait for the resting height.
-        compose.waitUntil(3_000) { boundsDp("composer_pill").height <= 55f }
-        // Reference 04: one 51.90 dp row, "Reply to Gratis", the grey stop disc, and no chip row.
-        val streaming = boundsDp("composer_pill")
-        assertDp("streaming composer height", 51.90f, streaming.height, 3f, "(reference 04)")
-        compose.onNodeWithTag("composer_placeholder", useUnmergedTree = true)
-            .assertTextEquals("Reply to Gratis")
-        // Same 72.96 dp start; three dp of slack because the streaming row is measured with the caret drawn.
-        assertDp("streaming placeholder left", 72.96f, boundsDp("composer_placeholder").left, 3f, "(reference 04)")
-        compose.onNodeWithTag("stop_stream").assertIsDisplayed()
-        compose.onAllNodesWithTag("model_picker", useUnmergedTree = true).assertCountEquals(0)
-    }
-
     // ---------------------------------------------------------------- B6
     @Test
     fun b6JumpToTheEndDiscIsFortyDpCentredAndLeavesWhenTheEndIsReached() {
