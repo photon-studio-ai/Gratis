@@ -121,7 +121,7 @@ private val MutedInk = Color(0xFFAAA9A4)
 // The word the recogniser is still revising, from the owner's own recording: dark grey.
 private val DictationInterimInk = Color(0xFF6E6D69)
 
-/** Claude's live transcript is MUTED GREY while dictating; it only turns white in the finished composer. */
+// The live transcript is MUTED GREY while dictating; it only turns white in the finished composer.
 private val DictationLiveInk = Color(0xFFA8A7A2)
 
 // The measured resting/focused geometry, in dp. Every number is from the two reference pictures:
