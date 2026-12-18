@@ -546,7 +546,8 @@ private fun MicCircleButton(onClick: () -> Unit) {
         Modifier
             .size(36.dp)
             .clip(CircleShape)
-            .background(Color.Transparent)
+            // The reference draws the mic in the same dark circle as the plus, beside the white disc.
+            .background(Btn)
             .testTag("mic_input")
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
