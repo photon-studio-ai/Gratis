@@ -40,7 +40,12 @@ class MainActivity : ComponentActivity() {
             GratisTheme(darkTheme = nowDark) {
                 // The system bars follow the selected app theme, including Light/Dark/System.
                 SideEffect {
-                    val colour = if (nowDark) GratisPalette.PageDark else GratisPalette.PageLight
+                    // THE TOP MUST BE ONE COLOUR. Measured from the owner's two recordings: Claude's
+                    // status bar and header are BOTH #090909 and only the panel below is lighter; ours
+                    // painted the status bar with PageDark (#151515) while the header sat on ShellDark
+                    // (#0B0B0B), which is the "chat colour, black, chat colour again" band he reported.
+                    // Painting the system bars with the SHELL colour makes the whole top one band.
+                    val colour = if (nowDark) GratisPalette.ShellDark else GratisPalette.PageLight
                     enableEdgeToEdge(
                         statusBarStyle = if (nowDark) {
                             SystemBarStyle.dark(colour.toArgb())
