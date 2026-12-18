@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -682,7 +683,8 @@ fun ChatScreen(
             onModelClick = { showModelSheet = true },
             // THE KEYBOARD MUST LIFT THE BOX. The app draws edge to edge (targetSdk 35), so the window is
             // not resized when the keyboard opens: without this padding the bar stayed behind it.
-            modifier = Modifier.imePadding(),
+            // The bar must sit ABOVE the gesture bar (edge-to-edge) and above the keyboard.
+            modifier = Modifier.imePadding().navigationBarsPadding(),
             streaming = streaming,
             onStop = {
                 request?.cancel()

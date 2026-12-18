@@ -329,9 +329,9 @@ fun VoiceComposer(
 
                 Spacer(Modifier.width(8.dp))
 
-                // AT REST CLAUDE SHOWS NO CHIP: the model+effort pill only appears once the bar is in use
-                // (focused or carrying text), which is the difference the owner's two screenshots show.
-                if (idle && text.isNotBlank()) ModelChip(modelLabel, onModelClick)
+                // THE MODEL SELECTOR IS ALWAYS VISIBLE. Hiding it at rest made it look gone to the owner;
+                // the reference bar keeps the model+effort pill in every state.
+                if (idle) ModelChip(modelLabel, onModelClick)
                 if (idle) MicCircleButton(onClick = ::onMicTap)
                 else CircleButton(Icons.Filled.Stop, "Stop", enabled = rec, tag = "stop_dictation", onClick = {
                     mode = Mode.Transcribing; speech.stop()
