@@ -96,7 +96,7 @@ class LayoutDpTest {
     @Test
     fun projectsSearchFieldLandsWhereReference22PutsIt() {
         val statusBarDp = 42.5f   // the strip the phone frame reserves
-        val panelTopDp = 58f      // GratisShellSpec.PanelTopInsetDp: the 52 dp band + its measured 6 dp gap
+        val panelTopDp = 74f      // GratisShellSpec.PanelTopInsetDp: solid #0B0B0B band, card top at 98 dp
         val shellTopShiftDp = 6f  // GratisApp's measured top-bar shift, applied to the whole shell
         val spaceAboveBody = statusBarDp + panelTopDp + shellTopShiftDp
         val measuredInPicture = 109.6f

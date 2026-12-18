@@ -340,6 +340,16 @@ fun GratisApp(
                 // with its fade. The title animates with the same spec as the body, started in the same
                 // frame, so a tab change can never move the header before the body.
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    // THE TOP BAND IS ONE SOLID COLOUR. This fill is the status bar's own #0B0B0B
+                    // continued down to the panel's top edge, so nothing can show through in between -
+                    // the owner measured a lighter strip and a gradient there and neither is allowed.
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(GratisShellSpec.PanelTopInsetDp.dp)
+                            .background(GratisPalette.ShellDark)
+                            .testTag("shell_band_fill")
+                    )
                     // v2 PANEL. The new references have two background levels: a darker shell behind and
                     // one large #151515 panel in front, with a 27.6 dp top corner (circle fit, rmse
                     // 2.69 px). It is drawn with matchParentSize, which sizes a child to its parent
@@ -475,27 +485,6 @@ fun GratisApp(
                             .height(HeaderHeightDp)
                             .testTag("header_band")
                     ) {
-                        // C3. The fade: 28 dp tall on the band's bottom edge, page colour at its top
-                        // shading to transparent at the bottom, so content coming out from under the
-                        // header passes through intermediate brightness instead of jumping one row.
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .height(HeaderFadeDp)
-                                .background(
-                                    // The page colour at full strength shading to the SAME colour at
-                                    // zero alpha: going to Color.Transparent would fade the red, green
-                                    // and blue towards black as well and put a dark band across the top.
-                                    Brush.verticalGradient(
-                                        listOf(
-                                            MaterialTheme.colorScheme.background,
-                                            MaterialTheme.colorScheme.background.copy(alpha = 0f)
-                                        )
-                                    )
-                                )
-                                .testTag("header_fade")
-                        )
                         // v2: the pills are inset 16 dp from BOTH screen edges (measured on all five
                         // v2 references: the left pill starts at x 16.3 and the right-hand pill ends at
                         // x 375.3 of a 392 dp screen). One padding here places both sides.

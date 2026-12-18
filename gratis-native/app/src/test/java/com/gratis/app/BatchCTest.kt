@@ -307,9 +307,6 @@ class BatchCTest {
 
         val band = boundsDp("header_band")
         assertDp("header band height", 52f, band.height, 1f)
-        val fade = boundsDp("header_fade")
-        assertDp("fade height", 28f, fade.height, 1f)
-        assertDp("the fade sits on the band's bottom edge", band.bottom, fade.bottom, 1f)
         val list = boundsDp("chat_list")
         // 6 dp, not 0: since 2026-12-17 the whole shell carries GratisApp's measured top-bar shift
         // (Claude's header band is centred on 65.7 dp against our 59.9 dp, so the body starts 6 dp
@@ -320,120 +317,6 @@ class BatchCTest {
         assertDp("the first message starts 64 dp down from the list top, i.e. 70 dp on screen", 70f, firstBubble.top, 3f)
     }
 
-    // This one test runs on the dp-for-dp fixture (440 dpi, the same one ChatScreenshotTest captures
-    // on) instead of the class default. At mdpi the 24..52 dp band is only 29 px tall, so the fade is
-    // narrower than one swipe step and the content never rests inside it; at 440 dpi the same band is
-    // 77 px and the ramp resolves row by row. Nothing about the app changes here, only the ruler.
-    @Test
-    @Config(sdk = [34], qualifiers = "w393dp-h873dp-440dpi")
-    fun c4TheFadePassesThroughIntermediateBrightness() {
-        // C4. Capture FIRST with Roborazzi - the same path ChatScreenshotTest uses, which needs no idle
-        // wait of its own - and read the PNG afterwards, so nothing here depends on Compose settling
-        // inside a 2000 ms budget.
-        //
-        // The claim being tested: along one pixel column inside the fade band the text gets brighter
-        // STEP BY STEP as it comes out from under the header, and no single row jumps more than 40
-        // levels. The run must start near the page colour and end on the text, so it is the fade and
-        // not a glyph edge.
-        //
-        // Two things had to be measured rather than assumed, and both were why this test used to
-        // report x=-1: (a) the band's rows come from the fade node's OWN bounds, and (b) the chat has
-        // to be longer than the screen, because a chat that already fits cannot be scrolled at all and
-        // the list never passes under the band.
-        clearStore()
-        val longChat = ChatRepository(ApplicationProvider.getApplicationContext<Context>()).create("Long chat")
-        repeat(6) { round ->
-            val prompt = "$prose $round"
-            ChatRepository(ApplicationProvider.getApplicationContext<Context>()).addMessage(longChat.id, "user", prompt)
-            ChatRepository(ApplicationProvider.getApplicationContext<Context>()).addMessage(longChat.id, "assistant", OfflineResponder.script(prompt))
-        }
-        launch()
-        openDrawer()
-        compose.onNodeWithTag("drawer_recent_0").performClick()
-        compose.waitForIdle()
-        val d = density()
-        val fadeNode = compose.onNodeWithTag("header_fade", useUnmergedTree = true).fetchSemanticsNode()
-        val bandTop = fadeNode.boundsInRoot.top.toInt()
-        val bandBottom = fadeNode.boundsInRoot.bottom.toInt()
-        val bandHeight = bandBottom - bandTop
-        println("FADE_BAND top=$bandTop bottom=$bandBottom height=$bandHeight density=$d")
-        var bestColumn = -1
-        var bestRun = 0
-        var bestStart = 0
-        var bestValues = IntArray(0)
-        var steps = 0
-        while (steps <= 10 && bestRun < 4) {
-            val file = File(compose.activity.cacheDir, "fade-step-$steps.png")
-            compose.onNodeWithTag("gratis_app_root").captureRoboImage(file.absolutePath)
-            val bitmap = BitmapFactory.decodeFile(file.absolutePath)
-            if (bitmap != null) {
-                val w = bitmap.width
-                val pixels = IntArray(w * bandHeight)
-                bitmap.getPixels(pixels, 0, w, 0, bandTop, w, bandHeight)
-                for (x in 0 until w) {
-                    val values = IntArray(bandHeight) { i ->
-                        val pixel = pixels[i * w + x]
-                        val r = (pixel shr 16) and 0xFF
-                        val g = (pixel shr 8) and 0xFF
-                        val b = pixel and 0xFF
-                        (0.2126 * r + 0.7152 * g + 0.0722 * b).toInt()
-                    }
-                    var run = 1
-                    var longest = 1
-                    var longestStart = 0
-                    for (i in 1 until bandHeight) {
-                        val step = values[i] - values[i - 1]
-                        if (step in 1..40) {
-                            run++
-                            if (run > longest) {
-                                longest = run
-                                longestStart = i - run + 1
-                            }
-                        } else {
-                            run = 1
-                        }
-                    }
-                    if (longest < 4) continue
-                    // the run must begin at the page colour and end on the text, so it is the fade itself
-                    if (values[longestStart] > 60) continue
-                    if (values[longestStart + longest - 1] < 150) continue
-                    if (longest > bestRun) {
-                        bestRun = longest
-                        bestStart = longestStart
-                        bestColumn = x
-                        bestValues = values
-                    }
-                }
-            }
-            if (bestRun >= 4) break
-            // One step drags the list 20 dp, which is shorter than the 28 dp fade band, so the content
-            // comes to REST inside the band instead of jumping over it. The drag is written in dp and
-            // multiplied by the fixture's own density, so the test means the same thing at any dpi.
-            val stepPx = 10f * d
-            compose.onNodeWithTag("chat_list").performTouchInput {
-                swipe(
-                    start = androidx.compose.ui.geometry.Offset(centerX, centerY + stepPx),
-                    end = androidx.compose.ui.geometry.Offset(centerX, centerY - stepPx),
-                    durationMillis = 220
-                )
-            }
-            compose.waitForIdle()
-            steps++
-        }
-        val ramp = if (bestColumn >= 0) bestValues.copyOfRange(bestStart, bestStart + bestRun) else IntArray(0)
-        println("FADE_COLUMN x=$bestColumn rows=$bestRun from=$bandTop+$bestStart values=" + ramp.joinToString(","))
-        assertTrue("no column rises smoothly from the page colour to text inside the fade after $steps steps", bestColumn >= 0)
-        assertTrue("the fade must pass through at least 4 rising rows, saw $bestRun", bestRun >= 4)
-        var worst = 0
-        for (i in 1 until ramp.size) {
-            val step = ramp[i] - ramp[i - 1]
-            if (step > worst) worst = step
-        }
-        assertTrue("no row may rise by more than 40 levels, worst was $worst", worst <= 40)
-        assertTrue("the ramp must end on text (>=150), ended on ${ramp.last()}", ramp.last() >= 150)
-    }
-
-    // ------------------------------------------------------------------ C5
     @Test
     fun c5TheDrawerKeepsTheAvatarAndPillAboveTheGestureBar() {
         clearStore()
@@ -494,7 +377,6 @@ class BatchCTest {
         launch()
         assertDp("the header starts 6 dp below the content area's top", 6f, boundsDp("header_band").top, 1f)
         assertDp("and keeps its 52 dp", 52f, boundsDp("header_band").height, 1f)
-        assertDp("the fade sits on its bottom edge", 58f, boundsDp("header_fade").bottom, 1f)
         // The panel is a SEPARATE measurement from the band (2026-12-17): Claude's pills end at 87.5 dp
         // and its panel begins at 97.6 dp, a 10.2 dp gap against our old 4.0 dp. So the band ends at
         // 6 + 52 = 58 dp, the panel's painted fill begins 6 dp later at 64 dp, and on the device those

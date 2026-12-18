@@ -87,7 +87,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -425,7 +427,9 @@ fun VoiceComposer(
                         // re-layout the text on every frame, which is the second half of the old stutter.
                         .graphicsLayer {
                             val open = progress.value.coerceIn(0f, 1f)
-                            translationX = (1f - open) * 40.dp.toPx()
+                            // 57 dp, measured from the owner's frames: the words start about 235 px
+                            // (85 dp) from the left edge and end at 82 px (30 dp).
+                            translationX = (1f - open) * 57.dp.toPx()
                         }
                         .testTag("composer_text_row")
                         // An INITIAL-pass detector: it sees the press even when the text field consumes
@@ -499,12 +503,17 @@ fun VoiceComposer(
                     // THE MODEL PILL IS ALWAYS COMPOSED. In the resting row it is at alpha 0 and accepts
                     // no taps, so it cannot appear or be pressed there; opening the card fades it in from
                     // 90 % scale without creating a node.
+                    // LEFT-TO-RIGHT WIPE, not a fade or a scale: one clip rectangle grows across a
+                    // pill that is already full size and already laid out, so the words are cut off in
+                    // a straight vertical line and the capsule's own rounded end appears only when the
+                    // reveal finishes. It starts at 20 % of the card's motion and is drawn, never
+                    // re-laid out, so no frame pays for a new layout.
                     Box(
-                        Modifier.graphicsLayer {
-                            val open = progress.value.coerceIn(0f, 1f)
-                            alpha = open
-                            scaleX = 0.9f + 0.1f * open
-                            scaleY = 0.9f + 0.1f * open
+                        Modifier.drawWithContent {
+                            val reveal = ((progress.value - 0.2f) / 0.8f).coerceIn(0f, 1f)
+                            if (reveal > 0f) {
+                                clipRect(right = size.width * reveal) { this@drawWithContent.drawContent() }
+                            }
                         }
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
