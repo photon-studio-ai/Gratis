@@ -105,6 +105,7 @@ import androidx.compose.ui.unit.sp
 import com.gratis.app.data.NativePreferences
 import com.gratis.app.data.ProviderCatalog
 import com.gratis.app.data.VoiceController
+import com.gratis.app.data.VoiceInputMode
 import com.gratis.app.ui.theme.GratisPalette
 import com.gratis.app.ui.theme.InterTight
 import com.gratis.app.ui.theme.ComposerText
@@ -150,26 +151,18 @@ internal fun GratisComposer(
     onTakePhoto: () -> Unit = {},
     preferences: NativePreferences,
     voice: VoiceController,
-    onVoiceText: (String) -> Unit,
+    onVoiceText: (String) -> Unit = {},
     onVoiceError: (String) -> Unit,
     expanded: Boolean,
     projectName: String = "None",
     projects: List<ProjectChoice> = emptyList(),
     onSelectProject: (String?) -> Unit = {},
-    // THE TWO VOICE CONTROLS ARE TWO FEATURES (owner, 2026-12-17), never two buttons for one job:
-    //  - the grey MIC dictates into the field, with live partial words and continuous listening;
-    //  - the white WAVEFORM disc opens VOICE MODE: talk to the AI, it answers out loud, then listens again.
+    // ONE microphone owner (the owner's Flutter reference, translated): the mic starts the take, the
+    // recording row stops/sends it, and the white disc is the send button - it never opens a second mic.
     onMicDictate: () -> Unit = {},
     onDictationStop: () -> Unit = {},
+    onDictationSend: () -> Unit = {},
     onDictationCancel: () -> Unit = {},
-    onOpenVoiceMode: () -> Unit = {},
-    // The live transcript while dictating: committed words (white) and the interim words the recogniser
-    // is still revising (grey), exactly the two-tone line Claude's own recording shows.
-    dictationCommitted: String = "",
-    dictationInterim: String = "",
-    // Claude's post-stop state: the card stays up with the words and "Transcribing..." while the final
-    // text is delivered, then closes. Without it the card vanished the instant stop was pressed.
-    transcribing: Boolean = false,
     // The owner's new-chat recording shows what happens when a new chat is created: the composer takes
     // focus and the keyboard comes up, so the user can start typing at once. A one-shot flag, cleared by
     // onAutoFocusDone so returning to the chat later does not steal focus again.
@@ -191,7 +184,6 @@ internal fun GratisComposer(
     // Both voice controls need the microphone permission; one helper asks at tap time and only then runs
     // the action (checkSelfPermission is an IPC, so it never runs during composition).
     val startDictation = rememberMicAction(onMicDictate, onVoiceError)
-    val startVoiceMode = rememberMicAction(onOpenVoiceMode, onVoiceError)
     // One-shot autofocus for a brand-new chat: focus the field and raise the keyboard, exactly as the
     // owner's new-chat recording shows. Keyed on the flag so it runs once and never on re-entry.
     LaunchedEffect(autoFocus) {
@@ -222,7 +214,7 @@ internal fun GratisComposer(
     // to its resting 52 dp row instead of sitting half-open.
     val isExpanded = (expanded || draft.isNotEmpty() || fieldFocused) && !streaming
     // The take UI stays up while the microphone runs OR while the final text is being delivered.
-    val dictating = voice.recording || transcribing
+    val dictating = voice.mode != VoiceInputMode.IDLE
     // The corner radius used to JUMP between 26 and 24 dp in one frame; it now moves with the card.
     val corner by animateDpAsState(
         targetValue = if (isExpanded) 24.dp else 26.dp,
@@ -269,15 +261,7 @@ internal fun GratisComposer(
     // lineCount would always say 1 and the card would never grow. Measuring the same string separately
     // breaks that cycle, and is what makes the card reach the clip's 150 dp at three lines.
     val transcriptText = androidx.compose.ui.text.buildAnnotatedString {
-        append(dictationCommitted)
-        if (dictationInterim.isNotBlank()) {
-            withStyle(androidx.compose.ui.text.SpanStyle(color = DictationInterimInk)) {
-                append(dictationInterim)
-            }
-        }
-        withStyle(
-            androidx.compose.ui.text.SpanStyle(color = MaterialTheme.colorScheme.onSurface)
-        ) { append("|") }
+        append(voice.live)
     }
     val transcriptMeasurer = rememberTextMeasurer()
     val transcriptWidthPx = with(insetsDensity) { 316.dp.roundToPx() }
@@ -385,7 +369,7 @@ internal fun GratisComposer(
                             },
                             singleLine = !isExpanded,
                             maxLines = if (isExpanded) 6 else 1,
-                            readOnly = voice.recording,
+                            readOnly = dictating,
                             keyboardOptions = KeyboardOptions(
                                 capitalization = KeyboardCapitalization.Sentences,
                                 imeAction = ImeAction.Send
@@ -455,32 +439,18 @@ internal fun GratisComposer(
                             )
                         }
                     }
-                    // References 15 and 16: the recording controls sit in the SAME slot as the normal
-                    // controls row. The host owns the draft: cancel restores the words from before the
-                    // dictation, stop keeps everything heard.
-                    if (transcribing) {
-                        TranscribingRow(
-                            onCancel = onDictationCancel,
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
-                        )
-                    } else {
-                        VoiceRecordingRow(
-                            wave = voice.wave,
-                            onCancel = onDictationCancel,
-                            onStop = onDictationStop,
-                            // Sending straight from the recording row stops the microphone first; otherwise the
-                            // recogniser would keep appending words to a draft that has already been sent.
-                            onSend = {
-                                voice.cancelDictation()
-                                onSend()
-                            },
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
-                        )
-                    }
+                    // ONE row for both live states: recording draws the waveform, transcribing draws
+                    // "Transcribing..." with dimmed discs. Both live in VoiceControls.kt.
+                    VoiceInputRow(
+                        mode = voice.mode,
+                        level = voice.level,
+                        onCancel = onDictationCancel,
+                        onStop = onDictationStop,
+                        onSend = onDictationSend,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
+                    )
                 } else {
                     // THE BOTTOM ROW. It is the SAME row in both states; only the chip appears beside
                     // the plus, which is why the mic and the white disc never move while the card opens.
@@ -538,7 +508,7 @@ internal fun GratisComposer(
                                 when {
                                     streaming -> onStop()
                                     hasDraft -> onSend()
-                                    else -> startVoiceMode()
+                                    else -> Unit
                                 }
                             },
                             modifier = Modifier.testTag(
@@ -594,130 +564,6 @@ private fun rememberMicAction(action: () -> Unit, onDenied: (String) -> Unit): (
             action()
         } else {
             launcher.launch(Manifest.permission.RECORD_AUDIO)
-        }
-    }
-}
-
-/**
- * The post-stop row measured from the owner's Claude clip: X on the left, "Transcribing..." with a small
- * rotating arc in the middle, and the stop and send discs GREYED because neither can act until the text is
- * delivered. It exists for about half a second and is what makes stopping feel like Claude rather than a
- * card that vanishes.
- */
-@Composable
-private fun TranscribingRow(onCancel: () -> Unit, modifier: Modifier = Modifier) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val reduceMotion = remember(context) {
-        android.provider.Settings.Global.getFloat(
-            context.contentResolver,
-            android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
-            1f
-        ) == 0f
-    }
-    Box(modifier = modifier.fillMaxWidth().height(36.dp)) {
-        // X: the same drawn cross the recording row uses.
-        Box(
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .size(36.dp)
-                .clip(CircleShape)
-                .background(Color(0xFF313131))
-                .gratisTap(onClick = onCancel)
-                .testTag("transcribing_cancel"),
-            contentAlignment = Alignment.Center
-        ) {
-            androidx.compose.foundation.Canvas(modifier = Modifier.size(14.dp)) {
-                val edge = size.minDimension
-                val inset = 1.4.dp.toPx()
-                val stroke = 1.8.dp.toPx()
-                drawLine(
-                    color = Color(0xFFF5F5F3),
-                    start = androidx.compose.ui.geometry.Offset(inset, inset),
-                    end = androidx.compose.ui.geometry.Offset(edge - inset, edge - inset),
-                    strokeWidth = stroke,
-                    cap = androidx.compose.ui.graphics.StrokeCap.Round
-                )
-                drawLine(
-                    color = Color(0xFFF5F5F3),
-                    start = androidx.compose.ui.geometry.Offset(edge - inset, inset),
-                    end = androidx.compose.ui.geometry.Offset(inset, edge - inset),
-                    strokeWidth = stroke,
-                    cap = androidx.compose.ui.graphics.StrokeCap.Round
-                )
-            }
-        }
-        Row(
-            modifier = Modifier.align(Alignment.Center),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                "Transcribing...",
-                color = Color(0xFFA8A7A2),
-                fontFamily = InterTight,
-                fontSize = 15.sp,
-                modifier = Modifier.testTag("transcribing_label")
-            )
-            Spacer(Modifier.width(8.dp))
-            val spin = if (reduceMotion) {
-                0f
-            } else {
-                val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "transcribing")
-                transition.animateFloat(
-                    initialValue = 0f,
-                    targetValue = 360f,
-                    animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-                        animation = tween(durationMillis = 800, easing = androidx.compose.animation.core.LinearEasing),
-                        repeatMode = androidx.compose.animation.core.RepeatMode.Restart
-                    ),
-                    label = "transcribing spin"
-                ).value
-            }
-            androidx.compose.foundation.Canvas(modifier = Modifier.size(16.dp)) {
-                drawArc(
-                    color = Color(0xFFA8A7A2),
-                    startAngle = spin,
-                    sweepAngle = 260f,
-                    useCenter = false,
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(
-                        width = 1.8.dp.toPx(),
-                        cap = androidx.compose.ui.graphics.StrokeCap.Round
-                    )
-                )
-            }
-        }
-        Row(
-            modifier = Modifier.align(Alignment.CenterEnd),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF3A3A38)),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    Modifier
-                        .size(12.dp)
-                        .clip(RoundedCornerShape(2.5.dp))
-                        .background(Color(0xFF8A8A86))
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF3A3A38)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    painterResource(com.gratis.app.R.drawable.ic_send),
-                    contentDescription = null,
-                    tint = Color(0xFF8A8A86),
-                    modifier = Modifier.size(18.dp)
-                )
-            }
         }
     }
 }

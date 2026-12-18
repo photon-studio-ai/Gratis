@@ -97,7 +97,7 @@ import com.gratis.app.data.SecureKeyStore
 import com.gratis.app.data.OfflineStream
 import java.util.UUID
 import com.gratis.app.data.VoiceController
-import com.gratis.app.data.VoiceModeController
+import com.gratis.app.data.VoiceInputMode
 import com.gratis.app.ui.theme.GratisPalette
 import com.gratis.app.ui.theme.SourceSerif
 import androidx.compose.runtime.DisposableEffect
@@ -417,86 +417,19 @@ fun ChatScreen(
         }
     }
 
-    // ---- VOICE: DICTATION AND VOICE MODE -------------------------------------------------------
-    // The grey mic DICTATES with live partial words and continuous listening; the white disc opens
-    // VOICE MODE, where the reply is spoken and then it listens again. The owner was explicit that these
-    // are two different features, so they have two different state machines here.
-    var dictationBase by remember { mutableStateOf("") }
-    var dictationHeard by remember { mutableStateOf("") }
-    // The word the recogniser is still revising. Claude draws it in grey after the committed words.
-    var dictationInterim by remember { mutableStateOf("") }
-    // Claude keeps the take card up for a beat after stop with "Transcribing..." and greyed controls,
-    // while the final text is being delivered. That state is built here: it starts on the stop press and
-    // closes when the 450 ms window ends (the final result normally lands inside it).
-    var transcribing by remember { mutableStateOf(false) }
-
-    fun joinDictation(partial: String): String = listOf(dictationBase.trim(), dictationHeard.trim(), partial.trim())
-        .filter(String::isNotBlank)
-        .joinToString(" ")
-
+    // ---- VOICE INPUT: ONE MICROPHONE OWNER (the owner's Flutter reference, translated) -----------
+    // The grey mic starts ONE take; the words appear live; stop goes to "Transcribing..." while the final
+    // text lands; the send disc stops and sends. There is no second voice feature using the microphone.
     fun startDictation() {
-        dictationBase = draft
-        dictationHeard = ""
-        dictationInterim = ""
-        voice.startDictation(
-            onPartial = { partial ->
-                dictationInterim = partial
-                draft = joinDictation(partial)
+        if (voice.mode != VoiceInputMode.IDLE) return
+        val base = draft
+        voice.start(
+            onResult = { text, sendNow ->
+                draft = listOf(base.trim(), text.trim()).filter(String::isNotBlank).joinToString(" ")
+                if (sendNow) send()
             },
-            onSegment = { segment ->
-                dictationHeard = listOf(dictationHeard, segment).filter(String::isNotBlank).joinToString(" ")
-                dictationInterim = ""
-                draft = joinDictation("")
-            },
-            onFailure = { message -> error = message }
+            onError = { message -> error = message }
         )
-    }
-
-    // Every message that already existed before a voice turn. The reply that voice mode is allowed to
-    // speak must be one of the NEW ones: without this, a failed send (which removes its empty assistant
-    // message) would make the effect below find an OLDER reply and speak it as if it were the answer.
-    var voiceTurnKnownIds by remember { mutableStateOf(emptySet<String>()) }
-
-    // The conversation controller is created AFTER send() so its callback can reuse the real send path.
-    // Its remember has no keys on purpose: the callbacks only touch remember-backed state.
-    val voiceMode = remember(voice) {
-        VoiceModeController(voice) { spoken ->
-            if (spoken.isNotBlank()) {
-                voiceTurnKnownIds = messages.map { it.id }.toSet()
-                draft = spoken
-                send()
-            }
-        }
-    }
-
-    LaunchedEffect(transcribing) {
-        if (transcribing) {
-            kotlinx.coroutines.delay(450)
-            transcribing = false
-        }
-    }
-
-    // When a reply finishes (streaming goes false), voice mode speaks it and then listens again. It
-    // ignores replies it did not ask for (awaitingReply is false), so a normal typed chat cannot make the
-    // phone talk.
-    LaunchedEffect(streaming, messages, voiceTurnKnownIds) {
-        if (!streaming) {
-            // ONLY a reply created by this voice turn is eligible; deliverReply() additionally ignores
-            // anything while awaitingReply is false.
-            val lastReply = messages
-                .lastOrNull { it.role == "assistant" && it.id !in voiceTurnKnownIds }
-                ?.text.orEmpty()
-            if (lastReply.isNotBlank()) {
-                // Speak the WORDS, not the markdown: a code fence read out as backticks is noise. The
-                // on-screen reply stays exactly as written; only the spoken copy is cleaned.
-                val spoken = lastReply
-                    .replace(Regex("```[\\s\\S]*?```"), " A code block is on screen. ")
-                    .replace(Regex("[`*_#>]"), " ")
-                    .replace(Regex("\\s+"), " ")
-                    .trim()
-                voiceMode.deliverReply(spoken)
-            }
-        }
     }
 
     if (approvalMessage.isNotBlank()) {
@@ -764,27 +697,14 @@ fun ChatScreen(
             onTakePhoto = { cameraPicker.launch(null) },
             preferences = preferences,
             voice = voice,
-            onVoiceText = { spoken -> draft = listOf(draft.trim(), spoken).filter { it.isNotBlank() }.joinToString(" ") },
             onVoiceError = { error = it },
-            // LEFT (mic): dictation into the field. RIGHT (white disc): live voice mode.
             onMicDictate = { startDictation() },
-            onDictationStop = {
-                voice.stopDictation()
-                if (draft.isNotBlank()) transcribing = true
-            },
-            onDictationCancel = {
-                voice.cancelDictation()
-                dictationInterim = ""
-                transcribing = false
-                draft = dictationBase
-            },
-            onOpenVoiceMode = { voiceMode.open() },
-            transcribing = transcribing,
-            dictationCommitted = joinDictation(""),
-            dictationInterim = dictationInterim,
+            onDictationStop = { voice.stop(false) },
+            onDictationSend = { voice.stop(true) },
+            onDictationCancel = { voice.cancel() },
             // WHILE DICTATING WITH NO WORDS YET the card stays the compact 52 dp take bar, exactly like
             // the reference clip; it grows to 100 dp when the first words arrive (draft non-empty).
-            expanded = keyboardOpen || draft.isNotBlank(),
+            expanded = keyboardOpen || draft.isNotBlank() || voice.live.isNotBlank(),
             autoFocus = autoFocusComposer,
             onAutoFocusDone = onComposerAutoFocused,
             projectName = currentProjectName,
@@ -800,18 +720,6 @@ fun ChatScreen(
             }
         )
 
-        if (voiceMode.open) {
-            VoiceModeOverlay(
-                phase = voiceMode.phase,
-                wave = voiceMode.wave,
-                heard = voiceMode.heard,
-                reply = voiceMode.reply,
-                // A failed send reports on the chat screen; while the panel is up it must be visible
-                // THERE, or the owner would sit on "Thinking…" with the reason hidden behind it.
-                error = voiceMode.error.ifBlank { error },
-                onClose = { voiceMode.close() }
-            )
-        }
     }
 }
 
