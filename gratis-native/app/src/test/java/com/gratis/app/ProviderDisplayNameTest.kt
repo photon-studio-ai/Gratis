@@ -14,51 +14,57 @@ class ProviderDisplayNameTest {
 
     private val catalog = listOf(
         Triple("gratis", "gratis-1", "Gratis 1"),
-        Triple("gemini", "gemini-2.0-flash", "Gemini 2.0 Flash"),
-        Triple("gemini", "gemini-2.5-pro", "Gemini 2.5 Pro"),
-        Triple("openrouter", "openai/gpt-4o-mini", "GPT-4o mini"),
-        Triple("openrouter", "google/gemini-2.0-flash-001", "Gemini 2.0 Flash 001"),
-        Triple("nvidia", "meta/llama-3.1-8b-instruct", "Llama 3.1 8B Instruct"),
-        Triple("nvidia", "nvidia/llama-3.1-nemotron", "Nemotron 3.1")
+        Triple("gemini", "gemini-2.0-flash", "Gratis 2 Fast"),
+        Triple("gemini", "gemini-2.5-pro", "Gratis 2 Deep"),
+        Triple("openrouter", "openai/gpt-4o-mini", "Gratis 3 Chat"),
+        Triple("openrouter", "google/gemini-2.0-flash-001", "Gratis 3 Flash"),
+        Triple("nvidia", "meta/llama-3.1-8b-instruct", "Gratis 4 Lean"),
+        Triple("nvidia", "nvidia/llama-3.1-nemotron", "Gratis 4 Pro")
     )
 
     @Test
     fun exactModelDisplayNames() {
         assertEquals("Gratis 1", ProviderCatalog.modelOption("gratis", "gratis-1")!!.displayName)
         assertEquals("Gratis 1", ProviderCatalog.displayName("gratis", "gratis-1"))
-        assertEquals("Gemini 2.0 Flash", ProviderCatalog.modelOption("gemini", "gemini-2.0-flash")!!.displayName)
-        assertEquals("Gemini 2.5 Pro", ProviderCatalog.modelOption("gemini", "gemini-2.5-pro")!!.displayName)
-        assertEquals("GPT-4o mini", ProviderCatalog.modelOption("openrouter", "openai/gpt-4o-mini")!!.displayName)
+        assertEquals("Gratis 2 Fast", ProviderCatalog.modelOption("gemini", "gemini-2.0-flash")!!.displayName)
+        assertEquals("Gratis 2 Deep", ProviderCatalog.modelOption("gemini", "gemini-2.5-pro")!!.displayName)
+        assertEquals("Gratis 3 Chat", ProviderCatalog.modelOption("openrouter", "openai/gpt-4o-mini")!!.displayName)
         assertEquals(
-            "Gemini 2.0 Flash 001",
+            "Gratis 3 Flash",
             ProviderCatalog.modelOption("openrouter", "google/gemini-2.0-flash-001")!!.displayName
         )
         assertEquals(
-            "Llama 3.1 8B Instruct",
+            "Gratis 4 Lean",
             ProviderCatalog.modelOption("nvidia", "meta/llama-3.1-8b-instruct")!!.displayName
         )
         assertEquals(
-            "Nemotron 3.1",
+            "Gratis 4 Pro",
             ProviderCatalog.modelOption("nvidia", "nvidia/llama-3.1-nemotron")!!.displayName
         )
         assertEquals(7, ProviderCatalog.modelOptions.size)
     }
 
     @Test
-    fun subtitleIsTheProviderName() {
-        assertEquals("Offline demo", ProviderCatalog.modelOption("gratis", "gratis-1")!!.subtitle)
-        assertEquals("Gemini", ProviderCatalog.modelOption("gemini", "gemini-2.0-flash")!!.subtitle)
-        assertEquals("Gemini", ProviderCatalog.modelOption("gemini", "gemini-2.5-pro")!!.subtitle)
-        assertEquals("OpenRouter", ProviderCatalog.modelOption("openrouter", "openai/gpt-4o-mini")!!.subtitle)
+    fun subtitleNamesTheKeyTheModelNeeds() {
+        assertEquals("Built in · works offline", ProviderCatalog.modelOption("gratis", "gratis-1")!!.subtitle)
+        assertEquals("Google key · quick replies", ProviderCatalog.modelOption("gemini", "gemini-2.0-flash")!!.subtitle)
+        assertEquals("Google key · deeper reasoning", ProviderCatalog.modelOption("gemini", "gemini-2.5-pro")!!.subtitle)
         assertEquals(
-            "OpenRouter",
+            "OpenRouter key · general chat",
+            ProviderCatalog.modelOption("openrouter", "openai/gpt-4o-mini")!!.subtitle
+        )
+        assertEquals(
+            "OpenRouter key · fast and cheap",
             ProviderCatalog.modelOption("openrouter", "google/gemini-2.0-flash-001")!!.subtitle
         )
         assertEquals(
-            "NVIDIA",
+            "NVIDIA key · small and lean",
             ProviderCatalog.modelOption("nvidia", "meta/llama-3.1-8b-instruct")!!.subtitle
         )
-        assertEquals("NVIDIA", ProviderCatalog.modelOption("nvidia", "nvidia/llama-3.1-nemotron")!!.subtitle)
+        assertEquals(
+            "NVIDIA key · long context",
+            ProviderCatalog.modelOption("nvidia", "nvidia/llama-3.1-nemotron")!!.subtitle
+        )
     }
 
     @Test
@@ -88,15 +94,12 @@ class ProviderDisplayNameTest {
                 "'${option.id}' is missing from ${option.provider}.models",
                 provider!!.models.contains(option.id)
             )
-            // The offline demo card is specified as "Gratis 1" over "Offline demo", so its subtitle is a
-            // role rather than the provider label; every keyed provider still keeps label == subtitle.
-            if (option.provider != ProviderCatalog.OFFLINE_PROVIDER) {
-                assertEquals(
-                    "the provider label and the card subtitle must agree",
-                    provider.label,
-                    option.subtitle
-                )
-            }
+            // The subtitle is a role, not the provider label: "Built in · works offline" on the demo card
+            // and a key role on every keyed card, so it must never be empty.
+            assertTrue(
+                "the card subtitle must not be empty",
+                option.subtitle.isNotEmpty()
+            )
             assertEquals(
                 "displayName(provider, id) must return the table value",
                 option.displayName,

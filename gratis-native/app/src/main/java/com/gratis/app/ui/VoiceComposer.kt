@@ -29,7 +29,15 @@ import android.speech.SpeechRecognizer
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -41,6 +49,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -70,6 +79,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -222,7 +234,7 @@ fun VoiceComposer(
     modifier: Modifier = Modifier,
     streaming: Boolean = false,
     onStop: () -> Unit = {},
-    modelLabel: String = "Sonnet 5.5 Medium",
+    modelLabel: String = "Gratis 1 Medium",
     onModelClick: () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -279,77 +291,167 @@ fun VoiceComposer(
     val idle = mode == Mode.Idle
     val rec = mode == Mode.Recording
 
+    // ------------------------------------------------------------------
+    // TWO STATES, ONE CARD.
+    //
+    // COLLAPSED (52 dp): a single row - dark plus, "Ask Gratis", the mic, the white disc. There is
+    // NO model pill here; the owner asked for it to appear only once the field is open.
+    //
+    // EXPANDED (52 dp + the text row): the same card grown upward. The words get their own top row
+    // and the controls drop to the bottom row, where the model pill fades and scales in right next to
+    // the plus. The card grows UP from the bottom of the screen, so the controls row never moves; only
+    // the text row slides, which is why the text field is NOT re-created between states. A new field
+    // would lose the focus that opened the card and the keyboard would close under it.
+    // ------------------------------------------------------------------
+    val focusRequester = remember { FocusRequester() }
+    var fieldFocused by remember { mutableStateOf(false) }
+    var textLines by remember { mutableStateOf(1) }
+    val expanded = idle && (fieldFocused || text.isNotBlank())
+    val open by animateFloatAsState(
+        targetValue = if (expanded) 1f else 0f,
+        animationSpec = tween(200, easing = FastOutSlowInEasing),
+        label = "composer open",
+    )
+    val fieldHeight = if (expanded) (textLines.coerceIn(1, 3) * 22).dp else 22.dp
+    val cardHeight by animateDpAsState(
+        targetValue = if (expanded) 70.dp + fieldHeight else 52.dp,
+        animationSpec = tween(200, easing = FastOutSlowInEasing),
+        label = "composer height",
+    )
+    // The text row slides from the resting row up to the top of the open card and widens from
+    // "after the plus / before the mic" to the card's own 14 dp inset, over the same 200 ms.
+    val fieldStart = (52f + (14f - 52f) * open).dp
+    val fieldEnd = (98f + (14f - 98f) * open).dp
+    val fieldTop = (15f + (10f - 15f) * open).dp
+
     Surface(
-        modifier = modifier.fillMaxWidth().animateContentSize().testTag("composer_pill"),
+        modifier = modifier.fillMaxWidth().testTag("composer_pill"),
         shape = RoundedCornerShape(26.dp),
         color = Pill,
         border = BorderStroke(1.dp, PillBorder),
     ) {
-        Column(Modifier.padding(6.dp)) {
-            // live draft words, above the controls (like Claude)
-            if (rec && live.isNotEmpty()) {
-                Text(
-                    live, color = Muted, fontSize = 16.sp, maxLines = 4, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 8.dp),
-                )
-            }
-            Row(verticalAlignment = Alignment.Bottom) {
-                if (idle) CircleButton(Icons.Filled.Add, "Add", ghost = true, tag = "attach_file", onClick = {})
-                else CircleButton(Icons.Filled.Close, "Cancel", tag = "voice_cancel", onClick = {
-                    speech.cancel(); live = ""; mode = Mode.Idle
-                })
-
-                Spacer(Modifier.width(8.dp))
-
-                // The middle takes ALL the space left over (weight 1), so the waveform
-                // can never collapse into a few dots next to the send button.
-                Box(
-                    Modifier.weight(1f).heightIn(min = 40.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    when (mode) {
-                        Mode.Idle -> BasicTextField(
-                            value = text,
-                            onValueChange = { text = it },
-                            textStyle = TextStyle(color = Fg, fontSize = 16.sp),
-                            cursorBrush = SolidColor(Fg),
-                            maxLines = 6,
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("chat_composer"),
-                            decorationBox = { inner ->
-                                if (text.isEmpty()) Text("Ask Gratis", color = Muted, fontSize = 16.sp)
-                                inner()
-                            },
-                        )
-                        Mode.Recording -> Waveform(level, Modifier.fillMaxWidth().height(40.dp))
-                        Mode.Transcribing -> Box(Modifier.fillMaxWidth().height(40.dp), Alignment.Center) {
-                            Text("Transcribing…", color = Muted, fontSize = 15.sp)
-                        }
+        if (idle) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(cardHeight)
+                    .gratisTap {
+                        focusRequester.requestFocus()
+                        keyboard?.show()
                     }
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = fieldStart, end = fieldEnd, top = fieldTop)
+                        .height(fieldHeight)
+                ) {
+                    BasicTextField(
+                        value = text,
+                        onValueChange = { text = it },
+                        textStyle = TextStyle(color = Fg, fontSize = 16.sp),
+                        cursorBrush = SolidColor(Fg),
+                        maxLines = 3,
+                        onTextLayout = { result -> textLines = result.lineCount },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .focusRequester(focusRequester)
+                            .onFocusChanged { fieldFocused = it.isFocused }
+                            .testTag("chat_composer"),
+                        decorationBox = { inner ->
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+                                if (text.isEmpty()) {
+                                    Text(
+                                        "Ask Gratis", color = Muted, fontSize = 16.sp,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                inner()
+                            }
+                        },
+                    )
                 }
 
-                Spacer(Modifier.width(8.dp))
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircleButton(Icons.Filled.Add, "Add", tag = "attach_file", onClick = {})
 
-                // THE MODEL SELECTOR IS ALWAYS VISIBLE. Hiding it at rest made it look gone to the owner;
-                // the reference bar keeps the model+effort pill in every state.
-                if (idle) ModelChip(modelLabel, onModelClick)
-                if (idle) MicCircleButton(onClick = ::onMicTap)
-                else CircleButton(Icons.Filled.Stop, "Stop", enabled = rec, tag = "stop_dictation", onClick = {
-                    mode = Mode.Transcribing; speech.stop()
-                })
+                    // THE MODEL PILL LIVES ONLY IN THE OPEN STATE, immediately right of the plus and
+                    // the same height as the circles. It fades and scales in as the card opens and
+                    // leaves the same way, so the row never jumps.
+                    AnimatedVisibility(
+                        visible = expanded,
+                        enter = fadeIn(tween(200)) + scaleIn(tween(200), initialScale = 0.9f),
+                        exit = fadeOut(tween(140)) + scaleOut(tween(140), targetScale = 0.9f),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Spacer(Modifier.width(6.dp))
+                            ModelChip(modelLabel, onModelClick)
+                        }
+                    }
 
-                Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.weight(1f))
 
-                when {
-                    streaming -> CircleButton(
-                        Icons.Filled.Stop, "Stop reply", primary = true, tag = "stop_stream",
-                        onClick = onStop,
+                    MicCircleButton(onClick = ::onMicTap)
+                    Spacer(Modifier.width(6.dp))
+
+                    when {
+                        streaming -> CircleButton(
+                            Icons.Filled.Stop, "Stop reply", primary = true, tag = "stop_stream",
+                            onClick = onStop,
+                        )
+                        text.isBlank() -> VoiceModeDisc(onClick = ::onMicTap)
+                        else -> CircleButton(
+                            Icons.Filled.ArrowUpward, "Send", primary = true, tag = "send_message",
+                            onClick = { currentOnSend(text.trim()); text = "" },
+                        )
+                    }
+                }
+            }
+        } else {
+            // Recording / transcribing: the same single-row card, with the live words above it.
+            Column(Modifier.padding(6.dp)) {
+                if (rec && live.isNotEmpty()) {
+                    Text(
+                        live, color = Muted, fontSize = 16.sp, maxLines = 4, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 8.dp),
                     )
-                    idle && text.isBlank() -> VoiceModeDisc(onClick = ::onMicTap)
-                    idle -> CircleButton(
-                        Icons.Filled.ArrowUpward, "Send", primary = true, tag = "send_message",
-                        onClick = { currentOnSend(text.trim()); text = "" },
-                    )
-                    else -> CircleButton(
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircleButton(Icons.Filled.Close, "Cancel", tag = "voice_cancel", onClick = {
+                        speech.cancel(); live = ""; mode = Mode.Idle
+                    })
+
+                    Spacer(Modifier.width(8.dp))
+
+                    Box(
+                        Modifier.weight(1f).heightIn(min = 40.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (rec) {
+                            Waveform(level, Modifier.fillMaxWidth().height(40.dp))
+                        } else {
+                            Box(Modifier.fillMaxWidth().height(40.dp), Alignment.Center) {
+                                Text("Transcribing…", color = Muted, fontSize = 15.sp)
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.width(8.dp))
+
+                    if (rec) {
+                        CircleButton(Icons.Filled.Stop, "Stop", tag = "stop_dictation", onClick = {
+                            mode = Mode.Transcribing; speech.stop()
+                        })
+                        Spacer(Modifier.width(8.dp))
+                    }
+
+                    CircleButton(
                         Icons.Filled.ArrowUpward, "Send", primary = true,
                         tag = "send_message", enabled = rec,
                         onClick = { sendAfter = true; mode = Mode.Transcribing; speech.stop() },

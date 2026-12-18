@@ -242,7 +242,7 @@ class ComposerRowUiTest {
         compose.waitForIdle()
 
         compose.onNodeWithTag("model_chip_name", useUnmergedTree = true)
-            .assertTextEquals("Gemini 2.0 Flash")
+            .assertTextEquals("Gratis 2 Fast")
         compose.onNodeWithTag("model_chip_effort", useUnmergedTree = true)
             .assertTextEquals("Medium")
 
@@ -258,7 +258,7 @@ class ComposerRowUiTest {
                 "size=${nameLayout.size.width} " +
                 "lineEnd=${nameLayout.getLineEnd(0, visibleEnd = true)}",
             nameLayout.getLineRight(0) <= nameLayout.size.width + 0.5f &&
-                nameLayout.getLineEnd(0, visibleEnd = true) == "Gemini 2.0 Flash".length
+                nameLayout.getLineEnd(0, visibleEnd = true) == "Gratis 2 Fast".length
         )
         assertTrue(
             "effort word must not be clipped: lineRight=${effortLayout.getLineRight(0)} " +

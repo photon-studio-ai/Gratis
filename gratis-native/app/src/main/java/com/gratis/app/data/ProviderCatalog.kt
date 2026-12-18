@@ -31,13 +31,13 @@ object ProviderCatalog {
     )
 
     val modelOptions = listOf(
-        ModelOption(OFFLINE_MODEL, OFFLINE_PROVIDER, "Gratis 1", "Offline demo"),
-        ModelOption("gemini-2.0-flash", "gemini", "Gemini 2.0 Flash", "Gemini"),
-        ModelOption("gemini-2.5-pro", "gemini", "Gemini 2.5 Pro", "Gemini"),
-        ModelOption("openai/gpt-4o-mini", "openrouter", "GPT-4o mini", "OpenRouter"),
-        ModelOption("google/gemini-2.0-flash-001", "openrouter", "Gemini 2.0 Flash 001", "OpenRouter"),
-        ModelOption("meta/llama-3.1-8b-instruct", "nvidia", "Llama 3.1 8B Instruct", "NVIDIA"),
-        ModelOption("nvidia/llama-3.1-nemotron", "nvidia", "Nemotron 3.1", "NVIDIA")
+        ModelOption(OFFLINE_MODEL, OFFLINE_PROVIDER, "Gratis 1", "Built in · works offline"),
+        ModelOption("gemini-2.0-flash", "gemini", "Gratis 2 Fast", "Google key · quick replies"),
+        ModelOption("gemini-2.5-pro", "gemini", "Gratis 2 Deep", "Google key · deeper reasoning"),
+        ModelOption("openai/gpt-4o-mini", "openrouter", "Gratis 3 Chat", "OpenRouter key · general chat"),
+        ModelOption("google/gemini-2.0-flash-001", "openrouter", "Gratis 3 Flash", "OpenRouter key · fast and cheap"),
+        ModelOption("meta/llama-3.1-8b-instruct", "nvidia", "Gratis 4 Lean", "NVIDIA key · small and lean"),
+        ModelOption("nvidia/llama-3.1-nemotron", "nvidia", "Gratis 4 Pro", "NVIDIA key · long context")
     )
 
     fun modelOption(provider: String, id: String): ModelOption? =

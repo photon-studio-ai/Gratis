@@ -1,7 +1,7 @@
-// Select-model sheet, measured from reference 13 (13-model-picker-dark.jpg, 1080 x 2400 px, 1 dp =
+// Model picker sheet, measured from reference 13 (13-model-picker-dark.jpg, 1080 x 2400 px, 1 dp =
 // 2.7551 px). Every number below is from study/measure/sheets-screens.md sections 3, 4 and 5, not a guess:
-// sheet fill #151515, sheet top corners 43.3 dp, scrim black 33 %, NO drag handle (reference 13 has 0 pixels
-// above the sheet surface brighter than the sheet), and the model list is ONE grouped block (368.40 dp wide,
+// sheet fill #151515, sheet top corners 43.3 dp, scrim black 33 %, and a drag handle (the owner asked for
+// one, so the sheet keeps Material3's default handle). The model list is ONE grouped block (368.40 dp wide,
 // rows 60.62 dp tall, 2.14 dp gaps, outer corners 15.8 / 15.15 dp, inner corners 2.54 dp) rather than four
 // separate cards. A selected row carries no border and no tint: it differs only by the check mark at its
 // right end, in the project's clay Accent (the reference's blue belongs to another product's palette).
@@ -101,11 +101,10 @@ internal fun ModelPickerSheet(
         containerColor = ModelSheetFill,
         contentColor = ModelTitleInk,
         scrimColor = Color.Black.copy(alpha = 0.33f),
-        tonalElevation = 0.dp,
-        // NO drag handle. Reference 13 has 0 pixels above the sheet surface brighter than the sheet in
-        // y 964-1042 px, all x, while reference 11 (the attach sheet) does carry a grabber. This sheet's
-        // header supplies its own 12 dp top padding below instead.
-        dragHandle = {}
+        // The owner asked for a bottom sheet that slides up over a dimmed backdrop with rounded top
+        // corners AND a drag handle, so the sheet keeps Material3's default handle instead of
+        // suppressing it. The header's own 12 dp top padding follows below the handle.
+        tonalElevation = 0.dp
     ) {
         Column(
             modifier = Modifier
@@ -118,7 +117,7 @@ internal fun ModelPickerSheet(
             // box's leading).
             verticalArrangement = Arrangement.spacedBy(BlockGapDp)
         ) {
-            ModelSheetHeader("Select model", onDismiss, "model_sheet_title")
+            ModelSheetHeader("Choose a model", onDismiss, "model_sheet_title")
 
             // ONE grouped block: first row's top corners are round, the last row's bottom corners are
             // round, and every corner inside the block is 2.54 dp. The 2 dp gaps show the sheet fill
@@ -145,8 +144,7 @@ internal fun ModelPickerSheet(
             // in from the block edge); this text keeps the block's own 12 dp inset because the verified
             // two-line wrap is measured against the full 368 dp block width.
             Text(
-                "Gratis 1 works offline and needs no key. Other models need your own API key from " +
-                    "Google, OpenRouter or another provider.",
+                "Gratis 1 works offline and needs no key. The other Gratis models use your own provider key.",
                 color = ModelFootnoteInk,
                 fontFamily = InterTight,
                 fontSize = 12.5.sp,
@@ -262,8 +260,8 @@ private fun ModelSheetHeader(title: String, onDismiss: () -> Unit, tag: String) 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            // Its own top padding, because the sheet draws no drag handle: the header's close ink then
-            // lands at about 30.34 dp below the sheet tip, which is the reference's own number.
+            // Its own 12 dp top padding below the sheet's drag handle, so the title's box starts just
+            // under the handle and the header keeps a clear band of its own.
             .padding(top = HeaderTopPadDp)
             .height(HeaderHeightDp)
             .padding(horizontal = 2.dp),

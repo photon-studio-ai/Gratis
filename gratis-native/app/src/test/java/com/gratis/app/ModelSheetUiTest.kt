@@ -2,8 +2,8 @@
 // The numbers here are the measured ones from study/measure/sheets-screens.md sections 3, 4 and 5:
 // side inset 12 dp, rows 60.62 dp tall, 2 dp gaps, group corners 15.8 dp (top) / 15.15 dp (bottom) with
 // 2.54 dp inner corners, Effort and More models 55.91 dp tall, 12 dp between the footnote, Effort and
-// More models, sheet fill #151515, row fill #20201E, no drag handle. A selected row carries NO border and
-// NO tint: it differs only by the clay check mark at its right end.
+// More models, sheet fill #151515, row fill #20201E, and the Material3 drag handle the owner asked for. A
+// selected row carries NO border and NO tint: it differs only by the clay check mark at its right end.
 package com.gratis.app
 
 import android.content.Context
@@ -193,8 +193,7 @@ class ModelSheetUiTest {
         assertEquals("two-line footnote height in dp", 34f, note.height, 3f)
         compose.onNodeWithTag("model_sheet_footnote", useUnmergedTree = true).assertExists()
         compose.onNodeWithText(
-            "Gratis 1 works offline and needs no key. Other models need your own API key from " +
-                "Google, OpenRouter or another provider.",
+            "Gratis 1 works offline and needs no key. The other Gratis models use your own provider key.",
             useUnmergedTree = true
         ).assertExists()
         assertTrue("the footnote starts below the last row: ${note.top} vs ${fourth.bottom}", note.top >= fourth.bottom)
@@ -265,22 +264,23 @@ class ModelSheetUiTest {
     }
 
     @Test
-    fun headerSitsDirectlyUnderTheSheetTopWithNoDragHandle() {
+    fun headerSitsBelowTheDragHandle() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         setupSheet(context)
 
-        // The sheet draws NO drag handle (reference 13 has 0 pixels above its surface brighter than it),
-        // so the content column starts at the sheet's top edge and the title's box begins 12 dp of header
-        // padding plus the row's centring below it. With the old 9 dp grabber block this would be 35 dp or
-        // more; the window below still catches that regression.
+        // The owner asked for a sheet with a drag handle, so Material3's default handle sits above the
+        // header. The handle is 4 dp tall with 22 dp of padding either side (48 dp of band), and the old
+        // no-handle title offset was 27 dp (12 dp header padding plus the 52 dp header's centring), so the
+        // title box now starts about 75 dp below the sheet top. The window below still catches the old
+        // 18-32 dp no-handle layout.
         val sheet = boundsDp("model_picker_sheet")
         val title = boundsDp("model_sheet_title")
         val offset = title.top - sheet.top
-        assertTrue("title box top is ${offset} dp below the sheet top", offset in 18f..32f)
+        assertTrue("title box top is ${offset} dp below the sheet top", offset in 40f..90f)
         // The close control keeps its 48 dp touch target, and the header keeps the sheet's title.
         val close = boundsDp("sheet_close")
         assertEquals("close touch target in dp", 48f, close.height, 0.6f)
-        compose.onNodeWithText("Select model", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Choose a model", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test
@@ -315,7 +315,7 @@ class ModelSheetUiTest {
         // Two nodes read "Gratis 1" at this moment: this row and the composer chip behind the sheet, so
         // the assertion is a count rather than a single-node lookup ("Expected exactly 1 node but found 2").
         compose.onAllNodesWithText("Gratis 1", useUnmergedTree = true).assertCountEquals(2)
-        compose.onNodeWithText("Offline demo", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Built in · works offline", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithTag("model_check_gratis-1", useUnmergedTree = true).assertIsDisplayed()
         val offline = boundsDp("model_option_gratis_gratis_1")
         val gemini = boundsDp("model_option_gemini_gemini_2.0_flash")

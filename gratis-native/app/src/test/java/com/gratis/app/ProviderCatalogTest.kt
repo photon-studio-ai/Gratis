@@ -32,13 +32,18 @@ class ProviderCatalogTest {
         assertEquals(
             listOf(
                 "Gratis 1",
-                "Gemini 2.0 Flash", "Gemini 2.5 Pro", "GPT-4o mini",
-                "Gemini 2.0 Flash 001", "Llama 3.1 8B Instruct", "Nemotron 3.1"
+                "Gratis 2 Fast", "Gratis 2 Deep", "Gratis 3 Chat",
+                "Gratis 3 Flash", "Gratis 4 Lean", "Gratis 4 Pro"
             ),
             ProviderCatalog.modelOptions.map { it.displayName }
         )
         assertEquals(
-            listOf("Offline demo", "Gemini", "Gemini", "OpenRouter", "OpenRouter", "NVIDIA", "NVIDIA"),
+            listOf(
+                "Built in · works offline",
+                "Google key · quick replies", "Google key · deeper reasoning",
+                "OpenRouter key · general chat", "OpenRouter key · fast and cheap",
+                "NVIDIA key · small and lean", "NVIDIA key · long context"
+            ),
             ProviderCatalog.modelOptions.map { it.subtitle }
         )
         val offline = ProviderCatalog.modelOptions.first()
