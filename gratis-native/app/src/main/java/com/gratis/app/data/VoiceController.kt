@@ -78,6 +78,10 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
     private var startAttempts = 0
     private var lastCallbackAt = 0L
     private var dictationStartedAt = 0L
+    /** The last moment the microphone level said "someone is speaking". */
+    private var lastLoudAt = 0L
+    /** The last moment the engine produced a partial or a final word. */
+    private var lastTextAt = 0L
 
     /**
      * A human-readable record of one take, written to Downloads as `gratis-mic-log.txt` when the take
@@ -170,6 +174,8 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
         // it here as well means the row appears as soon as the request is accepted.
         recording = true
         dictationStartedAt = SystemClock.elapsedRealtime()
+        lastLoudAt = 0L
+        lastTextAt = dictationStartedAt
         takeLog.setLength(0)
         lastPartialLogged = ""
         logTake("start")
@@ -384,6 +390,24 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
             if (!dictating || stopRequested) return
             // Only a take that HAD callbacks can be stalled mid-way; a listener that never called back at
             // all is the start watchdog's job, so the two can never restart each other in a loop.
+            // THE FREEZE THE WATCHDOG COULD NOT SEE: the owner's 10:29 log has the engine "ready" while
+            // he spoke for eight seconds and produced no partial at all. If the microphone says speech
+            // (loud within the last 1.2 s) but no word has arrived for 3.5 s, the session is deaf even
+            // though it is alive: replace it on a fresh recogniser. The draft is untouched.
+            val now = SystemClock.elapsedRealtime()
+            val speakingNow = now - lastLoudAt < 1_200L
+            val wordsStalled = now - lastTextAt > SPEECH_NO_TEXT_MS
+            if (speakingNow && wordsStalled) {
+                lastTextAt = now
+                logTake("restart-deaf")
+                if (!launchRecognizer()) {
+                    onFailureSink?.invoke("Speech recognition stopped and could not restart.")
+                    finishDictation()
+                    return
+                }
+                armLiveness()
+                return
+            }
             if (callbacksSinceStart > 0 &&
                 SystemClock.elapsedRealtime() - lastCallbackAt > LIVENESS_TIMEOUT_MS
             ) {
@@ -460,6 +484,7 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
             // history to the top. It is still a fixed scale - the level maps to the same bar every time,
             // so room noise below the gate stays at zero instead of being amplified by the old auto-gain.
             val level = kotlin.math.sqrt(aboveGate / (FULL_DB - GATE_DB))
+            if (level > 0.25f) lastLoudAt = SystemClock.elapsedRealtime()
             pushLevel(level)
         }
 
@@ -479,6 +504,7 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
             if (!text.isNullOrBlank()) {
                 if (text != lastPartialLogged) {
                     lastPartialLogged = text
+                    lastTextAt = SystemClock.elapsedRealtime()
                     logTake("partial", text)
                 }
                 onPartialSink?.invoke(text)
@@ -503,6 +529,7 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
         val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
         if (!text.isNullOrBlank()) {
             logTake("result", text)
+            lastTextAt = SystemClock.elapsedRealtime()
             onSegmentSink?.invoke(text)
         } else if (oneShot) {
             onFailureSink?.invoke("No speech was recognized.")
@@ -616,8 +643,8 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
                 resolver.query(
                     collection,
                     arrayOf(MediaStore.Downloads._ID),
-                    "${MediaStore.Downloads.DISPLAY_NAME} = ?",
-                    arrayOf(LOG_FILE_NAME),
+                    "${MediaStore.Downloads.DISPLAY_NAME} LIKE ?",
+                    arrayOf("gratis-mic-log%"),
                     null
                 )?.use { cursor ->
                     while (cursor.moveToNext()) {
@@ -735,6 +762,9 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
 
         /** A stop this soon after the start is the second half of an impatient double tap. */
         private const val STOP_DEBOUNCE_MS = 400L
+
+        /** Speaking but no words for this long means the session is deaf; replace it. */
+        private const val SPEECH_NO_TEXT_MS = 3_500L
 
         /** No callback of any kind for this long means the take's engine has gone silent. */
         private const val LIVENESS_TIMEOUT_MS = 3_000L
