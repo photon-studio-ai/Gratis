@@ -631,7 +631,11 @@ private fun ModelChip(label: String, onClick: () -> Unit, enabled: Boolean = tru
             .height(36.dp)
             .clip(RoundedCornerShape(50))
             .background(Btn)
-            .clickable(enabled = enabled, onClick = onClick)
+            // A HIDDEN PILL MUST NOT TOUCH. While the composer is collapsed this row is at alpha 0 but
+            // still laid out over the left half of the bar; a disabled clickable is not enough, so the
+            // modifier is not attached at all until the pill is really visible. Nothing about the
+            // animation changes: the row exists either way and only its alpha and scale move.
+            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
             .testTag("model_picker")
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
