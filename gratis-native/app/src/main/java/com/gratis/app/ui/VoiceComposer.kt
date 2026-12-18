@@ -331,9 +331,10 @@ fun VoiceComposer(
     // keyboard, so the order (drop a stale focus, then request, then show) is always the same and a tap
     // can never leave the field thinking it is focused while the keyboard is down.
     var focusTap by remember { mutableStateOf(0) }
+    val imeVisible = WindowInsets.isImeVisible
     LaunchedEffect(focusTap) {
         if (focusTap > 0) {
-            if (fieldFocused && !WindowInsets.isImeVisible) {
+            if (fieldFocused && !imeVisible) {
                 focus.clearFocus(force = true)
             }
             focusRequester.requestFocus()
@@ -356,7 +357,6 @@ fun VoiceComposer(
     // THE KEYBOARD CLOSING IS THE BLUR. Android hides the keyboard without taking focus away, so a
     // Back press used to leave the card open on an empty field. Once the keyboard has actually been
     // seen, its disappearance drops the focus and the card folds back to the resting row.
-    val imeVisible = WindowInsets.isImeVisible
     var imeWasVisible by remember { mutableStateOf(false) }
     LaunchedEffect(imeVisible) {
         if (imeVisible) {
