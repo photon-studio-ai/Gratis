@@ -671,7 +671,15 @@ fun ChatScreen(
                 }
             }
         }
+        val modelOption = com.gratis.app.data.ProviderCatalog.modelOption(
+            preferences.selectedProvider(), preferences.selectedModel()
+        )
+        val modelLabel = (modelOption?.displayName ?: preferences.selectedModel()) + " " +
+            preferences.effort().replaceFirstChar { it.uppercase() }
+        var showModelSheet by remember { mutableStateOf(false) }
         VoiceComposer(
+            modelLabel = modelLabel,
+            onModelClick = { showModelSheet = true },
             // THE KEYBOARD MUST LIFT THE BOX. The app draws edge to edge (targetSdk 35), so the window is
             // not resized when the keyboard opens: without this padding the bar stayed behind it.
             modifier = Modifier.imePadding(),
@@ -689,6 +697,12 @@ fun ChatScreen(
                 send()
             },
         )
+        if (showModelSheet) {
+            com.gratis.app.ui.ModelPickerSheet(
+                preferences = preferences,
+                onDismiss = { showModelSheet = false }
+            )
+        }
 
     }
 }

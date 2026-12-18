@@ -221,6 +221,8 @@ fun VoiceComposer(
     modifier: Modifier = Modifier,
     streaming: Boolean = false,
     onStop: () -> Unit = {},
+    modelLabel: String = "Sonnet 5.5 Medium",
+    onModelClick: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -326,6 +328,7 @@ fun VoiceComposer(
 
                 Spacer(Modifier.width(8.dp))
 
+                if (idle) ModelChip(modelLabel, onModelClick)
                 if (idle) MicCircleButton(onClick = ::onMicTap)
                 else CircleButton(Icons.Filled.Stop, "Stop", enabled = rec, tag = "stop_dictation", onClick = {
                     mode = Mode.Transcribing; speech.stop()
@@ -352,11 +355,23 @@ fun VoiceComposer(
     }
 }
 
-/**
- * Claude's microphone is a THIN OUTLINE mic (rounded capsule, stand, base), not Material's filled mic.
- * It is drawn from the same measured vector the app already uses, at 18 dp inside the same 40 dp ghost
- * circle, so size and alignment match the reference.
- */
+/** The model + effort chip, styled from the reference composer: 28 dp tall, rounded 14 dp. */
+@Composable
+private fun ModelChip(label: String, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .height(28.dp)
+            .clip(RoundedCornerShape(50))
+            .background(Btn)
+            .clickable(onClick = onClick)
+            .testTag("model_picker")
+            .padding(horizontal = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, color = Fg, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 @Composable
 private fun MicCircleButton(onClick: () -> Unit) {
     Box(

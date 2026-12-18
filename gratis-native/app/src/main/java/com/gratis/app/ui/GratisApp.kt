@@ -542,7 +542,8 @@ fun GratisApp(
                                         .testTag("menu_button")
                                 ) {
                                     Icon(
-                                        painterResource(com.gratis.app.R.drawable.ic_menu),
+                                        // Claude's menu is a TWO-line mark; ours was the stock three lines.
+                                        painterResource(com.gratis.app.R.drawable.ic_menu_two),
                                         contentDescription = "Open menu",
                                         modifier = Modifier.testTag("header_menu_icon")
                                     )
