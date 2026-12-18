@@ -72,6 +72,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -280,6 +281,15 @@ internal fun GratisComposer(
     }
     LaunchedEffect(measuredTranscriptLines) { dictationLines = measuredTranscriptLines }
 
+    // THE WORDS FADE IN, THEY DO NOT SNAP. The owner: "the text doesn't fade in enough smoothly like
+    // Claude." Every partial/final change starts the line at 55 % opacity and settles to full in 170 ms,
+    // which is the same band as the rest of the app's motion and short enough not to lag the voice.
+    val transcriptAlpha = androidx.compose.animation.core.Animatable(1f)
+    LaunchedEffect(transcriptText) {
+        transcriptAlpha.snapTo(0.55f)
+        transcriptAlpha.animateTo(1f, androidx.compose.animation.core.tween(170))
+    }
+
     LaunchedEffect(draft) {
         if (fieldValue.text != draft) {
             fieldValue = TextFieldValue(draft, selection = TextRange(draft.length))
@@ -426,6 +436,7 @@ internal fun GratisComposer(
                             Text(
                                 text = transcriptText,
                                 style = ComposerText,
+                                modifier = Modifier.alpha(transcriptAlpha.value),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 6,
                                 overflow = TextOverflow.Ellipsis,

@@ -306,20 +306,24 @@ fun LiveWaveform(
     }
     androidx.compose.foundation.Canvas(modifier = modifier) {
         if (levels.isEmpty()) return@Canvas
-        // 32 bars, 2.9 dp wide, 5.8 dp pitch (measured 8 px / 16 px at 2.7551 px per dp), centred in the
-        // space between the discs. Silence is a DOT: the minimum height equals the bar width, which is
-        // what the clip's quiet tail looks like, not a 5 dp stub.
+        // MEASURED ON THE CLIP: 22 bars, 2.9 dp wide, 5.8 dp pitch (8 px and 16 px at 2.7551 px/dp).
+        // The full group spans ~128 dp, and its newest bar ends a little LEFT of the mic's old slot.
+        // Drawing all 32 history slots made a 182 dp group whose right edge sat under the mic - the
+        // exact start-position mismatch the owner reported - so the newest 22 are drawn.
         val barWidth = 2.9.dp.toPx()
         val pitch = 5.8.dp.toPx()
         val count = levels.size
-        val groupWidth = (count - 1) * pitch + barWidth
+        val visible = minOf(count, 22)
+        val groupWidth = (visible - 1) * pitch + barWidth
+        // A new sample slides in from the right and settles in 70 ms; the +1 offset cancels the
+        // array's own shift, so bars never jump backwards between samples.
         val startX = (size.width - groupWidth) / 2f + barWidth / 2f + shift.value * pitch
         val minHeight = barWidth
-        val maxHeight = 25.dp.toPx()
+        val maxHeight = 30.dp.toPx()
         val centre = size.height / 2f
         val radius = barWidth / 2f
-        for (i in 0 until count) {
-            val level = levels[i].coerceIn(0f, 1f)
+        for (i in 0 until visible) {
+            val level = levels[count - visible + i].coerceIn(0f, 1f)
             val h = (minHeight + (maxHeight - minHeight) * level).coerceAtMost(size.height)
             val x = startX + i * pitch
             drawRoundRect(
