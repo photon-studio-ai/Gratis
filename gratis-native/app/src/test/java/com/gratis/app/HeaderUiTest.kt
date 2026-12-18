@@ -1,7 +1,9 @@
 package com.gratis.app
 
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -23,8 +25,14 @@ class HeaderUiTest {
     @Test
     fun homeShowsGratisPrivateMarkAndChatShowsActions() {
         compose.setContent { GratisTheme(darkTheme = true) { GratisApp() } }
-        compose.onNodeWithContentDescription("Gratis").assertIsDisplayed()
-        compose.onNodeWithTag("header_private").assertIsDisplayed()
+        // THE OWNER'S ORDER: the eye mark is gone from the bar, and a brand-new chat carries the same
+        // three right-hand buttons an existing chat does - copy, new chat, menu. Asserting the absence of
+        // the mark is the point: it used to be the only thing on that side, and it made the eye the
+        // first thing a reader saw.
+        compose.onAllNodesWithTag("header_private", useUnmergedTree = true).assertCountEquals(0)
+        compose.onNodeWithTag("header_copy_chat").assertIsDisplayed()
+        compose.onNodeWithTag("header_new_chat").assertIsDisplayed()
+        compose.onNodeWithTag("header_chat_menu").assertIsDisplayed()
         compose.onNodeWithTag("menu_button").performClick()
         compose.onNodeWithTag("drawer_new_chat").performClick()
         compose.waitForIdle()
