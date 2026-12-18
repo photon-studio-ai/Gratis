@@ -689,7 +689,9 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
 
         // A very light blend so neighbouring bars read as one wave, not as flicking sticks. 85 % new /
         // 15 % previous: enough to smooth, not enough to flatten a syllable into its neighbour.
-        val smoothed = sample * 0.85f + lastLevel[WAVE_BARS - 1] * 0.15f
+        // 0.70/0.30 instead of 0.85/0.15: the clip's envelope has visibly different neighbouring
+        // heights, while the old blend flattened a run of samples into a solid block.
+        val smoothed = sample * 0.70f + lastLevel[WAVE_BARS - 1] * 0.30f
         for (i in 0 until WAVE_BARS - 1) lastLevel[i] = lastLevel[i + 1]
         // Anything the gate already called silence is exact 0, so room tone cannot draw a bar.
         lastLevel[WAVE_BARS - 1] = if (smoothed < 0.02f) 0f else smoothed
@@ -774,6 +776,6 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
          * loud syllable cannot pin the whole history to the top (the old auto-gain did exactly that and
          * read as "it stops when I speak").
          */
-        private const val FULL_DB = 18f
+        private const val FULL_DB = 28f
     }
 }

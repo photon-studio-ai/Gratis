@@ -425,6 +425,10 @@ fun ChatScreen(
     var dictationHeard by remember { mutableStateOf("") }
     // The word the recogniser is still revising. Claude draws it in grey after the committed words.
     var dictationInterim by remember { mutableStateOf("") }
+    // Claude keeps the take card up for a beat after stop with "Transcribing..." and greyed controls,
+    // while the final text is being delivered. That state is built here: it starts on the stop press and
+    // closes when the 450 ms window ends (the final result normally lands inside it).
+    var transcribing by remember { mutableStateOf(false) }
 
     fun joinDictation(partial: String): String = listOf(dictationBase.trim(), dictationHeard.trim(), partial.trim())
         .filter(String::isNotBlank)
@@ -462,6 +466,13 @@ fun ChatScreen(
                 draft = spoken
                 send()
             }
+        }
+    }
+
+    LaunchedEffect(transcribing) {
+        if (transcribing) {
+            kotlinx.coroutines.delay(450)
+            transcribing = false
         }
     }
 
@@ -757,16 +768,23 @@ fun ChatScreen(
             onVoiceError = { error = it },
             // LEFT (mic): dictation into the field. RIGHT (white disc): live voice mode.
             onMicDictate = { startDictation() },
-            onDictationStop = { voice.stopDictation() },
+            onDictationStop = {
+                voice.stopDictation()
+                if (draft.isNotBlank()) transcribing = true
+            },
             onDictationCancel = {
                 voice.cancelDictation()
                 dictationInterim = ""
+                transcribing = false
                 draft = dictationBase
             },
             onOpenVoiceMode = { voiceMode.open() },
+            transcribing = transcribing,
             dictationCommitted = joinDictation(""),
             dictationInterim = dictationInterim,
-            expanded = keyboardOpen || draft.isNotBlank() || voice.recording,
+            // WHILE DICTATING WITH NO WORDS YET the card stays the compact 52 dp take bar, exactly like
+            // the reference clip; it grows to 100 dp when the first words arrive (draft non-empty).
+            expanded = keyboardOpen || draft.isNotBlank(),
             autoFocus = autoFocusComposer,
             onAutoFocusDone = onComposerAutoFocused,
             projectName = currentProjectName,

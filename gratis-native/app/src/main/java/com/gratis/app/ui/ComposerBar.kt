@@ -163,6 +163,9 @@ internal fun GratisComposer(
     // is still revising (grey), exactly the two-tone line Claude's own recording shows.
     dictationCommitted: String = "",
     dictationInterim: String = "",
+    // Claude's post-stop state: the card stays up with the words and "Transcribing..." while the final
+    // text is delivered, then closes. Without it the card vanished the instant stop was pressed.
+    transcribing: Boolean = false,
     // The owner's new-chat recording shows what happens when a new chat is created: the composer takes
     // focus and the keyboard comes up, so the user can start typing at once. A one-shot flag, cleared by
     // onAutoFocusDone so returning to the chat later does not steal focus again.
@@ -214,6 +217,8 @@ internal fun GratisComposer(
     // host reports the keyboard closed on an empty draft, focus is dropped below, so the card folds back
     // to its resting 52 dp row instead of sitting half-open.
     val isExpanded = (expanded || draft.isNotEmpty() || fieldFocused) && !streaming
+    // The take UI stays up while the microphone runs OR while the final text is being delivered.
+    val dictating = voice.recording || transcribing
     // The corner radius used to JUMP between 26 and 24 dp in one frame; it now moves with the card.
     val corner by animateDpAsState(
         targetValue = if (isExpanded) 24.dp else 26.dp,
@@ -234,13 +239,13 @@ internal fun GratisComposer(
     // tapping the mic takes the card 55 -> 86 -> 98 -> 102 dp in THREE frames = 150 ms, while the
     // keyboard's own expansion in his other recording is 300 ms. Two different gestures, two different
     // speeds; using the keyboard's 300 ms here made the take feel sluggish against the clip.
-    val morphMs = if (voice.recording) RecordingOpenMs else if (isExpanded) ComposerOpenMs else ComposerCloseMs
+    val morphMs = if (dictating) RecordingOpenMs else if (isExpanded) ComposerOpenMs else ComposerCloseMs
     val progress by animateFloatAsState(
         targetValue = if (isExpanded) 1f else 0f,
         animationSpec = tween(durationMillis = morphMs, easing = FastOutSlowInEasing),
         label = "composer open progress"
     )
-    val activeLines = if (voice.recording) dictationLines else measuredLineCount
+    val activeLines = if (dictating) dictationLines else measuredLineCount
     val targetHeight = if (isExpanded) (FocusedBaseDp + activeLines * LineDp).dp else RestingHeightDp.dp
     val cardHeight by animateDpAsState(
         targetValue = targetHeight,
@@ -343,7 +348,7 @@ internal fun GratisComposer(
                 .gratisTap {
                     // NEVER request focus while dictating: the text field is not in the composition
                     // then, and asking a FocusRequester with no attached node throws.
-                    if (!voice.recording) {
+                    if (!dictating) {
                         focusRequester.requestFocus()
                         keyboard?.show()
                     }
@@ -356,7 +361,7 @@ internal fun GratisComposer(
                 // While dictating it is READ-ONLY but still visible in the expanded card (reference 16),
                 // because the owner watches his words appear; the collapsed recording row (reference 15)
                 // has no text row at all.
-                val showField = !voice.recording
+                val showField = !dictating
                 if (showField) {
                     Box(
                         modifier = Modifier
@@ -416,7 +421,7 @@ internal fun GratisComposer(
                     }
                 }
 
-                if (voice.recording) {
+                if (dictating) {
                     // THE LIVE TRANSCRIPT, two tones, from the owner's own Claude clip: committed words
                     // are near-white, the word still being revised is dark grey, and a caret follows.
                     // It sits exactly where the composer's text sits, so the card does not move when the
@@ -449,20 +454,29 @@ internal fun GratisComposer(
                     // References 15 and 16: the recording controls sit in the SAME slot as the normal
                     // controls row. The host owns the draft: cancel restores the words from before the
                     // dictation, stop keeps everything heard.
-                    VoiceRecordingRow(
-                        wave = voice.wave,
-                        onCancel = onDictationCancel,
-                        onStop = onDictationStop,
-                        // Sending straight from the recording row stops the microphone first; otherwise the
-                        // recogniser would keep appending words to a draft that has already been sent.
-                        onSend = {
-                            voice.cancelDictation()
-                            onSend()
-                        },
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
-                    )
+                    if (transcribing) {
+                        TranscribingRow(
+                            onCancel = onDictationCancel,
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
+                        )
+                    } else {
+                        VoiceRecordingRow(
+                            wave = voice.wave,
+                            onCancel = onDictationCancel,
+                            onStop = onDictationStop,
+                            // Sending straight from the recording row stops the microphone first; otherwise the
+                            // recogniser would keep appending words to a draft that has already been sent.
+                            onSend = {
+                                voice.cancelDictation()
+                                onSend()
+                            },
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
+                        )
+                    }
                 } else {
                     // THE BOTTOM ROW. It is the SAME row in both states; only the chip appears beside
                     // the plus, which is why the mic and the white disc never move while the card opens.
@@ -576,6 +590,130 @@ private fun rememberMicAction(action: () -> Unit, onDenied: (String) -> Unit): (
             action()
         } else {
             launcher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+}
+
+/**
+ * The post-stop row measured from the owner's Claude clip: X on the left, "Transcribing..." with a small
+ * rotating arc in the middle, and the stop and send discs GREYED because neither can act until the text is
+ * delivered. It exists for about half a second and is what makes stopping feel like Claude rather than a
+ * card that vanishes.
+ */
+@Composable
+private fun TranscribingRow(onCancel: () -> Unit, modifier: Modifier = Modifier) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val reduceMotion = remember(context) {
+        android.provider.Settings.Global.getFloat(
+            context.contentResolver,
+            android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+            1f
+        ) == 0f
+    }
+    Box(modifier = modifier.fillMaxWidth().height(36.dp)) {
+        // X: the same drawn cross the recording row uses.
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(Color(0xFF313131))
+                .gratisTap(onClick = onCancel)
+                .testTag("transcribing_cancel"),
+            contentAlignment = Alignment.Center
+        ) {
+            androidx.compose.foundation.Canvas(modifier = Modifier.size(14.dp)) {
+                val edge = size.minDimension
+                val inset = 1.4.dp.toPx()
+                val stroke = 1.8.dp.toPx()
+                drawLine(
+                    color = Color(0xFFF5F5F3),
+                    start = androidx.compose.ui.geometry.Offset(inset, inset),
+                    end = androidx.compose.ui.geometry.Offset(edge - inset, edge - inset),
+                    strokeWidth = stroke,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round
+                )
+                drawLine(
+                    color = Color(0xFFF5F5F3),
+                    start = androidx.compose.ui.geometry.Offset(edge - inset, inset),
+                    end = androidx.compose.ui.geometry.Offset(inset, edge - inset),
+                    strokeWidth = stroke,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.align(Alignment.Center),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "Transcribing...",
+                color = Color(0xFFA8A7A2),
+                fontFamily = InterTight,
+                fontSize = 15.sp,
+                modifier = Modifier.testTag("transcribing_label")
+            )
+            Spacer(Modifier.width(8.dp))
+            val spin = if (reduceMotion) {
+                0f
+            } else {
+                val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "transcribing")
+                transition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 360f,
+                    animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                        animation = tween(durationMillis = 800, easing = androidx.compose.animation.core.LinearEasing),
+                        repeatMode = androidx.compose.animation.core.RepeatMode.Restart
+                    ),
+                    label = "transcribing spin"
+                ).value
+            }
+            androidx.compose.foundation.Canvas(modifier = Modifier.size(16.dp)) {
+                drawArc(
+                    color = Color(0xFFA8A7A2),
+                    startAngle = spin,
+                    sweepAngle = 260f,
+                    useCenter = false,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                        width = 1.8.dp.toPx(),
+                        cap = androidx.compose.ui.graphics.StrokeCap.Round
+                    )
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.align(Alignment.CenterEnd),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF3A3A38)),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    Modifier
+                        .size(12.dp)
+                        .clip(RoundedCornerShape(2.5.dp))
+                        .background(Color(0xFF8A8A86))
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF3A3A38)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painterResource(com.gratis.app.R.drawable.ic_send),
+                    contentDescription = null,
+                    tint = Color(0xFF8A8A86),
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
     }
 }
