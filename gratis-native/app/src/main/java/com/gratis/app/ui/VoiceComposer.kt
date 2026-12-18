@@ -323,8 +323,8 @@ fun VoiceComposer(
     )
     // The text row slides from the resting row up to the top of the open card and widens from
     // "after the plus / before the mic" to the card's own 14 dp inset, over the same 200 ms.
-    val fieldStart = (52f + (8f - 52f) * open).dp
-    val fieldEnd = (96f + (8f - 96f) * open).dp
+    val fieldStart = (52f + (12f - 52f) * open).dp
+    val fieldEnd = (100f + (12f - 100f) * open).dp
     val fieldTop = (16f + (14f - 16f) * open).dp
 
     Surface(
@@ -379,7 +379,7 @@ fun VoiceComposer(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .padding(start = 8.dp, end = 8.dp, bottom = 9.dp),
+                        .padding(start = 10.dp, end = 10.dp, bottom = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     CircleButton(Icons.Filled.Add, "Add", tag = "attach_file", onClick = {})
