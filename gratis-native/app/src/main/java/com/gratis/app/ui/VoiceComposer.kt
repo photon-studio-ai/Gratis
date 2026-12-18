@@ -89,6 +89,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -326,6 +327,22 @@ fun VoiceComposer(
     val closeSpec = remember { tween<Float>(durationMillis = 150, easing = FastOutSlowInEasing) }
     val focusRequester = remember { FocusRequester() }
     var fieldFocused by remember { mutableStateOf(false) }
+    // Every tap on the bar bumps this. The effect below is the ONE place that takes focus and raises the
+    // keyboard, so the order (drop a stale focus, then request, then show) is always the same and a tap
+    // can never leave the field thinking it is focused while the keyboard is down.
+    var focusTap by remember { mutableStateOf(0) }
+    LaunchedEffect(focusTap) {
+        if (focusTap > 0) {
+            if (fieldFocused && !WindowInsets.isImeVisible) {
+                focus.clearFocus(force = true)
+            }
+            focusRequester.requestFocus()
+            keyboard?.show()
+        }
+    }
+    fun focusFromTap() {
+        focusTap++
+    }
     val expanded = idle && (fieldFocused || text.isNotBlank())
     val progress = animateFloatAsState(
         targetValue = if (expanded) 1f else 0f,
@@ -371,10 +388,7 @@ fun VoiceComposer(
                         )
                         layout(placeable.width, heightPx) { placeable.place(0, 0) }
                     }
-                    .gratisTap {
-                        focusRequester.requestFocus()
-                        keyboard?.show()
-                    }
+                    .gratisTap { focusFromTap() }
             ) {
                 Box(
                     Modifier
@@ -388,16 +402,20 @@ fun VoiceComposer(
                             val open = progress.value.coerceIn(0f, 1f)
                             translationX = (1f - open) * 40.dp.toPx()
                         }
+                        .testTag("composer_text_row")
                 ) {
                     BasicTextField(
                         value = text,
                         onValueChange = { text = it },
                         textStyle = TextStyle(color = Fg, fontSize = 16.sp),
                         cursorBrush = SolidColor(Fg),
-                        singleLine = true,
-                        // The keyboard must start with a capital letter, like every sentence field.
+                        // NOT singleLine: that is what turns the keyboard's Enter key into a check
+                        // mark. One visible line, sentence capitals, and the ordinary return arrow.
+                        singleLine = false,
+                        maxLines = 1,
                         keyboardOptions = KeyboardOptions(
-                            capitalization = KeyboardCapitalization.Sentences
+                            capitalization = KeyboardCapitalization.Sentences,
+                            imeAction = ImeAction.Default
                         ),
                         modifier = Modifier
                             .fillMaxSize()
@@ -526,11 +544,10 @@ private fun VoiceModeDisc(onClick: () -> Unit) {
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(14.dp)) {
-            // FINE, ROUNDED BARS: thinner and a little smaller than before, so the disc reads as a
-            // waveform and not as a bold equaliser.
-            val bar = 1.5.dp.toPx()
-            val gap = 2.1.dp.toPx()
+        Canvas(Modifier.size(18.dp)) {
+            // FINE, ROUNDED BARS at about half the disc's width; thin, not bold.
+            val bar = 1.6.dp.toPx()
+            val gap = 2.4.dp.toPx()
             val widths = floatArrayOf(0.30f, 0.62f, 1f, 0.52f, 0.28f)
             val total = widths.size * bar + (widths.size - 1) * gap
             var x = (size.width - total) / 2f
@@ -568,10 +585,10 @@ private fun ModelChip(label: String, onClick: () -> Unit, enabled: Boolean = tru
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(name, color = Fg, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(name, color = Fg, fontSize = 13.8.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (effort.isNotEmpty()) {
             Spacer(Modifier.width(5.dp))
-            Text(effort, color = Dim, fontSize = 15.sp, maxLines = 1)
+            Text(effort, color = Dim, fontSize = 13.8.sp, maxLines = 1)
         }
     }
 }
@@ -591,8 +608,10 @@ private fun MicCircleButton(onClick: () -> Unit) {
         Icon(
             painter = androidx.compose.ui.res.painterResource(com.gratis.app.R.drawable.ic_mic),
             contentDescription = "Dictate",
-            tint = Fg,
-            modifier = Modifier.size(18.dp),
+            // Thin outline, dimmer than bright white, and 22 dp so its own ink lands near the half of
+            // the 36 dp circle the owner asked for (the vector's ink is 20.1/24 of its box).
+            tint = Color(0xFFCFCEC8),
+            modifier = Modifier.size(22.dp),
         )
     }
 }
@@ -617,7 +636,14 @@ private fun CircleButton(
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, description, tint = if (primary) Bg else Fg, modifier = Modifier.size(20.dp))
+        // Material's Add ink spans 14 of its 24 units, so a 25 dp box paints 14.6 dp of ink, about
+        // 41 % of the 36 dp circle - deliberately larger than the old 20 dp box without touching the
+        // circle itself.
+        Icon(
+            icon, description,
+            tint = if (primary) Bg else Fg,
+            modifier = Modifier.size(if (primary) 20.dp else 25.dp)
+        )
     }
 }
 

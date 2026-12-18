@@ -571,34 +571,6 @@ fun GratisApp(
                                         )
                                     }
                                 }
-                                // Gratis's own mark: the eye with a slash, not any borrowed figure.
-                                // v2-01: the reference sets this mark ON A ROUNDED PILL, centred inside it
-                                // - pill right edge 16.0 dp from the screen edge, glyph right edge 28.3 dp,
-                                // pill 43.9 dp across. Ours was a BARE icon with no surface behind it at
-                                // all, which is the one structural thing the reference's home header has
-                                // that ours lacked. The pill is a SURFACE, not a new control: the mark
-                                // keeps its own testTag and its own description and is still not clickable,
-                                // so nothing drawn here claims a feature that does not exist (rule 54).
-                                // Measured: the scorer reads our header's ink FACE as 21.8 dp tall where the
-                                // reference reads 18.1 dp, so the two never paired until the mark was sized
-                                // to the reference's glyph. Simulating this exact change takes the screen
-                                // from 7 to 8 matched elements, i.e. from unscored to scoreable.
-                                route == CHAT && selectedChatId == null -> HeaderPill {
-                                    Icon(
-                                        painterResource(com.gratis.app.R.drawable.ic_private),
-                                        contentDescription = "Gratis",
-                                        // ic_private's path spans y 2..22 of its 24 viewBox and carries a
-                                        // 1.5 stroke, so a box B paints B*21.5/24 dp of ink. At the 24 dp
-                                        // default that is 21.5 dp - which is why ours measured 21.8 against
-                                        // the reference's 18.1 (50 px / 2.7551) and why our whole header
-                                        // ink line read 21.8 dp. At 20 dp it paints 17.9 dp, and the mark's
-                                        // right edge lands at 362.8 dp against the reference's 363.3. The
-                                        // number lives in ShellSpec.HeaderMarkDp, measured, not guessed.
-                                        modifier = Modifier
-                                            .size(GratisShellSpec.HeaderMarkDp.dp)
-                                            .testTag("header_private")
-                                    )
-                                }
                                 route == CHAT -> {
                                     // THE COPY-CONVERSATION PILL. The owner's Claude recording shows THREE
                                     // pills on the right of a chat header; the first carries a folded-corner
