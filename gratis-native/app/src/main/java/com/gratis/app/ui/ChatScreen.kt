@@ -97,7 +97,6 @@ import com.gratis.app.data.SecureKeyStore
 import com.gratis.app.data.OfflineStream
 import java.util.UUID
 import com.gratis.app.data.VoiceController
-import com.gratis.app.data.VoiceInputMode
 import com.gratis.app.ui.theme.GratisPalette
 import com.gratis.app.ui.theme.SourceSerif
 import androidx.compose.runtime.DisposableEffect
@@ -417,21 +416,6 @@ fun ChatScreen(
         }
     }
 
-    // ---- VOICE INPUT: ONE MICROPHONE OWNER (the owner's Flutter reference, translated) -----------
-    // The grey mic starts ONE take; the words appear live; stop goes to "Transcribing..." while the final
-    // text lands; the send disc stops and sends. There is no second voice feature using the microphone.
-    fun startDictation() {
-        if (voice.mode != VoiceInputMode.IDLE) return
-        val base = draft
-        voice.start(
-            onResult = { text, sendNow ->
-                draft = listOf(base.trim(), text.trim()).filter(String::isNotBlank).joinToString(" ")
-                if (sendNow) send()
-            },
-            onError = { message -> error = message }
-        )
-    }
-
     if (approvalMessage.isNotBlank()) {
         AlertDialog(
             onDismissRequest = {
@@ -686,38 +670,20 @@ fun ChatScreen(
                 }
             }
         }
-        GratisComposer(
-            draft = draft,
-            onDraftChange = { draft = it },
+        VoiceComposer(
             streaming = streaming,
-            onSend = { send() },
-            onStop = { request?.cancel(); request = null; approvalAction = null; approvalMessage = ""; streaming = false },
-            onPickFile = { filePicker.launch(arrayOf("text/" + "*", "application/json", "application/xml")) },
-            onPickImage = { imagePicker.launch("image/" + "*") },
-            onTakePhoto = { cameraPicker.launch(null) },
-            preferences = preferences,
-            voice = voice,
-            onVoiceError = { error = it },
-            onMicDictate = { startDictation() },
-            onDictationStop = { voice.stop(false) },
-            onDictationSend = { voice.stop(true) },
-            onDictationCancel = { voice.cancel() },
-            // WHILE DICTATING WITH NO WORDS YET the card stays the compact 52 dp take bar, exactly like
-            // the reference clip; it grows to 100 dp when the first words arrive (draft non-empty).
-            expanded = keyboardOpen || draft.isNotBlank() || voice.live.isNotBlank(),
-            autoFocus = autoFocusComposer,
-            onAutoFocusDone = onComposerAutoFocused,
-            projectName = currentProjectName,
-            projects = projectChoices,
-            onSelectProject = { projectId ->
-                val id = chatId ?: repository.create().id.also { created ->
-                    chatId = created
-                    onChatCreated(created)
-                }
-                repository.assignProject(id, projectId)
-                projectTick++
-                onChanged()
-            }
+            onStop = {
+                request?.cancel()
+                request = null
+                approvalAction = null
+                approvalMessage = ""
+                streaming = false
+            },
+            onSend = { text ->
+                // The composer owns its own field; the chat's send path still reads the draft state.
+                draft = text
+                send()
+            },
         )
 
     }

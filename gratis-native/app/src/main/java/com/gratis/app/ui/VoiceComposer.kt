@@ -1,0 +1,461 @@
+// Claude-style voice composer for Android (Kotlin + Jetpack Compose).
+// NO API KEY NEEDED: uses the phone's built-in speech recognizer.
+//
+// Setup (your AI tool can do all of this):
+//  1. Change the package line below to your app's package, or match the other files.
+//  2. AndroidManifest.xml:
+//       <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+//     and directly inside <manifest> (outside <application>):
+//       <queries><intent><action android:name="android.speech.RecognitionService"/></intent></queries>
+//  3. build.gradle (app): implementation("androidx.compose.material:material-icons-extended")
+//
+// Usage:  VoiceComposer(onSend = { message -> send it })
+//
+// What it does: tap mic -> keyboard hides, bars move, your words appear live
+// above the bar -> tap stop -> "Transcribing…" -> final text lands in the box.
+
+package com.gratis.app.ui
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import kotlin.math.pow
+
+private val Pill = Color(0xFF1F1F1D)
+private val PillBorder = Color(0xFF2E2E2B)
+private val Btn = Color(0xFF2D2D2A)
+private val Fg = Color(0xFFF4F3EE)
+private val Bg = Color(0xFF141413)
+private val Muted = Color(0xFF8B8A85)
+
+private enum class Mode { Idle, Recording, Transcribing }
+
+// ---------------------------------------------------------------------------
+// Speech: ONE source for both the live words and the loudness (onRmsChanged).
+// Nothing else touches the microphone, so nothing can steal it and freeze the bars.
+// It keeps listening across the phone's automatic pauses until the user taps stop.
+// ---------------------------------------------------------------------------
+private class LiveSpeech(
+    private val context: Context,
+    private val onLevel: (Float) -> Unit,      // 0..1 loudness
+    private val onText: (String) -> Unit,      // draft text so far
+    private val onFinished: (String) -> Unit,  // final text after stop()
+) {
+    private val handler = Handler(Looper.getMainLooper())
+    private var recognizer: SpeechRecognizer? = null
+    private var running = false
+    private var stopping = false
+    private var committed = ""
+    private var partial = ""
+
+    fun isAvailable() = SpeechRecognizer.isRecognitionAvailable(context)
+
+    fun start() {
+        committed = ""; partial = ""; running = true; stopping = false
+        recognizer = SpeechRecognizer.createSpeechRecognizer(context).also {
+            it.setRecognitionListener(listener)
+        }
+        listen()
+    }
+
+    /** User tapped stop/send: ask for the final result, with a safety timeout. */
+    fun stop() {
+        if (!running || stopping) return
+        stopping = true
+        recognizer?.stopListening()
+        handler.postDelayed({ finish() }, 1500)
+    }
+
+    fun cancel() {
+        running = false
+        handler.removeCallbacksAndMessages(null)
+        recognizer?.destroy()
+        recognizer = null
+    }
+
+    private fun listen() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+        }
+        recognizer?.startListening(intent)
+    }
+
+    private fun listenAgainSoon() {
+        handler.postDelayed({ if (running && !stopping) listen() }, 120)
+    }
+
+    private fun finish() {
+        if (!running) return
+        running = false
+        handler.removeCallbacksAndMessages(null)
+        val text = join(committed, partial)
+        recognizer?.destroy()
+        recognizer = null
+        onFinished(text)
+    }
+
+    private fun join(a: String, b: String) =
+        listOf(a, b).filter { it.isNotBlank() }.joinToString(" ")
+
+    private fun Bundle?.firstResult(): String =
+        this?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+
+    private val listener = object : RecognitionListener {
+        override fun onRmsChanged(rmsdB: Float) {
+            // typical range is about -2 (silence) to 10 (loud speech)
+            onLevel(((rmsdB + 2f) / 12f).coerceIn(0f, 1f))
+        }
+
+        override fun onPartialResults(partialResults: Bundle?) {
+            partial = partialResults.firstResult()
+            onText(join(committed, partial))
+        }
+
+        override fun onResults(results: Bundle?) {
+            val t = results.firstResult()
+            committed = join(committed, t.ifBlank { partial })
+            partial = ""
+            onText(committed)
+            if (stopping) finish() else listenAgainSoon()
+        }
+
+        override fun onError(error: Int) {
+            if (!running) return
+            // keep whatever words we already had
+            committed = join(committed, partial); partial = ""
+            if (stopping) { finish(); return }
+            when (error) {
+                SpeechRecognizer.ERROR_NO_MATCH,
+                SpeechRecognizer.ERROR_SPEECH_TIMEOUT,
+                SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> listenAgainSoon()
+                else -> finish() // a real error: hand back what we have
+            }
+        }
+
+        override fun onReadyForSpeech(params: Bundle?) {}
+        override fun onBeginningOfSpeech() {}
+        override fun onBufferReceived(buffer: ByteArray?) {}
+        override fun onEndOfSpeech() {}
+        override fun onEvent(eventType: Int, params: Bundle?) {}
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The composer
+// ---------------------------------------------------------------------------
+@Composable
+fun VoiceComposer(
+    onSend: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    streaming: Boolean = false,
+    onStop: () -> Unit = {},
+) {
+    val context = LocalContext.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focus = LocalFocusManager.current
+    val currentOnSend by rememberUpdatedState(onSend)
+
+    var mode by remember { mutableStateOf(Mode.Idle) }
+    var text by remember { mutableStateOf("") }
+    var live by remember { mutableStateOf("") }
+    var sendAfter by remember { mutableStateOf(false) }
+    val level = remember { mutableStateOf(0f) } // only read inside the waveform
+
+    val speech = remember {
+        LiveSpeech(
+            context,
+            onLevel = { level.value = it },
+            onText = { live = it },
+            onFinished = { out ->
+                mode = Mode.Idle
+                live = ""
+                if (out.isNotBlank()) {
+                    text = if (text.isBlank()) out else "$text $out"
+                    if (sendAfter) { currentOnSend(text.trim()); text = "" }
+                }
+            },
+        )
+    }
+    DisposableEffect(Unit) { onDispose { speech.cancel() } }
+
+    fun beginRecording() {
+        focus.clearFocus()        // stops the keyboard from popping up
+        keyboard?.hide()
+        live = ""; level.value = 0f; sendAfter = false
+        mode = Mode.Recording
+        speech.start()
+    }
+
+    val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) beginRecording()
+        else Toast.makeText(context, "Microphone permission was denied.", Toast.LENGTH_SHORT).show()
+    }
+
+    fun onMicTap() {
+        if (!speech.isAvailable()) {
+            Toast.makeText(context, "Speech recognition is not available on this phone.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        if (granted) beginRecording() else askPermission.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    val idle = mode == Mode.Idle
+    val rec = mode == Mode.Recording
+
+    Surface(
+        modifier = modifier.fillMaxWidth().animateContentSize().testTag("composer_pill"),
+        shape = RoundedCornerShape(26.dp),
+        color = Pill,
+        border = BorderStroke(1.dp, PillBorder),
+    ) {
+        Column(Modifier.padding(6.dp)) {
+            // live draft words, above the controls (like Claude)
+            if (rec && live.isNotEmpty()) {
+                Text(
+                    live, color = Muted, fontSize = 16.sp, maxLines = 4, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 8.dp),
+                )
+            }
+            Row(verticalAlignment = Alignment.Bottom) {
+                if (idle) CircleButton(Icons.Filled.Add, "Add", ghost = true, tag = "attach_file", onClick = {})
+                else CircleButton(Icons.Filled.Close, "Cancel", tag = "voice_cancel", onClick = {
+                    speech.cancel(); live = ""; mode = Mode.Idle
+                })
+
+                Spacer(Modifier.width(8.dp))
+
+                // The middle takes ALL the space left over (weight 1), so the waveform
+                // can never collapse into a few dots next to the send button.
+                Box(
+                    Modifier.weight(1f).heightIn(min = 40.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    when (mode) {
+                        Mode.Idle -> BasicTextField(
+                            value = text,
+                            onValueChange = { text = it },
+                            textStyle = TextStyle(color = Fg, fontSize = 16.sp),
+                            cursorBrush = SolidColor(Fg),
+                            maxLines = 6,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("chat_composer"),
+                            decorationBox = { inner ->
+                                if (text.isEmpty()) Text("Ask anything", color = Muted, fontSize = 16.sp)
+                                inner()
+                            },
+                        )
+                        Mode.Recording -> Waveform(level, Modifier.fillMaxWidth().height(40.dp))
+                        Mode.Transcribing -> Box(Modifier.fillMaxWidth().height(40.dp), Alignment.Center) {
+                            Text("Transcribing…", color = Muted, fontSize = 15.sp)
+                        }
+                    }
+                }
+
+                Spacer(Modifier.width(8.dp))
+
+                if (idle) CircleButton(Icons.Filled.Mic, "Dictate", ghost = true, tag = "mic_input", onClick = ::onMicTap)
+                else CircleButton(Icons.Filled.Stop, "Stop", enabled = rec, tag = "stop_dictation", onClick = {
+                    mode = Mode.Transcribing; speech.stop()
+                })
+
+                Spacer(Modifier.width(8.dp))
+
+                CircleButton(
+                    if (streaming) Icons.Filled.Stop else Icons.Filled.ArrowUpward,
+                    if (streaming) "Stop reply" else "Send",
+                    primary = true,
+                    tag = if (streaming) "stop_stream" else "send_message",
+                    enabled = if (streaming) true else if (idle) text.isNotBlank() else rec,
+                    onClick = {
+                        when {
+                            streaming -> onStop()
+                            idle -> { currentOnSend(text.trim()); text = "" }
+                            else -> { sendAfter = true; mode = Mode.Transcribing; speech.stop() }
+                        }
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CircleButton(
+    icon: ImageVector,
+    description: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    ghost: Boolean = false,
+    primary: Boolean = false,
+    tag: String = "",
+) {
+    Box(
+        Modifier
+            .size(40.dp)
+            .alpha(if (enabled) 1f else 0.4f)
+            .clip(CircleShape)
+            .background(if (primary) Fg else if (ghost) Color.Transparent else Btn)
+            .then(if (tag.isNotEmpty()) Modifier.testTag(tag) else Modifier)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, description, tint = if (primary) Bg else Fg, modifier = Modifier.size(22.dp))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The waveform: newest bar on the right, history scrolls left, fills the width.
+// It runs on its own frame clock and redraws only itself (no recomposition per
+// frame). The phone reports loudness only now and then, so between reports the
+// level fades out smoothly instead of freezing.
+// ---------------------------------------------------------------------------
+private class WaveState {
+    val bars = ArrayList<Float>()
+    var prevLevel = -1f
+    var latest = 0f
+    var smooth = 0f
+    var peak = 0f
+    var lastUpdateNs = 0L
+    var lastPushNs = -1L
+    var nowNs = 0L
+}
+
+private const val PUSH_NS = 45_000_000L
+private const val MAX_BARS = 600
+
+@Composable
+private fun Waveform(level: State<Float>, modifier: Modifier = Modifier) {
+    val w = remember { WaveState() }
+    var frame by remember { mutableStateOf(0L) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            withFrameNanos { now ->
+                w.nowNs = now
+                if (w.lastPushNs < 0) { w.lastPushNs = now; w.lastUpdateNs = now }
+
+                val l = level.value
+                if (l != w.prevLevel) { w.prevLevel = l; w.latest = l; w.lastUpdateNs = now }
+                if (now - w.lastUpdateNs > 120_000_000L) w.latest *= 0.85f // fade, don't freeze
+
+                w.smooth = if (w.latest > w.smooth) w.smooth * 0.4f + w.latest * 0.6f
+                           else w.smooth * 0.75f + w.latest * 0.25f
+                w.peak = maxOf(w.peak, w.smooth)
+
+                while (now - w.lastPushNs >= PUSH_NS) {
+                    w.bars.add(w.peak); w.peak = w.smooth; w.lastPushNs += PUSH_NS
+                }
+                if (w.bars.size > MAX_BARS) w.bars.subList(0, w.bars.size - MAX_BARS).clear()
+                frame = now // the only thing that triggers a redraw
+            }
+        }
+    }
+
+    Canvas(
+        modifier
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                drawRect( // soft fade at the left/right edges
+                    brush = Brush.horizontalGradient(
+                        0f to Color.Transparent, 0.06f to Color.Black,
+                        0.98f to Color.Black, 1f to Color.Transparent,
+                    ),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+    ) {
+        if (frame < 0L) return@Canvas // reading `frame` here makes this canvas redraw every frame
+        val barW = 3.dp.toPx(); val gap = 2.dp.toPx(); val minH = 3.dp.toPx()
+        val pitch = barW + gap
+        val frac = ((w.nowNs - w.lastPushNs).toFloat() / PUSH_NS).coerceIn(0f, 1f)
+        val newestX = size.width - barW + (1f - frac) * pitch
+        val maxH = size.height - 8.dp.toPx()
+
+        for (k in 0 until w.bars.size) {
+            val x = newestX - k * pitch
+            if (x < -pitch) break
+            val v = w.bars[w.bars.size - 1 - k]
+            val h = minH + v.pow(0.85f) * (maxH - minH)
+            drawRoundRect(
+                color = Fg,
+                topLeft = Offset(x, (size.height - h) / 2f),
+                size = Size(barW, h),
+                cornerRadius = CornerRadius(barW / 2f),
+            )
+        }
+    }
+}
