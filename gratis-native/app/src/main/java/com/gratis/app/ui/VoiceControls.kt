@@ -291,22 +291,22 @@ private class WaveState {
         }
     }
 
-    fun draw(scope: DrawScope, brush: Brush) {
-        if (levels.isEmpty()) return
+    fun draw(scope: DrawScope, brush: Brush) = with(scope) {
+        if (levels.isEmpty()) return@with
         val bar = barW.toPx()
         val pitch = bar + gap.toPx()
-        val widest = (scope.size.width / pitch).toInt().coerceAtLeast(1)
-        val maxH = scope.size.height - 8.dp.toPx()
-        val centre = scope.size.height / 2f
+        val widest = (size.width / pitch).toInt().coerceAtLeast(1)
+        val maxH = size.height - 8.dp.toPx()
+        val centre = size.height / 2f
         val count = minOf(levels.size, widest + 1)
-        val startX = scope.size.width - bar
+        val startX = size.width - bar
         val radius = CornerRadius(bar / 2f, bar / 2f)
         for (k in 0 until count) {
             val value = levels[levels.size - 1 - k].toDouble()
             val h = minH.toPx() + value.pow(0.85).toFloat() * (maxH - minH.toPx())
             val x = startX - k * pitch
             if (x < -bar) break
-            scope.drawRoundRect(
+            drawRoundRect(
                 brush = brush,
                 topLeft = Offset(x, centre - h / 2f),
                 size = Size(bar, h),
