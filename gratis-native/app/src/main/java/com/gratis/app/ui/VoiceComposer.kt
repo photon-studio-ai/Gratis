@@ -33,6 +33,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.Box
@@ -362,7 +363,9 @@ private fun ModelChip(label: String, onClick: () -> Unit) {
         Modifier
             .height(28.dp)
             .clip(RoundedCornerShape(50))
-            .background(Btn)
+            // Claude's chip is OUTLINED, not filled: a 1 dp border on the bar's own fill.
+            .background(Color.Transparent)
+            .border(1.dp, PillBorder, RoundedCornerShape(50))
             .clickable(onClick = onClick)
             .testTag("model_picker")
             .padding(horizontal = 10.dp),
@@ -387,7 +390,7 @@ private fun MicCircleButton(onClick: () -> Unit) {
             painter = androidx.compose.ui.res.painterResource(com.gratis.app.R.drawable.ic_mic),
             contentDescription = "Dictate",
             tint = Fg,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(20.dp),
         )
     }
 }
