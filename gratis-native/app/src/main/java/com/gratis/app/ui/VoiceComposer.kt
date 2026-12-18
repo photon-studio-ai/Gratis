@@ -31,6 +31,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -64,6 +65,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowUpward
@@ -86,6 +88,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -107,11 +111,14 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import kotlin.math.pow
 
-private val Pill = Color(0xFF1E1E1E)
-private val PillBorder = Color(0xFF2E2E2B)
-private val Btn = Color(0xFF2D2D2A)
-private val Fg = Color(0xFFF4F3EE)
-private val Bg = Color(0xFF141413)
+// NEUTRAL GREY, measured from the owner's newest correction: no warm or olive tint anywhere.
+private val Pill = Color(0xFF1F1F1F)        // composer card
+private val PillBorder = Color(0xFF2B2B2B)  // its thin, barely-there outline
+private val Btn = Color(0xFF313131)         // plus circle, mic circle, model pill
+private val Fg = Color(0xFFF4F3EE)          // bright text
+private val Dim = Color(0xFFA2A29C)         // the effort word in the pill
+private val DiscWhite = Color(0xFFEFEFEF)   // the waveform disc
+private val Bg = Color(0xFF1F1F1F)          // icons drawn ON the white disc / send button
 private val Muted = Color(0xFF8B8A85)
 
 private enum class Mode { Idle, Recording, Transcribing }
@@ -295,38 +302,40 @@ fun VoiceComposer(
     val idle = mode == Mode.Idle
     val rec = mode == Mode.Recording
 
-    // ------------------------------------------------------------------
-    // TWO STATES, ONE CARD.
+    // ---- ONE MOTION, ONE VALUE ------------------------------------------------------------
+    // Everything that moves when the composer opens is driven by THIS single 0..1 value: the card's
+    // height, the text row's slide across the card, and the model pill's fade and scale. There is no
+    // second animation that could disagree with it, which is what made the old version stutter.
     //
-    // COLLAPSED (52 dp): a single row - dark plus, "Ask Gratis", the mic, the white disc. There is
-    // NO model pill here; the owner asked for it to appear only once the field is open.
+    // OPEN: 250 ms, fast out of the gate and settling slowly, a 4 % overshoot at 200 ms and ONE return
+    //       to rest (the owner asked for "about 3-5 percent" and no repeated wobble).
+    // CLOSE: 150 ms ease-in-out with NO overshoot, because the keyboard is already on its way down.
     //
-    // EXPANDED (52 dp + the text row): the same card grown upward. The words get their own top row
-    // and the controls drop to the bottom row, where the model pill fades and scales in right next to
-    // the plus. The card grows UP from the bottom of the screen, so the controls row never moves; only
-    // the text row slides, which is why the text field is NOT re-created between states. A new field
-    // would lose the focus that opened the card and the keyboard would close under it.
-    // ------------------------------------------------------------------
+    // The value is read inside `layout` and `graphicsLayer` lambdas only, never in the composable body,
+    // so no recomposition runs during the motion, and the pill is never created or destroyed: it is
+    // always composed and only changes alpha and scale.
+    val openSpec = remember {
+        keyframes<Float> {
+            durationMillis = 250
+            0f at 0
+            0.90f at 90 using FastOutSlowInEasing
+            1.04f at 200
+            1f at 250
+        }
+    }
+    val closeSpec = remember { tween<Float>(durationMillis = 150, easing = FastOutSlowInEasing) }
     val focusRequester = remember { FocusRequester() }
     var fieldFocused by remember { mutableStateOf(false) }
-    var textLines by remember { mutableStateOf(1) }
     val expanded = idle && (fieldFocused || text.isNotBlank())
-    val open by animateFloatAsState(
+    val progress = animateFloatAsState(
         targetValue = if (expanded) 1f else 0f,
-        animationSpec = tween(200, easing = FastOutSlowInEasing),
-        label = "composer open",
+        animationSpec = if (expanded) openSpec else closeSpec,
+        label = "composer",
     )
-    val fieldHeight = if (expanded) (textLines.coerceIn(1, 3) * 24).dp else 24.dp
-    val cardHeight by animateDpAsState(
-        // Measured on the owner's two screenshots at 1080 x 2400 px: the resting bar is 55.5 dp and the
-        // open card is 103.4 dp. 79 dp is everything that is NOT the text row (14 top + 20 gap + 36
-        // controls + 9 bottom), so one line of words gives 103 dp.
-        targetValue = if (expanded) 79.dp + fieldHeight else 56.dp,
-        animationSpec = tween(200, easing = FastOutSlowInEasing),
-        label = "composer height",
-    )
-    // The text row slides from the resting row up to the top of the open card and widens from
-    // "after the plus / before the mic" to the card's own 14 dp inset, over the same 200 ms.
+    // Measured on the owner's screenshots: 55.5 dp at rest, 103.4 dp open. Integers keep it exact.
+    val restHeightDp = 56f
+    val openHeightDp = 103f
+
     // THE KEYBOARD CLOSING IS THE BLUR. Android hides the keyboard without taking focus away, so a
     // Back press used to leave the card open on an empty field. Once the keyboard has actually been
     // seen, its disappearance drops the focus and the card folds back to the resting row.
@@ -341,10 +350,6 @@ fun VoiceComposer(
         }
     }
 
-    val fieldStart = (52f + (12f - 52f) * open).dp
-    val fieldEnd = (100f + (12f - 100f) * open).dp
-    val fieldTop = (16f + (14f - 16f) * open).dp
-
     Surface(
         modifier = modifier.fillMaxWidth().testTag("composer_pill"),
         shape = RoundedCornerShape(26.dp),
@@ -355,10 +360,17 @@ fun VoiceComposer(
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(cardHeight)
-                    // The whole card is a tap target for focusing the field, and every clickable node
-                    // must carry a tag (TappableControlsAuditTest), so this one has its own.
                     .testTag("composer_surface")
+                    // The ONLY thing the motion relayouts is this one box's height. Reading the animation
+                    // inside the layout lambda keeps it out of composition.
+                    .layout { measurable, constraints ->
+                        val open = progress.value.coerceIn(0f, 1.05f)
+                        val heightPx = (restHeightDp + (openHeightDp - restHeightDp) * open).dp.roundToPx()
+                        val placeable = measurable.measure(
+                            constraints.copy(minHeight = heightPx, maxHeight = heightPx)
+                        )
+                        layout(placeable.width, heightPx) { placeable.place(0, 0) }
+                    }
                     .gratisTap {
                         focusRequester.requestFocus()
                         keyboard?.show()
@@ -367,16 +379,26 @@ fun VoiceComposer(
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .padding(start = fieldStart, end = fieldEnd, top = fieldTop)
-                        .height(fieldHeight)
+                        .padding(start = 12.dp, end = 12.dp, top = 15.dp)
+                        .height(24.dp)
+                        // The text row slides from "after the plus" to the card's own 12 dp inset. A
+                        // translation, not a width change: changing the field's width every frame would
+                        // re-layout the text on every frame, which is the second half of the old stutter.
+                        .graphicsLayer {
+                            val open = progress.value.coerceIn(0f, 1f)
+                            translationX = (1f - open) * 40.dp.toPx()
+                        }
                 ) {
                     BasicTextField(
                         value = text,
                         onValueChange = { text = it },
                         textStyle = TextStyle(color = Fg, fontSize = 16.sp),
                         cursorBrush = SolidColor(Fg),
-                        maxLines = 3,
-                        onTextLayout = { result -> textLines = result.lineCount },
+                        singleLine = true,
+                        // The keyboard must start with a capital letter, like every sentence field.
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Sentences
+                        ),
                         modifier = Modifier
                             .fillMaxSize()
                             .focusRequester(focusRequester)
@@ -405,17 +427,20 @@ fun VoiceComposer(
                 ) {
                     CircleButton(Icons.Filled.Add, "Add", tag = "attach_file", onClick = {})
 
-                    // THE MODEL PILL LIVES ONLY IN THE OPEN STATE, immediately right of the plus and
-                    // the same height as the circles. It fades and scales in as the card opens and
-                    // leaves the same way, so the row never jumps.
-                    AnimatedVisibility(
-                        visible = expanded,
-                        enter = fadeIn(tween(200)) + scaleIn(tween(200), initialScale = 0.9f),
-                        exit = fadeOut(tween(140)) + scaleOut(tween(140), targetScale = 0.9f),
+                    // THE MODEL PILL IS ALWAYS COMPOSED. In the resting row it is at alpha 0 and accepts
+                    // no taps, so it cannot appear or be pressed there; opening the card fades it in from
+                    // 90 % scale without creating a node.
+                    Box(
+                        Modifier.graphicsLayer {
+                            val open = progress.value.coerceIn(0f, 1f)
+                            alpha = open
+                            scaleX = 0.9f + 0.1f * open
+                            scaleY = 0.9f + 0.1f * open
+                        }
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Spacer(Modifier.width(8.dp))
-                            ModelChip(modelLabel, onModelClick)
+                            ModelChip(modelLabel, onModelClick, enabled = expanded)
                         }
                     }
 
@@ -496,15 +521,17 @@ private fun VoiceModeDisc(onClick: () -> Unit) {
         Modifier
             .size(36.dp)
             .clip(CircleShape)
-            .background(Fg)
+            .background(DiscWhite)
             .testTag("voice_mode")
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(16.dp)) {
-            val bar = 2.dp.toPx()
-            val gap = 2.6.dp.toPx()
-            val widths = floatArrayOf(0.35f, 0.7f, 1f, 0.55f, 0.3f)
+        Canvas(Modifier.size(14.dp)) {
+            // FINE, ROUNDED BARS: thinner and a little smaller than before, so the disc reads as a
+            // waveform and not as a bold equaliser.
+            val bar = 1.5.dp.toPx()
+            val gap = 2.1.dp.toPx()
+            val widths = floatArrayOf(0.30f, 0.62f, 1f, 0.52f, 0.28f)
             val total = widths.size * bar + (widths.size - 1) * gap
             var x = (size.width - total) / 2f
             val centre = size.height / 2f
@@ -522,21 +549,30 @@ private fun VoiceModeDisc(onClick: () -> Unit) {
     }
 }
 
-/** The model + effort chip, styled from the reference composer: 28 dp tall, rounded 14 dp. */
+/**
+ * The model + effort pill. It is exactly as tall as the circles beside it, is a full capsule, and its
+ * text is TWO-TONE: the model name in bright off-white and the effort word in a dimmer grey.
+ */
 @Composable
-private fun ModelChip(label: String, onClick: () -> Unit) {
-    Box(
+private fun ModelChip(label: String, onClick: () -> Unit, enabled: Boolean = true) {
+    val cut = label.lastIndexOf(' ')
+    val name = if (cut > 0) label.substring(0, cut) else label
+    val effort = if (cut > 0) label.substring(cut + 1) else ""
+    Row(
         Modifier
-            .height(28.dp)
+            .height(36.dp)
             .clip(RoundedCornerShape(50))
-            // Claude's chip is OUTLINED, not filled: a 1 dp border on the bar's own fill.
             .background(Btn)
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .testTag("model_picker")
-            .padding(horizontal = 10.dp),
-        contentAlignment = Alignment.Center,
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, color = Fg, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(name, color = Fg, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (effort.isNotEmpty()) {
+            Spacer(Modifier.width(5.dp))
+            Text(effort, color = Dim, fontSize = 15.sp, maxLines = 1)
+        }
     }
 }
 

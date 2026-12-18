@@ -85,8 +85,12 @@ jobs:
           sys.exit(0 if bad == 0 else 1)
           PY
 
-      - name: assembleDebug
-        run: gradle --no-daemon --stacktrace :app:assembleDebug
+      - name: assembleDebug and assembleRelease
+        # THE RELEASE APK EXISTS TO BE MEASURED. The owner asked for frame timing "in a RELEASE build (or at
+        # least with debug tools turned off)", and a debug Compose build janks on its own, so its numbers
+        # would say nothing about the animation. It is signed with the debug key on purpose: it is a
+        # measurement build for this phone, never a store upload.
+        run: gradle --no-daemon --stacktrace :app:assembleDebug :app:assembleRelease
 
       # A failed test command now fails the workflow. The following summary and upload still run.
       - name: Unit and screenshot tests
@@ -306,5 +310,6 @@ jobs:
             gratis-native/summary.txt
             gratis-native/test-output.txt
             gratis-native/app/build/outputs/apk/debug/app-debug.apk
+            gratis-native/app/build/outputs/apk/release/app-release.apk
             gratis-native/app/build/screenshots/
             

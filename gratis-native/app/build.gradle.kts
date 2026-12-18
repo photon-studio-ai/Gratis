@@ -24,6 +24,10 @@ android {
 
     buildTypes {
         release {
+            // SIGNED WITH THE DEBUG KEY ON PURPOSE: the release build exists so the animation can be
+            // measured without the debug tooling in the way (the owner's own instruction). It is installed
+            // on this phone only and is never uploaded anywhere.
+            signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }

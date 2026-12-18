@@ -449,7 +449,10 @@ fun ChatScreen(
     Column(
         // C3: the screen starts at the very top of the content area, because the message list has to
         // run under the header band; the band is 52 dp and the list carries that as its first spacer.
-        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(top = 0.dp, bottom = 16.dp).testTag("home_root"),
+        // The page the composer sits on is #191919 (the owner's own number): one value lighter than the
+        // panel behind it, so the card's #1F1F1F and its thin border read as a separate surface.
+        modifier = Modifier.fillMaxSize().background(Color(0xFF191919))
+            .padding(horizontal = 16.dp).padding(top = 0.dp, bottom = 16.dp).testTag("home_root"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (messages.isEmpty()) {
