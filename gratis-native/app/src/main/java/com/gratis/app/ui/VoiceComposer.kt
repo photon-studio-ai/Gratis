@@ -52,9 +52,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -323,6 +325,20 @@ fun VoiceComposer(
     )
     // The text row slides from the resting row up to the top of the open card and widens from
     // "after the plus / before the mic" to the card's own 14 dp inset, over the same 200 ms.
+    // THE KEYBOARD CLOSING IS THE BLUR. Android hides the keyboard without taking focus away, so a
+    // Back press used to leave the card open on an empty field. Once the keyboard has actually been
+    // seen, its disappearance drops the focus and the card folds back to the resting row.
+    val imeVisible = WindowInsets.isImeVisible
+    var imeWasVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(imeVisible) {
+        if (imeVisible) {
+            imeWasVisible = true
+        } else if (imeWasVisible) {
+            imeWasVisible = false
+            if (text.isBlank()) focus.clearFocus()
+        }
+    }
+
     val fieldStart = (52f + (12f - 52f) * open).dp
     val fieldEnd = (100f + (12f - 100f) * open).dp
     val fieldTop = (16f + (14f - 16f) * open).dp
@@ -338,6 +354,9 @@ fun VoiceComposer(
                 Modifier
                     .fillMaxWidth()
                     .height(cardHeight)
+                    // The whole card is a tap target for focusing the field, and every clickable node
+                    // must carry a tag (TappableControlsAuditTest), so this one has its own.
+                    .testTag("composer_surface")
                     .gratisTap {
                         focusRequester.requestFocus()
                         keyboard?.show()

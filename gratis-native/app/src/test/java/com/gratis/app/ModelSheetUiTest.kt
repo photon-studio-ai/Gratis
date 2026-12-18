@@ -264,19 +264,19 @@ class ModelSheetUiTest {
     }
 
     @Test
-    fun headerSitsBelowTheDragHandle() {
+    fun headerStartsAtTheMeasuredOffsetUnderTheSheetTip() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         setupSheet(context)
 
-        // The owner asked for a sheet with a drag handle, so Material3's default handle sits above the
-        // header. The handle is 4 dp tall with 22 dp of padding either side (48 dp of band), and the old
-        // no-handle title offset was 27 dp (12 dp header padding plus the 52 dp header's centring), so the
-        // title box now starts about 75 dp below the sheet top. The window below still catches the old
-        // 18-32 dp no-handle layout.
+        // `model_picker_sheet` tags the sheet's CONTENT column, and Material3 draws its drag handle above
+        // that column, so this offset measures the column's own header and NOT the handle band: it is the
+        // same 27 dp it was before the handle existed (12 dp of header padding plus the 52 dp header's
+        // centring). It is kept as a guard against the header drifting, and the handle itself is proven by
+        // the device screenshot the owner asked for, which shows it above the title.
         val sheet = boundsDp("model_picker_sheet")
         val title = boundsDp("model_sheet_title")
         val offset = title.top - sheet.top
-        assertTrue("title box top is ${offset} dp below the sheet top", offset in 40f..90f)
+        assertTrue("title box top is ${offset} dp below the content top", offset in 18f..32f)
         // The close control keeps its 48 dp touch target, and the header keeps the sheet's title.
         val close = boundsDp("sheet_close")
         assertEquals("close touch target in dp", 48f, close.height, 0.6f)
