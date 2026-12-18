@@ -740,34 +740,40 @@ class VoiceController(context: Context) : TextToSpeech.OnInitListener {
         /** How often the liveness check runs during a take. */
         private const val LIVENESS_TICK_MS = 1_500L
 
-        /** No callback for this long after a start means the recogniser never really started. */
-        private const val START_WATCHDOG_MS = 3_000L
+        /**
+         * A recogniser that has not even called onReadyForSpeech this long after a start is DEAD, not
+         * listening. The owner's 09:57 take shows why 3 s was far too patient: after a no-match the next
+         * session never called back, the waveform and the text froze for FIVE seconds (video frames
+         * 4.0-9.5 s identical), and only the 3 s liveness check revived it. At 900 ms a dead start is
+         * replaced before the user can read a freeze, and six attempts survive a flaky engine.
+         */
+        private const val START_WATCHDOG_MS = 900L
 
         /** A dead start is retried this many times before the take closes with a message. */
-        private const val MAX_START_ATTEMPTS = 3
+        private const val MAX_START_ATTEMPTS = 6
 
         /** The seamless handoff between two sentences on the SAME recogniser. */
-        private const val RESTART_DELAY_MS = 60L
+        private const val RESTART_DELAY_MS = 120L
 
         /** A recogniser that reported CLIENT/BUSY/AUDIO is replaced, with a little more room. */
-        private const val FRESH_RESTART_DELAY_MS = 150L
+        private const val FRESH_RESTART_DELAY_MS = 300L
 
         /** A network/server error is retried on a fresh recogniser after this pause. */
         private const val ERROR_RESTART_DELAY_MS = 600L
 
 
         /**
-         * Room tone stops here. Android reports about -2 dB for silence; below 3 dB nothing is drawn,
+         * Room tone stops here. Android reports about -2 dB for silence; below 1 dB nothing is drawn,
          * which is what "it takes noises as sound" asked for. Kept LOW on purpose: a 6 dB gate silenced
          * phones whose recogniser reports quiet speech, which then looked like the row had stopped.
          */
-        private const val GATE_DB = 3f
+        private const val GATE_DB = 1f
 
         /**
-         * This level and louder fills the bar. 3..24 dB leaves headroom above a normal phone voice, so a
+         * This level and louder fills the bar. 1..18 dB leaves headroom above a normal phone voice, so a
          * loud syllable cannot pin the whole history to the top (the old auto-gain did exactly that and
          * read as "it stops when I speak").
          */
-        private const val FULL_DB = 24f
+        private const val FULL_DB = 18f
     }
 }

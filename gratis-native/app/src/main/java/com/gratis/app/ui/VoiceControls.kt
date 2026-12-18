@@ -178,12 +178,27 @@ fun VoiceRecordingRow(
             fill = RecordingDisc,
             tag = "voice_cancel"
         ) {
-            Icon(
-                painterResource(com.gratis.app.R.drawable.ic_close),
-                contentDescription = "Cancel dictation",
-                tint = RecordingInk,
-                modifier = Modifier.size(12.dp)
-            )
+            // MEASURED ON THE CLIP: the X ink is ~12 dp square with 1.8 dp round strokes. The shared
+            // ic_close vector drew a small, thin mark that read as a different button beside Claude's.
+            androidx.compose.foundation.Canvas(modifier = Modifier.size(14.dp)) {
+                val edge = size.minDimension
+                val inset = 1.4.dp.toPx()
+                val stroke = 1.8.dp.toPx()
+                drawLine(
+                    color = RecordingInk,
+                    start = androidx.compose.ui.geometry.Offset(inset, inset),
+                    end = androidx.compose.ui.geometry.Offset(edge - inset, edge - inset),
+                    strokeWidth = stroke,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round
+                )
+                drawLine(
+                    color = RecordingInk,
+                    start = androidx.compose.ui.geometry.Offset(edge - inset, inset),
+                    end = androidx.compose.ui.geometry.Offset(inset, edge - inset),
+                    strokeWidth = stroke,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round
+                )
+            }
         }
         LiveWaveform(
             levels = wave,
