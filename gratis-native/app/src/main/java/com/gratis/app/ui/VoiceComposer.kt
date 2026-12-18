@@ -52,6 +52,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -230,6 +231,7 @@ private class LiveSpeech(
 // ---------------------------------------------------------------------------
 // The composer
 // ---------------------------------------------------------------------------
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun VoiceComposer(
     onSend: (String) -> Unit,
