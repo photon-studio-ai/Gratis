@@ -91,7 +91,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import kotlin.math.pow
 
-private val Pill = Color(0xFF1F1F1D)
+private val Pill = Color(0xFF1E1E1E)
 private val PillBorder = Color(0xFF2E2E2B)
 private val Btn = Color(0xFF2D2D2A)
 private val Fg = Color(0xFFF4F3EE)
@@ -313,7 +313,7 @@ fun VoiceComposer(
                             maxLines = 6,
                             modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("chat_composer"),
                             decorationBox = { inner ->
-                                if (text.isEmpty()) Text("Ask anything", color = Muted, fontSize = 16.sp)
+                                if (text.isEmpty()) Text("Ask Gratis", color = Muted, fontSize = 16.sp)
                                 inner()
                             },
                         )
@@ -326,7 +326,7 @@ fun VoiceComposer(
 
                 Spacer(Modifier.width(8.dp))
 
-                if (idle) CircleButton(Icons.Filled.Mic, "Dictate", ghost = true, tag = "mic_input", onClick = ::onMicTap)
+                if (idle) MicCircleButton(onClick = ::onMicTap)
                 else CircleButton(Icons.Filled.Stop, "Stop", enabled = rec, tag = "stop_dictation", onClick = {
                     mode = Mode.Transcribing; speech.stop()
                 })
@@ -349,6 +349,31 @@ fun VoiceComposer(
                 )
             }
         }
+    }
+}
+
+/**
+ * Claude's microphone is a THIN OUTLINE mic (rounded capsule, stand, base), not Material's filled mic.
+ * It is drawn from the same measured vector the app already uses, at 18 dp inside the same 40 dp ghost
+ * circle, so size and alignment match the reference.
+ */
+@Composable
+private fun MicCircleButton(onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(Color.Transparent)
+            .testTag("mic_input")
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = androidx.compose.ui.res.painterResource(com.gratis.app.R.drawable.ic_mic),
+            contentDescription = "Dictate",
+            tint = Fg,
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
 
