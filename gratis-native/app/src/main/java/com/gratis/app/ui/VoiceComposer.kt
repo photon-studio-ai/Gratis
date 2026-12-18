@@ -337,20 +337,58 @@ fun VoiceComposer(
 
                 Spacer(Modifier.width(8.dp))
 
-                CircleButton(
-                    if (streaming) Icons.Filled.Stop else Icons.Filled.ArrowUpward,
-                    if (streaming) "Stop reply" else "Send",
-                    primary = true,
-                    tag = if (streaming) "stop_stream" else "send_message",
-                    enabled = if (streaming) true else if (idle) text.isNotBlank() else rec,
-                    onClick = {
-                        when {
-                            streaming -> onStop()
-                            idle -> { currentOnSend(text.trim()); text = "" }
-                            else -> { sendAfter = true; mode = Mode.Transcribing; speech.stop() }
-                        }
-                    },
+                when {
+                    streaming -> CircleButton(
+                        Icons.Filled.Stop, "Stop reply", primary = true, tag = "stop_stream",
+                        onClick = onStop,
+                    )
+                    idle && text.isBlank() -> VoiceModeDisc(onClick = ::onMicTap)
+                    idle -> CircleButton(
+                        Icons.Filled.ArrowUpward, "Send", primary = true, tag = "send_message",
+                        onClick = { currentOnSend(text.trim()); text = "" },
+                    )
+                    else -> CircleButton(
+                        Icons.Filled.ArrowUpward, "Send", primary = true,
+                        tag = "send_message", enabled = rec,
+                        onClick = { sendAfter = true; mode = Mode.Transcribing; speech.stop() },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Claude's white VOICE-MODE disc: a 40 dp white circle with a small dark waveform. It sits at the right of
+ * the bar at rest; once the user types, it becomes the send arrow. Tapping it starts the voice input.
+ */
+@Composable
+private fun VoiceModeDisc(onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(Fg)
+            .testTag("voice_mode")
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(18.dp)) {
+            val bar = 2.dp.toPx()
+            val gap = 2.6.dp.toPx()
+            val widths = floatArrayOf(0.35f, 0.7f, 1f, 0.55f, 0.3f)
+            val total = widths.size * bar + (widths.size - 1) * gap
+            var x = (size.width - total) / 2f
+            val centre = size.height / 2f
+            for (w in widths) {
+                val h = size.height * w
+                drawRoundRect(
+                    color = Bg,
+                    topLeft = Offset(x, centre - h / 2f),
+                    size = Size(bar, h),
+                    cornerRadius = CornerRadius(bar / 2f),
                 )
+                x += bar + gap
             }
         }
     }
@@ -364,8 +402,7 @@ private fun ModelChip(label: String, onClick: () -> Unit) {
             .height(28.dp)
             .clip(RoundedCornerShape(50))
             // Claude's chip is OUTLINED, not filled: a 1 dp border on the bar's own fill.
-            .background(Color.Transparent)
-            .border(1.dp, PillBorder, RoundedCornerShape(50))
+            .background(Btn)
             .clickable(onClick = onClick)
             .testTag("model_picker")
             .padding(horizontal = 10.dp),
