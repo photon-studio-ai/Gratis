@@ -174,9 +174,9 @@ class ComposerHeightRuleTest {
             assertEquals(1f, greetingSafetyAlpha(logoTop, 2.7f), 0.001f)
         }
         // The safety net itself: 1 at 330 px, 0 at 270 px, halfway between.
-        assertEquals(1f, greetingSafetyAlpha(330f, 2.7f), 0.001f)
-        assertEquals(0f, greetingSafetyAlpha(270f, 2.7f), 0.001f)
-        assertEquals(0.5f, greetingSafetyAlpha(300f, 2.7f), 0.02f)
+        assertEquals(1f, greetingSafetyAlpha(330f * 2.7f, 2.7f), 0.001f)
+        assertEquals(0f, greetingSafetyAlpha(270f * 2.7f, 2.7f), 0.001f)
+        assertEquals(0.5f, greetingSafetyAlpha(300f * 2.7f, 2.7f), 0.02f)
     }
 
     @Test
