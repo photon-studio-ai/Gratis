@@ -195,6 +195,13 @@ internal fun textSlideClose(q: Float): Float =
  * D1: the greeting's alpha. A one-line card NEVER fades - the value is 1 no matter what the logo's
  * measured y is. Only a card taller than one line consults the logo position.
  */
+/**
+ * E1: the greeting's travel in device px, as a pure function of the card's position fraction.
+ * Measured: 285 px up from the locked idle position (logo top 844 -> 560) on a 2.7 px/dp screen.
+ */
+internal fun greetingTravelPx(positionFraction: Float, pxPerDp: Float = 2.7f): Float =
+    (285f / 2.7f) * pxPerDp * positionFraction.coerceIn(0f, 1f)
+
 internal fun oneLineGreetingAlpha(cardTallerThanOneLine: Boolean, logoTopY: Float): Float =
     if (!cardTallerThanOneLine) 1f else greetingLogoAlpha(logoTopY)
 
@@ -340,10 +347,11 @@ fun VoiceComposer(
     onStop: () -> Unit = {},
     modelLabel: String = "Gratis 1 Medium",
     onModelClick: () -> Unit = {},
-    // G1/C1: the greeting is positioned from the card's CURRENT top edge and from the very same
-    // per-frame progress that moves the card, so the composer reports both.
+    // G1/C1/E1: the greeting follows the card POSITION, so the composer reports the position fraction
+    // (0 = idle, 1 = card at its keyboard-open rest) on every frame the card moves.
     onCardTop: (Float) -> Unit = {},
     onProgress: (Float) -> Unit = {},
+    onPosition: (Float) -> Unit = {},
 ) {
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -430,18 +438,18 @@ fun VoiceComposer(
     // Close: 3 frames, 125 ms, decelerating, no overshoot.
     val closeSpec = remember {
         keyframes<Float> {
-            // C2: the owner's measured close height curve, expressed as OPENNESS p (1 = expanded):
-            // q(t) = 0, 0, .22, .50, .68, .82, .92, .97, 1 at 0/42/83/125/167/208/250/292/333 ms.
-            durationMillis = 333
+            // E2: the height clock starts with the FIRST frame the card moves, so there is no dead
+            // wait. q (0 = expanded, 1 = collapsed) = 0, .22, .50, .68, .82, .92, .97, 1 at
+            // 0/42/83/125/167/208/250/292 ms; p is openness, so it is 1 - q.
+            durationMillis = 292
             1f at 0
-            1f at 42
-            0.78f at 83
-            0.50f at 125
-            0.32f at 167
-            0.18f at 208
-            0.08f at 250
-            0.03f at 292
-            0f at 333
+            0.78f at 42
+            0.50f at 83
+            0.32f at 125
+            0.18f at 167
+            0.08f at 208
+            0.03f at 250
+            0f at 292
         }
     }
     // MEASUREMENT HOOK: the waveform disc's screen Y, sampled once per frame by the log loop below.
@@ -511,7 +519,13 @@ fun VoiceComposer(
     val bottomInsetDp = with(density) { maxOf(imeHeightPx, navHeightPx).toDp() }
     // What the card must be lifted by: the keyboard's CURRENT height above the gesture bar, in px, read
     // every frame. 0 while the keyboard is down, so the resting bar sits exactly where it has always sat.
-    val liftPx = (maxOf(imeHeightPx, navHeightPx) - navHeightPx).toFloat()
+    // E3: the card's bottom edge sits 48 dp above the keyboard's own top edge, every frame.
+    val liftPx = (imeHeightPx - 48f * density.density).coerceAtLeast(0f)
+    // E1: one fraction for the greeting. It is the card's POSITION, not its height - the height has
+    // its own (much longer) close clock, which is why the greeting used to lag 8 frames behind.
+    var maxLiftPx by remember { mutableStateOf(1f) }
+    if (liftPx > maxLiftPx) maxLiftPx = liftPx
+    val positionFraction = (liftPx / maxLiftPx).coerceIn(0f, 1f)
     LaunchedEffect(focusTap) {
         if (focusTap > 0) {
             // ALWAYS drop the focus first, even if the field already has it: a focused field whose IME was
@@ -659,6 +673,7 @@ fun VoiceComposer(
             .onGloballyPositioned {
                 onCardTop(it.boundsInRoot().top)
                 onProgress(progress.value)
+                onPosition(positionFraction)
                 cardTopPx = it.boundsInRoot().top
             }
             .padding(bottom = navBarOnlyDp)

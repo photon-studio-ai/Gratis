@@ -8,6 +8,7 @@ import com.gratis.app.ui.composerIsStateB
 import com.gratis.app.ui.greetingAlphaFor
 import com.gratis.app.ui.greetingLogoAlpha
 import com.gratis.app.ui.oneLineGreetingAlpha
+import com.gratis.app.ui.greetingTravelPx
 import com.gratis.app.ui.pillAlphaClose
 import com.gratis.app.ui.pillAlphaOpen
 import com.gratis.app.ui.pillWidthClose
@@ -155,5 +156,13 @@ class ComposerHeightRuleTest {
         assertEquals(1f, oneLineGreetingAlpha(true, 420f), 0.001f)
         assertEquals(0f, oneLineGreetingAlpha(true, 260f), 0.001f)
         assertEquals(1f, oneLineGreetingAlpha(true, 400f), 0.001f)
+    }
+
+    @Test
+    fun theGreetingTravelIsTheMeasuredTwoHundredEightyFivePixels() {
+        // E1: 285 px at scale 2.7, so half the travel is 142.5 px.
+        assertEquals(285f, greetingTravelPx(1f), 0.01f)
+        assertEquals(142.5f, greetingTravelPx(0.5f), 0.01f)
+        assertEquals(0f, greetingTravelPx(0f), 0.01f)
     }
 }

@@ -136,6 +136,8 @@ fun ChatScreen(
         var idleTopPx by remember { mutableStateOf(0f) }
         var idleBottomPx by remember { mutableStateOf(0f) }
         var cardProgress by remember { mutableStateOf(0f) }
+        // E1: the card's POSITION fraction (0 idle, 1 open), reported every frame the card moves.
+        var cardPosition by remember { mutableStateOf(0f) }
         // D1: the card top of the ONE-LINE open state, measured once while the keyboard is up and the
         // text is a single line. Anything higher than this means the card is taller than one line.
         var oneLineOpenCardTopPx by remember { mutableStateOf(0f) }
@@ -490,28 +492,18 @@ fun ChatScreen(
             // C1: THE ONE-LINE RULE IS PURE TRAVEL, NOT A CENTRE FORMULA. With a one-line input the
             // greeting slides up by exactly 311 px (measured: text top 1066 -> 755) and keeps alpha 1
             // for every state; the fade only exists for a TALL card, further down.
-            val collapsedTravelPx = 311f * densityPx
-            // C1: the greeting rides the card's OWN progress value, so it moves in the card's frames.
-            // p = 1 open, 0 collapsed. The measured travel is 311 px (1066 px text top -> 755 px).
-            val travelOffsetPx = -collapsedTravelPx * cardProgress
-            // A TALL card (more than one line) needs the extra rule: never closer than 24 dp to the
-            // card. The block's idle bottom is measured while p == 0, where it carries no transform.
-            val idleBottomOfBlock = if (greetingBottomPx > 0f && cardProgress == 0f) greetingBottomPx else idleBottomPx
-            if (cardProgress == 0f && greetingBottomPx > 0f) idleBottomPx = greetingBottomPx
-            val overlapPx = if (cardTopPx > 0f && idleBottomOfBlock > 0f) {
-                (idleBottomOfBlock + travelOffsetPx + 24f * densityPx - cardTopPx).coerceAtLeast(0f)
-            } else 0f
-            val greetingOffsetPx = travelOffsetPx - overlapPx
-            // The fade exists ONLY for a tall card: the logo climbing above 400 px fades to 0 at 270 px.
-            // With a one-line input the logo stays far below 400 px, so alpha is 1 in every state.
-            // D1: THE FADE EXISTS ONLY FOR A TALL CARD. With a one-line input the card top never rises
-            // above the one-line open height, so the greeting is alpha 1 in every state - idle,
-            // opening, open, closing. The alpha used to be computed for every state from a logo top that
-            // was itself transformed, which is why it read half-bright at rest and vanished while open.
-            val logoTopAfterMove = if (greetingTopPx > 0f) greetingTopPx + greetingOffsetPx else 10000f
+            // E1: travel is 285 px (105 dp) from the locked idle position, driven by the card's
+            // POSITION fraction - the same number that moves the card's bottom edge - so idle is
+            // exactly the locked logo top and every open/close frame matches the card.
+            val travelDp = 285f / 2.7f
+            val travelOffsetPx = -travelDp * densityPx * cardPosition
+            // The fade exists ONLY for a card taller than one line, and then it depends only on where
+            // the logo is. A one-line card never fades, in any state, at any position.
+            val logoTopAfterMove = if (greetingTopPx > 0f) greetingTopPx + travelOffsetPx else 10000f
             val cardTallerThanOneLine = oneLineOpenCardTopPx > 0f && cardTopPx > 0f &&
                 cardTopPx < oneLineOpenCardTopPx - 2f
             val greetingAlpha = com.gratis.app.ui.oneLineGreetingAlpha(cardTallerThanOneLine, logoTopAfterMove)
+            val greetingOffsetPx = travelOffsetPx
             LaunchedEffect(greetingAlpha, greetingOffsetPx, cardTopPx) {
                 android.util.Log.d(
                     "GratisGreeting",
@@ -765,6 +757,7 @@ fun ChatScreen(
             onModelClick = { showModelSheet = true },
             onCardTop = { cardTopPx = it },
             onProgress = { cardProgress = it },
+            onPosition = { cardPosition = it },
             // THE KEYBOARD MUST LIFT THE BOX. The app draws edge to edge (targetSdk 35), so the window is
             // not resized when the keyboard opens: without this padding the bar stayed behind it.
             // The bar must sit ABOVE the gesture bar (edge-to-edge) and above the keyboard.
