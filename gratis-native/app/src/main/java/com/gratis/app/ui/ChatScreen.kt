@@ -475,6 +475,12 @@ fun ChatScreen(
             val greetingOffsetPx = if (idleGreetingCentrePx > 0f && cardTopPx > 0f) {
                 ((contentTopPx + cardTopPx) / 2f - 65f * g1Density.density) - idleGreetingCentrePx
             } else 0f
+            // N2: if the card climbs so far that the greeting would touch it, the greeting fades with
+            // the card's own height instead of overlapping it. No animator of its own.
+            val roomPx = if (cardTopPx > 0f && greetingCentrePx > 0f) {
+                cardTopPx - (greetingCentrePx + greetingOffsetPx) - 24f * g1Density.density
+            } else 1000f
+            val greetingAlpha = (roomPx / (48f * g1Density.density)).coerceIn(0f, 1f)
             Column(
                 // 52 dp of header band plus the 12 dp the empty state always cleared.
                 modifier = Modifier
@@ -485,7 +491,7 @@ fun ChatScreen(
                         val b = coords.boundsInRoot()
                         greetingCentrePx = (b.top + b.bottom) / 2f
                     }
-                    .graphicsLayer { translationY = greetingOffsetPx },
+                    .graphicsLayer { translationY = greetingOffsetPx; alpha = greetingAlpha },
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
             ) {

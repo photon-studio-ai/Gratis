@@ -515,7 +515,9 @@ fun VoiceComposer(
     // M2: a separate, slower-to-settle height for added or removed lines. It never runs during the
     // keyboard morph because the morph uses progress, not this value.
     var textLineCount by remember { mutableStateOf(1) }
-    val lineHeightDp = 24f
+    // N1: the line height is the text style's own height converted with the CURRENT density and font
+    // scale (16 sp × 1.5 = the locked 24 dp at scale 1, and it grows with the system font size).
+    val lineHeightDp = with(density) { (16f.sp * 1.5f).toDp().value }
     val openHeightDp by animateDpAsState(
         targetValue = (79f + composerFieldHeightDp(textLineCount, lineHeightDp)).dp,
         animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
@@ -623,7 +625,9 @@ fun VoiceComposer(
                         // M1: up to six lines, then the field scrolls internally and the caret stays
                         // visible. It was maxLines = 1, which is why typing or pressing Enter never
                         // grew the box.
-                        maxLines = COMPOSER_MAX_LINES,
+                        // N3: closed, the bar shows exactly one line (BasicTextField ellipsizes the
+                        // overflow); open, it grows to six.
+                        maxLines = if (expanded) COMPOSER_MAX_LINES else 1,
                         keyboardOptions = KeyboardOptions(
                             capitalization = KeyboardCapitalization.Sentences,
                             imeAction = ImeAction.Default
