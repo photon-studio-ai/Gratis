@@ -511,10 +511,8 @@ fun ChatScreen(
             // for every state; the fade only exists for a TALL card, further down.
             // F1: everything here is in device px scaled from the owner's 2.7 px/dp measurements.
             val pxPerDp = densityPx / 2.7f
-            LaunchedEffect(cardPosition, greetingTopPx) {
-                if (cardPosition <= 0.001f && greetingTopPx > 0f && idleLogoTopPx == 0f) {
-                    idleLogoTopPx = greetingTopPx
-                }
+            if (cardPosition <= 0.001f && greetingTopPx > 0f && idleLogoTopPx == 0f) {
+                idleLogoTopPx = greetingTopPx
             }
             val targetIdleLogoTopPx = 844f * pxPerDp
             val baseCorrectionPx = if (idleLogoTopPx > 0f) targetIdleLogoTopPx - idleLogoTopPx else 0f
