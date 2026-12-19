@@ -324,16 +324,32 @@ fun VoiceComposer(
     // The value is read inside `layout` and `graphicsLayer` lambdas only, never in the composable body,
     // so no recomposition runs during the motion, and the pill is never created or destroyed: it is
     // always composed and only changes alpha and scale.
+    // THE OWNER'S OWN FRAME FRACTIONS, one per 41.7 ms frame, measured from his 24 fps recording of the
+    // reference: 50 %, 70 %, 84 %, 94 %, a 2 % settle, then rest. They are written as keyframes so the
+    // FIRST frame can never carry the whole distance again (it carried 100 % before).
     val openSpec = remember {
         keyframes<Float> {
-            durationMillis = 250
-            0f at 0
-            0.90f at 90 using FastOutSlowInEasing
-            1.04f at 200
-            1f at 250
+            durationMillis = 270
+            // The card is ALREADY half grown on the frame the keyboard appears, so the collapsed
+            // 56 dp bar can never be drawn floating in the middle of the screen.
+            0.50f at 0
+            0.70f at 84
+            0.84f at 126
+            0.94f at 168
+            1.02f at 230
+            1f at 270
         }
     }
-    val closeSpec = remember { tween<Float>(durationMillis = 150, easing = FastOutSlowInEasing) }
+    // Close: 3 frames, 125 ms, decelerating, no overshoot.
+    val closeSpec = remember {
+        keyframes<Float> {
+            durationMillis = 125
+            0f at 0
+            0.50f at 42
+            0.92f at 84
+            1f at 125
+        }
+    }
     val focusRequester = remember { FocusRequester() }
     var fieldFocused by remember { mutableStateOf(false) }
     // Every tap on the bar bumps this. The effect below is the ONE place that takes focus and raises the
