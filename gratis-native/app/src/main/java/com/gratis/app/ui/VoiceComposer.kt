@@ -525,7 +525,7 @@ fun VoiceComposer(
     //   lift = ime - nav + 42 -> gap 89 px
     // so the slope is exactly 1 px of gap per 1 px of lift. The reference keeps 46-48 px, which lands
     // on lift = ime - nav with no constant at all.
-    val liftPx = (imeHeightPx - navHeightPx).coerceAtLeast(0f)
+    val liftPx = (imeHeightPx - navHeightPx).toFloat().coerceAtLeast(0f)
     // E1: one fraction for the greeting. It is the card's POSITION, not its height - the height has
     // its own (much longer) close clock, which is why the greeting used to lag 8 frames behind.
     var maxLiftPx by remember { mutableStateOf(1f) }
