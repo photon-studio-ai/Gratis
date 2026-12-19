@@ -520,10 +520,12 @@ fun VoiceComposer(
     // laid out above the GESTURE BAR already, so the lift is (keyboard height - gesture bar - 48 px).
     // Subtracting only 48 px left the card 1 gesture bar too low, which is why its bottom row was
     // drawn behind the keyboard on the phone.
-    // MEASURED ON THE DEVICE (owner's screenshot, 1080x2400): the card bottom sat 3 px above the
-    // keyboard while the reference keeps 46-48 px. The lift therefore needs 45 px MORE than it had, so
-    // the subtraction becomes a +42 px addition (3 px of gap already present + 45 px more).
-    val liftPx = (imeHeightPx - navHeightPx + 42f).coerceAtLeast(0f)
+    // MEASURED ON THE DEVICE, two screenshots, one variable: gap = cardBottom->keyboardTop.
+    //   lift = ime - nav - 3  -> gap 44 px
+    //   lift = ime - nav + 42 -> gap 89 px
+    // so the slope is exactly 1 px of gap per 1 px of lift. The reference keeps 46-48 px, which lands
+    // on lift = ime - nav with no constant at all.
+    val liftPx = (imeHeightPx - navHeightPx).coerceAtLeast(0f)
     // E1: one fraction for the greeting. It is the card's POSITION, not its height - the height has
     // its own (much longer) close clock, which is why the greeting used to lag 8 frames behind.
     var maxLiftPx by remember { mutableStateOf(1f) }
