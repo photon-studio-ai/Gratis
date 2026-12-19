@@ -582,7 +582,13 @@ fun VoiceComposer(
                     Modifier
                         .fillMaxWidth()
                         .padding(start = 12.dp, end = 12.dp, top = 15.dp)
-                        .height(24.dp)
+                        // A1: the field is exactly as tall as the lines it holds. It was a fixed 24 dp,
+                        // so a tall card kept a one-line field and the extra lines scrolled out of view
+                        // above it - the empty tall card in the owner's recording.
+                        .height(
+                            if (expanded) composerFieldHeightDp(textLineCount, lineHeightDp).dp
+                            else composerFieldHeightDp(1, lineHeightDp).dp
+                        )
                         // The text row slides from "after the plus" to the card's own 12 dp inset. A
                         // translation, not a width change: changing the field's width every frame would
                         // re-layout the text on every frame, which is the second half of the old stutter.
