@@ -56,6 +56,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.isImeVisible
@@ -382,9 +383,20 @@ fun VoiceComposer(
             }
         }
     }
+    // ITEM 2: PRE-WARM. After the first frame is on screen, the open and close run once with the card
+    // pushed off-screen, so the expanded layout, the pill's text and the keyboard-aware size are all
+    // measured once before the owner's first real open. Nothing is visible and nothing can be tapped.
+    var warming by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        warming = true
+        kotlinx.coroutines.delay(320)
+        warming = false
+    }
     val state = composerState.value
     val expanded = idle && (
-        state == ComposerState.EXPANDING || state == ComposerState.EXPANDED || text.isNotBlank()
+        state == ComposerState.EXPANDING || state == ComposerState.EXPANDED ||
+            text.isNotBlank() || warming
     )
     // THE KEYBOARD'S OWN HEIGHT IS THE MOTION. One value rises with the IME and drives the composer's
     // bottom edge, the card's height, the text glide and the pill wipe, so there is no second animation
@@ -489,7 +501,11 @@ fun VoiceComposer(
     }
 
     Surface(
-        modifier = modifier.fillMaxWidth().padding(bottom = bottomInsetDp).testTag("composer_pill"),
+        modifier = modifier
+            .fillMaxWidth()
+            // Off-screen while warming: a hidden card that still sat in place could take a tap.
+            .offset { androidx.compose.ui.unit.IntOffset(0, if (warming) 4000 else 0) }
+            .padding(bottom = bottomInsetDp).testTag("composer_pill"),
         shape = RoundedCornerShape(26.dp),
         color = Pill,
         border = BorderStroke(1.dp, PillBorder),
@@ -619,7 +635,8 @@ fun VoiceComposer(
                     Spacer(Modifier.weight(1f))
 
                     MicCircleButton(onClick = ::onMicTap)
-                    Spacer(Modifier.width(8.dp))
+                    // Measured: 33 px between the mic circle and the voice circle at 2.755 px per dp.
+                    Spacer(Modifier.width(12.dp))
 
                     when {
                         streaming -> CircleButton(
@@ -701,11 +718,11 @@ private fun VoiceModeDisc(onClick: () -> Unit, modifier: Modifier = Modifier) {
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(18.dp)) {
-            // FINE, ROUNDED BARS at about half the disc's width; thin, not bold.
-            val bar = 1.5.dp.toPx()
-            val gap = 2.4.dp.toPx()
-            val widths = floatArrayOf(0.30f, 0.62f, 1f, 0.52f, 0.28f)
+        Canvas(Modifier.size(24.dp)) {
+            // Measured bar heights: outer 6 px, then 20 px, centre 49 px, 4 px stroke, round caps.
+            val bar = 1.45.dp.toPx()
+            val gap = 2.55.dp.toPx()
+            val widths = floatArrayOf(0.12f, 0.41f, 1f, 0.41f, 0.12f)
             val total = widths.size * bar + (widths.size - 1) * gap
             var x = (size.width - total) / 2f
             val centre = size.height / 2f
