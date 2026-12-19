@@ -136,6 +136,9 @@ fun ChatScreen(
         var idleTopPx by remember { mutableStateOf(0f) }
         var idleBottomPx by remember { mutableStateOf(0f) }
         var cardProgress by remember { mutableStateOf(0f) }
+        // D1: the card top of the ONE-LINE open state, measured once while the keyboard is up and the
+        // text is a single line. Anything higher than this means the card is taller than one line.
+        var oneLineOpenCardTopPx by remember { mutableStateOf(0f) }
     val context = LocalContext.current
     // The ACTIVITY's real lifecycle, so "is the owner looking at this screen" is answered by Android
     // instead of assumed. A finished reply posts a notification only when this is NOT resumed.
@@ -481,6 +484,9 @@ fun ChatScreen(
             val imeNowPx = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(g1Density)
             val densityPx = g1Density.density
             if (imeNowPx == 0 && greetingCentrePx > 0f) idleGreetingCentrePx = greetingCentrePx
+            if (cardProgress > 0.99f && cardTopPx > 0f && oneLineOpenCardTopPx == 0f) {
+                oneLineOpenCardTopPx = cardTopPx
+            }
             // C1: THE ONE-LINE RULE IS PURE TRAVEL, NOT A CENTRE FORMULA. With a one-line input the
             // greeting slides up by exactly 311 px (measured: text top 1066 -> 755) and keeps alpha 1
             // for every state; the fade only exists for a TALL card, further down.
@@ -498,8 +504,14 @@ fun ChatScreen(
             val greetingOffsetPx = travelOffsetPx - overlapPx
             // The fade exists ONLY for a tall card: the logo climbing above 400 px fades to 0 at 270 px.
             // With a one-line input the logo stays far below 400 px, so alpha is 1 in every state.
+            // D1: THE FADE EXISTS ONLY FOR A TALL CARD. With a one-line input the card top never rises
+            // above the one-line open height, so the greeting is alpha 1 in every state - idle,
+            // opening, open, closing. The alpha used to be computed for every state from a logo top that
+            // was itself transformed, which is why it read half-bright at rest and vanished while open.
             val logoTopAfterMove = if (greetingTopPx > 0f) greetingTopPx + greetingOffsetPx else 10000f
-            val greetingAlpha = com.gratis.app.ui.greetingLogoAlpha(logoTopAfterMove)
+            val cardTallerThanOneLine = oneLineOpenCardTopPx > 0f && cardTopPx > 0f &&
+                cardTopPx < oneLineOpenCardTopPx - 2f
+            val greetingAlpha = com.gratis.app.ui.oneLineGreetingAlpha(cardTallerThanOneLine, logoTopAfterMove)
             LaunchedEffect(greetingAlpha, greetingOffsetPx, cardTopPx) {
                 android.util.Log.d(
                     "GratisGreeting",

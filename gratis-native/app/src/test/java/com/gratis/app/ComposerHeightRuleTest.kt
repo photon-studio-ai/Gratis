@@ -7,6 +7,7 @@ import com.gratis.app.ui.composerFieldHeightDp
 import com.gratis.app.ui.composerIsStateB
 import com.gratis.app.ui.greetingAlphaFor
 import com.gratis.app.ui.greetingLogoAlpha
+import com.gratis.app.ui.oneLineGreetingAlpha
 import com.gratis.app.ui.pillAlphaClose
 import com.gratis.app.ui.pillAlphaOpen
 import com.gratis.app.ui.pillWidthClose
@@ -142,5 +143,17 @@ class ComposerHeightRuleTest {
         assertEquals(0.85f, textSlideClose(0.50f), 0.02f)
         assertEquals(1.13f, textSlideClose(0.82f), 0.02f)
         assertEquals(1f, textSlideClose(1f), 0.02f)
+    }
+
+    @Test
+    fun theOneLineGreetingIsOpaqueWhateverTheLogoY() {
+        // D1: with a one-line card the fade is bypassed entirely.
+        for (logoY in listOf(1066f, 900f, 755f, 590f, 400f, 335f, 270f, 100f)) {
+            assertEquals(1f, oneLineGreetingAlpha(false, logoY), 0.001f)
+        }
+        // A tall card still fades, and only from the logo's own y.
+        assertEquals(1f, oneLineGreetingAlpha(true, 420f), 0.001f)
+        assertEquals(0f, oneLineGreetingAlpha(true, 260f), 0.001f)
+        assertEquals(1f, oneLineGreetingAlpha(true, 400f), 0.001f)
     }
 }

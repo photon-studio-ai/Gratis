@@ -191,6 +191,13 @@ internal fun textSlideClose(q: Float): Float =
     lerpTable(q, floatArrayOf(0f, 0.22f, 0.50f, 0.68f, 0.82f, 0.92f, 0.97f, 1f),
         floatArrayOf(0f, 0.10f, 0.85f, 1.10f, 1.13f, 1.06f, 1.02f, 1.0f))
 
+/**
+ * D1: the greeting's alpha. A one-line card NEVER fades - the value is 1 no matter what the logo's
+ * measured y is. Only a card taller than one line consults the logo position.
+ */
+internal fun oneLineGreetingAlpha(cardTallerThanOneLine: Boolean, logoTopY: Float): Float =
+    if (!cardTallerThanOneLine) 1f else greetingLogoAlpha(logoTopY)
+
 /** C1/C8: greeting text alpha from the logo's top edge: 1 at/below fadeStart, 0 at fadeEnd. */
 internal fun greetingLogoAlpha(logoTopY: Float, fadeStartY: Float = 400f, fadeEndY: Float = 270f): Float {
     if (logoTopY <= fadeEndY) return 0f
@@ -455,7 +462,17 @@ fun VoiceComposer(
     val density = LocalDensity.current
     val imeHeightPx = WindowInsets.ime.getBottom(density)
     val navHeightPx = WindowInsets.navigationBars.getBottom(density)
-    val keyboardVisible = imeHeightPx > 0 || imeVisible
+    // D2: the hide STARTS on the first frame the inset gets smaller, not when it reaches 0. Waiting
+    // for 0 is what produced the ~170 ms of dead frames between the slide and the height shrink.
+    var lastImePx by remember { mutableStateOf(0) }
+    var hideStarted by remember { mutableStateOf(false) }
+    val insetShrinking = lastImePx > 0 && imeHeightPx < lastImePx - 2
+    if (imeHeightPx != lastImePx) {
+        if (imeHeightPx > lastImePx) hideStarted = false
+        lastImePx = imeHeightPx
+    }
+    if (insetShrinking) hideStarted = true
+    val keyboardVisible = (imeHeightPx > 0 && !hideStarted) || imeVisible
     // FOUR STATES, DISCRETE EVENTS ONLY. The card used to derive "expanded" from the live keyboard
     // height, so a late inset event during the close flipped it back to expanded for two frames - the
     // double toggle the owner filmed. Now only a keyboard-show start and a keyboard-hide start move it,
