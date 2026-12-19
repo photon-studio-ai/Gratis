@@ -199,6 +199,35 @@ internal fun greetingTravelPx(positionFraction: Float, pxPerDp: Float = 2.7f): F
  * D1: the greeting's alpha. A one-line card NEVER fades - the value is 1 no matter what the logo's
  * measured y is. Only a card taller than one line consults the logo position.
  */
+// ---- F1: the greeting, in dp constants converted with the real density ------------------------
+/** Idle logo top: 844 px on the owner's 1080 px screen = 844 / 2.7 dp. */
+internal const val GREETING_IDLE_LOGO_DP = 844f / 2.7f
+/** One-line open logo top: 560 px = 207.4 dp, i.e. 285 px = 105.6 dp of travel up from idle. */
+internal const val GREETING_OPEN_TRAVEL_DP = 285f / 2.7f
+/** Each extra line lifts the greeting a further 33 px = 12.2 dp. */
+internal const val GREETING_PER_LINE_DP = 33f / 2.7f
+/** Safety fade: fully gone at 270 px = 100 dp, fully solid at 330 px = 122.2 dp. */
+internal const val GREETING_FADE_END_DP = 270f / 2.7f
+internal const val GREETING_FADE_START_DP = 330f / 2.7f
+
+/** The lift the greeting needs for the current position and line count, in device px. */
+internal fun greetingLiftPx(position: Float, lines: Int, density: Float): Float =
+    -(GREETING_OPEN_TRAVEL_DP * position.coerceIn(0f, 1f) +
+        GREETING_PER_LINE_DP * (lines - 1).coerceIn(0, 5)) * density
+
+/** How far the block must be nudged so idle lands on the measured 844 px logo top. */
+internal fun greetingBasePx(idleLogoTopPx: Float, density: Float): Float =
+    GREETING_IDLE_LOGO_DP * density - idleLogoTopPx
+
+/** The only fade: a safety net on the logo's own top edge, never on line count or progress. */
+internal fun greetingSafetyAlpha(logoTopPx: Float, density: Float): Float {
+    val start = GREETING_FADE_START_DP * density
+    val end = GREETING_FADE_END_DP * density
+    if (logoTopPx >= start) return 1f
+    if (logoTopPx <= end) return 0f
+    return (logoTopPx - end) / (start - end)
+}
+
 internal fun oneLineGreetingAlpha(cardTallerThanOneLine: Boolean, logoTopY: Float): Float =
     if (!cardTallerThanOneLine) 1f else greetingLogoAlpha(logoTopY)
 
@@ -349,6 +378,8 @@ fun VoiceComposer(
     onCardTop: (Float) -> Unit = {},
     onProgress: (Float) -> Unit = {},
     onPosition: (Float) -> Unit = {},
+    // F1: the greeting rises 33 px per extra line, so the composer reports its line count.
+    onTextLines: (Int) -> Unit = {},
 ) {
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -765,7 +796,10 @@ fun VoiceComposer(
                             capitalization = KeyboardCapitalization.Sentences,
                             imeAction = ImeAction.Default
                         ),
-                        onTextLayout = { result -> textLineCount = result.lineCount },
+                        onTextLayout = { result ->
+                            textLineCount = result.lineCount
+                            onTextLines(result.lineCount)
+                        },
                         modifier = Modifier
                             .fillMaxSize()
                             .focusRequester(focusRequester)

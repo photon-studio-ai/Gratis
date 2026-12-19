@@ -141,6 +141,10 @@ fun ChatScreen(
         // D1: the card top of the ONE-LINE open state, measured once while the keyboard is up and the
         // text is a single line. Anything higher than this means the card is taller than one line.
         var oneLineOpenCardTopPx by remember { mutableStateOf(0f) }
+        // F1: the greeting is placed against the owner's measured target, so the idle logo top is
+        // learned once and every later frame is a pure offset from it.
+        var idleLogoTopPx by remember { mutableStateOf(0f) }
+        var textLines by remember { mutableStateOf(1) }
     val context = LocalContext.current
     // The ACTIVITY's real lifecycle, so "is the owner looking at this screen" is answered by Android
     // instead of assumed. A finished reply posts a notification only when this is NOT resumed.
@@ -496,14 +500,24 @@ fun ChatScreen(
             // POSITION fraction - the same number that moves the card's bottom edge - so idle is
             // exactly the locked logo top and every open/close frame matches the card.
             val travelDp = 285f / 2.7f
-            val travelOffsetPx = -travelDp * densityPx * cardPosition
-            // The fade exists ONLY for a card taller than one line, and then it depends only on where
-            // the logo is. A one-line card never fades, in any state, at any position.
-            val logoTopAfterMove = if (greetingTopPx > 0f) greetingTopPx + travelOffsetPx else 10000f
-            val cardTallerThanOneLine = oneLineOpenCardTopPx > 0f && cardTopPx > 0f &&
-                cardTopPx < oneLineOpenCardTopPx - 2f
-            val greetingAlpha = com.gratis.app.ui.oneLineGreetingAlpha(cardTallerThanOneLine, logoTopAfterMove)
-            val greetingOffsetPx = travelOffsetPx
+            // F1: position only. pPosition is the same value that places the card's bottom edge, so the
+            // greeting reaches its rest in the same frame the card does; q (the shrink clock) is never
+            // read here and there is no animator of its own.
+            LaunchedEffect(cardPosition, greetingTopPx, textLines) {
+                if (idleLogoTopPx == 0f && textLines == 1 && cardPosition <= 0.001f &&
+                    greetingTopPx > 0f
+                ) {
+                    idleLogoTopPx = greetingTopPx
+                }
+            }
+            val basePx = com.gratis.app.ui.greetingBasePx(idleLogoTopPx, densityPx)
+            val liftPx = com.gratis.app.ui.greetingLiftPx(cardPosition, textLines, densityPx)
+            val greetingOffsetPx = basePx + liftPx
+            val logoTopAfterMove = if (greetingTopPx > 0f) {
+                greetingTopPx + greetingOffsetPx
+            } else 10000f
+            // F1: no line-count fade at all - only the safety net on the logo's own y.
+            val greetingAlpha = com.gratis.app.ui.greetingSafetyAlpha(logoTopAfterMove, densityPx)
             LaunchedEffect(greetingAlpha, greetingOffsetPx, cardTopPx) {
                 android.util.Log.d(
                     "GratisGreeting",
@@ -758,6 +772,7 @@ fun ChatScreen(
             onCardTop = { cardTopPx = it },
             onProgress = { cardProgress = it },
             onPosition = { cardPosition = it },
+            onTextLines = { textLines = it },
             // THE KEYBOARD MUST LIFT THE BOX. The app draws edge to edge (targetSdk 35), so the window is
             // not resized when the keyboard opens: without this padding the bar stayed behind it.
             // The bar must sit ABOVE the gesture bar (edge-to-edge) and above the keyboard.
