@@ -44,6 +44,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import com.gratis.app.ui.theme.UserBubbleText
 import androidx.compose.material3.AlertDialog
@@ -120,6 +121,13 @@ fun ChatScreen(
     autoFocusComposer: Boolean = false,
     onComposerAutoFocused: () -> Unit = {}
 ) {
+        // G1: the greeting block is moved ONLY by translationY, computed from the card's current top
+        // edge every time it is reported - it has no animator and no timer of its own.
+        var cardTopPx by remember { mutableStateOf(0f) }
+        var contentTopPx by remember { mutableStateOf(0f) }
+        var greetingCentrePx by remember { mutableStateOf(0f) }
+        var idleGreetingCentrePx by remember { mutableStateOf(0f) }
+        val g1Density = androidx.compose.ui.platform.LocalDensity.current
     val context = LocalContext.current
     // The ACTIVITY's real lifecycle, so "is the owner looking at this screen" is answered by Android
     // instead of assumed. A finished reply posts a notification only when this is NOT resumed.
@@ -700,13 +708,6 @@ fun ChatScreen(
         val modelLabel = (modelOption?.displayName ?: preferences.selectedModel()) + " " +
             preferences.effort().replaceFirstChar { it.uppercase() }
         var showModelSheet by remember { mutableStateOf(false) }
-        // G1: the greeting block is moved ONLY by translationY, computed from the card's current top
-        // edge every time it is reported - it has no animator and no timer of its own.
-        var cardTopPx by remember { mutableStateOf(0f) }
-        var contentTopPx by remember { mutableStateOf(0f) }
-        var greetingCentrePx by remember { mutableStateOf(0f) }
-        var idleGreetingCentrePx by remember { mutableStateOf(0f) }
-        val g1Density = androidx.compose.ui.platform.LocalDensity.current
         VoiceComposer(
             modelLabel = modelLabel,
             onModelClick = { showModelSheet = true },
