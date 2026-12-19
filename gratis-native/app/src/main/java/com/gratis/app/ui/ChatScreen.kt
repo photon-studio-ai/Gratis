@@ -128,6 +128,13 @@ fun ChatScreen(
         var greetingCentrePx by remember { mutableStateOf(0f) }
         var idleGreetingCentrePx by remember { mutableStateOf(0f) }
         val g1Density = androidx.compose.ui.platform.LocalDensity.current
+        // B3: the greeting block's own top and bottom (ring top .. text bottom), measured while the
+        // keyboard is down and the block is untranslated, so the rule uses real edges rather than the
+        // container's centre.
+        var greetingTopPx by remember { mutableStateOf(0f) }
+        var greetingBottomPx by remember { mutableStateOf(0f) }
+        var idleTopPx by remember { mutableStateOf(0f) }
+        var idleBottomPx by remember { mutableStateOf(0f) }
     val context = LocalContext.current
     // The ACTIVITY's real lifecycle, so "is the owner looking at this screen" is answered by Android
     // instead of assumed. A finished reply posts a notification only when this is NOT resumed.
@@ -471,16 +478,42 @@ fun ChatScreen(
             // The idle centre is remembered once when the keyboard is down, so the offset is a pure
             // difference from where the block naturally sits.
             val imeNowPx = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(g1Density)
+            val densityPx = g1Density.density
             if (imeNowPx == 0 && greetingCentrePx > 0f) idleGreetingCentrePx = greetingCentrePx
-            val greetingOffsetPx = if (idleGreetingCentrePx > 0f && cardTopPx > 0f) {
-                ((contentTopPx + cardTopPx) / 2f - 65f * g1Density.density) - idleGreetingCentrePx
+            // B3: the LOCKED one-line rule stays exactly as it is: centre = (contentTop + cardTop)/2 - 65 px.
+            val targetCentrePx = (contentTopPx + cardTopPx) / 2f - 65f * densityPx
+            val lockedOffsetPx = if (idleGreetingCentrePx > 0f && cardTopPx > 0f) {
+                targetCentrePx - idleGreetingCentrePx
             } else 0f
-            // N2: if the card climbs so far that the greeting would touch it, the greeting fades with
-            // the card's own height instead of overlapping it. No animator of its own.
-            val roomPx = if (cardTopPx > 0f && greetingCentrePx > 0f) {
-                cardTopPx - (greetingCentrePx + greetingOffsetPx) - 24f * g1Density.density
-            } else 1000f
-            val greetingAlpha = (roomPx / (48f * g1Density.density)).coerceIn(0f, 1f)
+            // B3: the block's own top and bottom relative to the container centre. Both are measured
+            // with the same transform, so the difference is stable whether or not the layer's
+            // translation shows up in boundsInRoot.
+            val topRelPx = if (greetingCentrePx > 0f && greetingTopPx > 0f) greetingTopPx - greetingCentrePx else 0f
+            val bottomRelPx = if (greetingCentrePx > 0f && greetingBottomPx > 0f) greetingBottomPx - greetingCentrePx else 0f
+            // Where the block would sit after the locked offset.
+            val blockTopAfterLocked = targetCentrePx + topRelPx
+            val blockBottomAfterLocked = targetCentrePx + bottomRelPx
+            // If its bottom would come closer than 24 dp to the card, it moves up with the card top in
+            // the SAME frame by exactly the overlap: bottom + 24 dp == card top.
+            val excessPx = if (cardTopPx > 0f && greetingBottomPx > 0f) {
+                (blockBottomAfterLocked + 24f * densityPx - cardTopPx).coerceAtLeast(0f)
+            } else 0f
+            val greetingOffsetPx = lockedOffsetPx - excessPx
+            // B3: never half hidden under the top bar. The bar's own bottom is the content top plus
+            // the measured 58 dp band+gap (PanelTopInsetPx). The alpha reaches 0 exactly when the
+            // greeting's top edge arrives there, fading over its last 48 dp of travel.
+            val topBarBottomPx = contentTopPx + 58f * densityPx
+            val greetingTopAfterMove = blockTopAfterLocked - excessPx
+            val greetingAlpha = if (greetingTopPx > 0f) {
+                com.gratis.app.ui.greetingAlphaFor(greetingTopAfterMove, topBarBottomPx, 48f * densityPx)
+            } else 1f
+            LaunchedEffect(greetingAlpha, greetingOffsetPx, cardTopPx) {
+                android.util.Log.d(
+                    "GratisGreeting",
+                    "greetTop=${(greetingTopPx + greetingOffsetPx).toInt()} greetTY=${greetingOffsetPx.toInt()} " +
+                        "greetAlpha=$greetingAlpha cardTop=${cardTopPx.toInt()} contentTop=${contentTopPx.toInt()}"
+                )
+            }
             Column(
                 // 52 dp of header band plus the 12 dp the empty state always cleared.
                 modifier = Modifier
@@ -518,7 +551,11 @@ fun ChatScreen(
                 // What I had put here instead, and have removed: first another product's eight-spoke mark and
                 // their greeting, then a leaf I invented. Neither was his. His ring was in this file the whole
                 // time, orphaned by me, and putting it back is the fix.
-                GratisRing()
+                GratisRing(
+                    modifier = Modifier.onGloballyPositioned { coords ->
+                        greetingTopPx = coords.boundsInRoot().top
+                    }
+                )
                 Spacer(Modifier.height(10.dp))
                 Text(
                     text = buildAnnotatedString {
@@ -530,7 +567,11 @@ fun ChatScreen(
                         }
                     },
                     style = GreetingItalic,
-                    modifier = Modifier.testTag("home_greeting")
+                    modifier = Modifier
+                        .onGloballyPositioned { coords ->
+                            greetingBottomPx = coords.boundsInRoot().bottom
+                        }
+                        .testTag("home_greeting")
                 )
                 // NO "Free plan - Upgrade" PILL. The owner said plainly on 2026-12-06: "I don't need
                 // the free plan upgrade text, my app is completely free." Quite right - a pill offering

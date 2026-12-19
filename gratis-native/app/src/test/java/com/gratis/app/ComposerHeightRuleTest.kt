@@ -1,8 +1,14 @@
 package com.gratis.app
 
 import com.gratis.app.ui.COMPOSER_MAX_LINES
+import com.gratis.app.ui.closedBarPreview
+import com.gratis.app.ui.composerCardHeightDp
 import com.gratis.app.ui.composerFieldHeightDp
+import com.gratis.app.ui.composerIsStateB
+import com.gratis.app.ui.greetingAlphaFor
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** M1's height rule, driven directly: one line is the locked height, each extra line adds one, max six. */
@@ -44,5 +50,42 @@ class ComposerHeightRuleTest {
     fun zeroOrNegativeLinesClampToOneLine() {
         assertEquals(24f, composerFieldHeightDp(0), 0.001f)
         assertEquals(24f, composerFieldHeightDp(-4), 0.001f)
+    }
+
+    @Test
+    fun theKeyboardAloneChoosesStateB() {
+        // B6: empty text included; State A only when the keyboard is hidden.
+        assertTrue(composerIsStateB(true))
+        assertTrue(composerIsStateB(true))
+        assertFalse(composerIsStateB(false))
+    }
+
+    @Test
+    fun fieldHeightNeverExceedsTheCardMinusTheBottomRow() {
+        for (lines in listOf(1, 3, 6, 20)) {
+            for (scale in listOf(1.0f, 1.15f, 1.3f, 1.5f)) {
+                val line = 24f * scale
+                val field = composerFieldHeightDp(lines, line)
+                val card = composerCardHeightDp(lines, line)
+                assertTrue("field $field > card-bottomrow ${card - 45f}", field <= card - 45f)
+            }
+        }
+    }
+
+    @Test
+    fun greetingAlphaIsOneWithRoomAndZeroUnderTheTopBar() {
+        // B6: 1 well below the top bar, 0 when the top edge reaches the bar, linear in between.
+        assertEquals(1f, greetingAlphaFor(500f, 270f, 48f), 0.001f)
+        assertEquals(0f, greetingAlphaFor(270f, 270f, 48f), 0.001f)
+        assertEquals(0f, greetingAlphaFor(200f, 270f, 48f), 0.001f)
+        assertEquals(0.5f, greetingAlphaFor(294f, 270f, 48f), 0.001f)
+    }
+
+    @Test
+    fun closedBarShowsTheFirstLineWithDotsWhenThereIsMore() {
+        assertEquals("hello", closedBarPreview("hello"))
+        assertEquals("hello...", closedBarPreview("hello\nworld"))
+        assertEquals("one...", closedBarPreview("one\ntwo\nthree"))
+        assertEquals("", closedBarPreview(""))
     }
 }

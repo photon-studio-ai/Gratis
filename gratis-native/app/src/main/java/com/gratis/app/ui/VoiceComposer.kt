@@ -150,6 +150,33 @@ internal const val COMPOSER_MAX_LINES = 6
 internal fun composerFieldHeightDp(lines: Int, lineHeightDp: Float = 24f): Float =
     lineHeightDp * lines.coerceIn(1, COMPOSER_MAX_LINES)
 
+/** B6: State B is chosen by the keyboard alone - never by whether the text is empty. */
+internal fun composerIsStateB(keyboardVisible: Boolean): Boolean = keyboardVisible
+
+/** The card's height for a line count: the locked chrome (79 dp) plus the field's height. */
+internal fun composerCardHeightDp(lines: Int, lineHeightDp: Float = 24f): Float =
+    79f + composerFieldHeightDp(lines, lineHeightDp)
+
+/**
+ * B4: the text the closed bar shows. The first line only, with "..." at the end when the text
+ * continues on another line. A single long line is ellipsized by the Text itself.
+ */
+internal fun closedBarPreview(text: String): String {
+    val firstLine = text.lineSequence().firstOrNull().orEmpty()
+    return if (text.contains('\n')) firstLine + "..." else firstLine
+}
+
+/**
+ * B3: the greeting's alpha from its live top edge and the top bar's bottom.
+ * 1 when the greeting top is at or below `topBarBottom + fadeBand`, 0 at or above `topBarBottom`,
+ * linear in between. Pure, so the tests drive it directly.
+ */
+internal fun greetingAlphaFor(greetingTopPx: Float, topBarBottomPx: Float, fadeBandPx: Float): Float {
+    if (greetingTopPx <= topBarBottomPx) return 0f
+    if (greetingTopPx >= topBarBottomPx + fadeBandPx) return 1f
+    return (greetingTopPx - topBarBottomPx) / fadeBandPx
+}
+
 /** A read-only view of the clamped 0..1 motion value, so every visual reads ONE number. */
 private class ClampedProgress(private val p: Float) {
     val value: Float get() = p
@@ -389,27 +416,38 @@ fun VoiceComposer(
     // can never leave the field thinking it is focused while the keyboard is down.
     var focusTap by remember { mutableStateOf(0) }
     val imeVisible = WindowInsets.isImeVisible
+    // B1: THE KEYBOARD'S LIVE INSET IS THE VISIBILITY FLAG. isImeVisible only turns true once the
+    // keyboard has FINISHED sliding in, which is why the card sat in its collapsed State A for 13
+    // frames on top of the rising keyboard. The current animated inset is > 0 from the first moving
+    // frame, so the machine enters Expanding on frame 1 - the same trigger the open uses.
+    val density = LocalDensity.current
+    val imeHeightPx = WindowInsets.ime.getBottom(density)
+    val navHeightPx = WindowInsets.navigationBars.getBottom(density)
+    val keyboardVisible = imeHeightPx > 0 || imeVisible
     // FOUR STATES, DISCRETE EVENTS ONLY. The card used to derive "expanded" from the live keyboard
     // height, so a late inset event during the close flipped it back to expanded for two frames - the
     // double toggle the owner filmed. Now only a keyboard-show start and a keyboard-hide start move it,
     // and every other event is ignored until the animation ends.
     val composerState = remember { mutableStateOf(ComposerState.COLLAPSED) }
-    LaunchedEffect(imeVisible) {
+    LaunchedEffect(keyboardVisible) {
         val now = composerState.value
-        if (imeVisible) {
+        if (keyboardVisible) {
             if (now == ComposerState.COLLAPSED) composerState.value = ComposerState.EXPANDING
         } else {
             if (now == ComposerState.EXPANDED || now == ComposerState.EXPANDING) {
                 // D: drop the focus in the SAME event, so the cursor cannot re-trigger an expand.
-                focus.clearFocus(force = true)
+                if (fieldFocused) focus.clearFocus(force = true)
                 composerState.value = ComposerState.COLLAPSING
             }
         }
     }
     val state = composerState.value
-    val expanded = idle && (
-        state == ComposerState.EXPANDING || state == ComposerState.EXPANDED || text.isNotBlank()
-    )
+    // B1: NOTHING but the keyboard chooses the state. Empty text, line count and focus are not in
+    // this expression any more - they were the reason State A could appear on top of the keyboard.
+    val expanded = idle && (state == ComposerState.EXPANDING || state == ComposerState.EXPANDED)
+    // B2: the B-form visuals stay until p has reached 0, so the card never snaps to the one-row look
+    // while it is still tall.
+    val inBCard = idle && state != ComposerState.COLLAPSED
     // THE KEYBOARD'S OWN HEIGHT IS THE MOTION. One value rises with the IME and drives the composer's
     // bottom edge, the card's height, the text glide and the pill wipe, so there is no second animation
     // and no frame where the card is somewhere the keyboard is not. imePadding() is gone from the
@@ -420,9 +458,6 @@ fun VoiceComposer(
     // this applied the keyboard, which is what floated the bar mid-screen on the first frame). The
     // keyboard's own animated inset is the single source of truth while it is up; the gesture bar's
     // inset is the floor when it is down.
-    val density = LocalDensity.current
-    val imeHeightPx = WindowInsets.ime.getBottom(density)
-    val navHeightPx = WindowInsets.navigationBars.getBottom(density)
     val navBarOnlyDp = with(density) { navHeightPx.toDp() }
     val bottomInsetDp = with(density) { maxOf(imeHeightPx, navHeightPx).toDp() }
     // What the card must be lifted by: the keyboard's CURRENT height above the gesture bar, in px, read
@@ -442,7 +477,7 @@ fun VoiceComposer(
     // padding, and a press that lands on the input itself. It is also safe to call when the composer is
     // already open, where it only re-raises the keyboard and never tears the focus down.
     fun openComposer() {
-        val alreadyOpen = expanded && imeVisible
+        val alreadyOpen = expanded && keyboardVisible
         android.util.Log.d(
             "GratisComposer",
             "tap openComposer alreadyOpen=" + alreadyOpen + " focused=" + fieldFocused +
@@ -489,6 +524,28 @@ fun VoiceComposer(
         android.util.Log.d("GratisMotionState", "state=" + state)
     }
 
+    LaunchedEffect(state, textLineCount, keyboardVisible, text) {
+        android.util.Log.d(
+            "GratisLayout",
+            "state=$state kb=$keyboardVisible lines=$textLineCount maxLines=$COMPOSER_MAX_LINES " +
+                "cardH=${openHeightDp.value}dp fieldH=${composerFieldHeightDp(if (inBCard) textLineCount else 1, lineHeightDp)}dp " +
+                "fontScale=${lineHeightDp / 24f}"
+        )
+    }
+    // Measured on the owner's screenshots: 55.5 dp at rest, 103.4 dp open. Integers keep it exact.
+    val restHeightDp = 56f
+    // M2: a separate, slower-to-settle height for added or removed lines. It never runs during the
+    // keyboard morph because the morph uses progress, not this value.
+    var textLineCount by remember { mutableStateOf(1) }
+    // N1: the line height is the text style's own height converted with the CURRENT density and font
+    // scale (16 sp × 1.5 = the locked 24 dp at scale 1, and it grows with the system font size).
+    val lineHeightDp = with(density) { (16f.sp * 1.5f).toDp().value }
+    val openHeightDp by animateDpAsState(
+        targetValue = composerCardHeightDp(textLineCount, lineHeightDp).dp,
+        animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
+        label = "composer text lines",
+    )
+
     // FRAME LOG. withFrameNanos ticks once per rendered frame, which is the Choreographer callback the
     // owner asked for, and it costs nothing while the loop is not running. It prints the disc's Y so the
     // distance per frame can be read straight out of logcat on the phone, with no adb.
@@ -498,7 +555,17 @@ fun VoiceComposer(
         while (index < 24) {
             withFrameNanos { }
             val ms = (System.nanoTime() - start) / 1_000_000
-            android.util.Log.d("GratisMotion", "f=$index t=${ms}ms y=${discTopY.toInt()} p=${progress.value} cardTop=$cardTopPx open=$expanded")
+            val cardH = (restHeightDp + (openHeightDp.value - restHeightDp) * p).dp.value
+            val fieldH = composerFieldHeightDp(if (inBCard) textLineCount else 1, lineHeightDp)
+            if (fieldH > cardH - 45f) {
+                android.util.Log.e("ILLEGAL LAYOUT", "fieldH=$fieldH > cardH-45=${cardH - 45f} line=$index", Throwable())
+            }
+            android.util.Log.d(
+                "GratisMotion",
+                "f=$index t=${ms}ms y=${discTopY.toInt()} p=${progress.value} cardTop=${cardTopPx.toInt()} " +
+                    "cardH=$cardH fieldH=$fieldH lines=$textLineCount maxLines=$COMPOSER_MAX_LINES " +
+                    "kb=$keyboardVisible state=$state open=$expanded fontScale=$lineHeightDp"
+            )
             index++
             if (ms > 600) break
         }
@@ -509,20 +576,6 @@ fun VoiceComposer(
         kotlinx.coroutines.delay(700)
         android.util.Log.d("GratisMotion", "settle1000 y=${discTopY.toInt()} open=$expanded")
     }
-
-    // Measured on the owner's screenshots: 55.5 dp at rest, 103.4 dp open. Integers keep it exact.
-    val restHeightDp = 56f
-    // M2: a separate, slower-to-settle height for added or removed lines. It never runs during the
-    // keyboard morph because the morph uses progress, not this value.
-    var textLineCount by remember { mutableStateOf(1) }
-    // N1: the line height is the text style's own height converted with the CURRENT density and font
-    // scale (16 sp × 1.5 = the locked 24 dp at scale 1, and it grows with the system font size).
-    val lineHeightDp = with(density) { (16f.sp * 1.5f).toDp().value }
-    val openHeightDp by animateDpAsState(
-        targetValue = (79f + composerFieldHeightDp(textLineCount, lineHeightDp)).dp,
-        animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
-        label = "composer text lines",
-    )
 
     // THE KEYBOARD CLOSING IS THE BLUR. Android hides the keyboard without taking focus away, so a
     // Back press used to leave the card open on an empty field. Once the keyboard has actually been
@@ -586,7 +639,7 @@ fun VoiceComposer(
                         // so a tall card kept a one-line field and the extra lines scrolled out of view
                         // above it - the empty tall card in the owner's recording.
                         .height(
-                            if (expanded) composerFieldHeightDp(textLineCount, lineHeightDp).dp
+                            if (inBCard) composerFieldHeightDp(textLineCount, lineHeightDp).dp
                             else composerFieldHeightDp(1, lineHeightDp).dp
                         )
                         // The text row slides from "after the plus" to the card's own 12 dp inset. A
@@ -652,8 +705,24 @@ fun VoiceComposer(
                                         "Ask Gratis", color = Muted, fontSize = 16.sp,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     )
+                                } else if (!inBCard) {
+                                    // B4: keyboard hidden with text in the box. BasicTextField only
+                                    // clips, so the FIRST line is drawn here in the same style and at
+                                    // the same x as the placeholder, with "..." when there is more.
+                                    Text(
+                                        closedBarPreview(text), color = Fg, fontSize = 16.sp,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.testTag("composer_preview"),
+                                    )
                                 }
-                                inner()
+                                // While the closed preview is shown the live field is invisible (its
+                                // own text would be clipped at the edge), and its caret is hidden with
+                                // it. In State B the live field draws itself exactly as before.
+                                Box(
+                                    Modifier.fillMaxSize().then(
+                                        if (!inBCard && text.isNotEmpty()) Modifier.alpha(0f) else Modifier
+                                    )
+                                ) { inner() }
                             }
                         },
                     )
