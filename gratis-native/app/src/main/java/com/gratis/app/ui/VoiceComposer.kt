@@ -383,20 +383,9 @@ fun VoiceComposer(
             }
         }
     }
-    // ITEM 2: PRE-WARM. After the first frame is on screen, the open and close run once with the card
-    // pushed off-screen, so the expanded layout, the pill's text and the keyboard-aware size are all
-    // measured once before the owner's first real open. Nothing is visible and nothing can be tapped.
-    var warming by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        withFrameNanos { }
-        warming = true
-        kotlinx.coroutines.delay(320)
-        warming = false
-    }
     val state = composerState.value
     val expanded = idle && (
-        state == ComposerState.EXPANDING || state == ComposerState.EXPANDED ||
-            text.isNotBlank() || warming
+        state == ComposerState.EXPANDING || state == ComposerState.EXPANDED || text.isNotBlank()
     )
     // THE KEYBOARD'S OWN HEIGHT IS THE MOTION. One value rises with the IME and drives the composer's
     // bottom edge, the card's height, the text glide and the pill wipe, so there is no second animation
@@ -501,11 +490,7 @@ fun VoiceComposer(
     }
 
     Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            // Off-screen while warming: a hidden card that still sat in place could take a tap.
-            .offset { androidx.compose.ui.unit.IntOffset(0, if (warming) 4000 else 0) }
-            .padding(bottom = bottomInsetDp).testTag("composer_pill"),
+        modifier = modifier.fillMaxWidth().padding(bottom = bottomInsetDp).testTag("composer_pill"),
         shape = RoundedCornerShape(26.dp),
         color = Pill,
         border = BorderStroke(1.dp, PillBorder),
