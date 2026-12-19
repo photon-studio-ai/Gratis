@@ -341,10 +341,11 @@ fun VoiceComposer(
     val openSpec = remember {
         keyframes<Float> {
             durationMillis = 270
-            // The card is ALREADY half grown on the frame the keyboard appears, so the collapsed
-            // 56 dp bar can never be drawn floating in the middle of the screen.
-            0.50f at 0
-            0.70f at 84
+            // Starts at REST (0) and lets the keyboard's own lift carry the first part of the travel;
+            // the card only supplies the 47 dp of growth on top of it.
+            0f at 0
+            0.55f at 42
+            0.72f at 84
             0.84f at 126
             0.94f at 168
             1.02f at 230
@@ -405,7 +406,11 @@ fun VoiceComposer(
     val density = LocalDensity.current
     val imeHeightPx = WindowInsets.ime.getBottom(density)
     val navHeightPx = WindowInsets.navigationBars.getBottom(density)
+    val navBarOnlyDp = with(density) { navHeightPx.toDp() }
     val bottomInsetDp = with(density) { maxOf(imeHeightPx, navHeightPx).toDp() }
+    // What the card must be lifted by: the keyboard's CURRENT height above the gesture bar, in px, read
+    // every frame. 0 while the keyboard is down, so the resting bar sits exactly where it has always sat.
+    val liftPx = (maxOf(imeHeightPx, navHeightPx) - navHeightPx).toFloat()
     LaunchedEffect(focusTap) {
         if (focusTap > 0) {
             // ALWAYS drop the focus first, even if the field already has it: a focused field whose IME was
@@ -508,7 +513,14 @@ fun VoiceComposer(
     }
 
     Surface(
-        modifier = modifier.fillMaxWidth().padding(bottom = bottomInsetDp).testTag("composer_pill"),
+        modifier = modifier
+            .fillMaxWidth()
+            // THE BOTTOM EDGE IS THE KEYBOARD'S CURRENT TOP. The card is always laid out at the resting
+            // row and LIFTED by the inset that exists this frame, so it can never start below its rest
+            // position (the 181 px in the owner's recording) and it rises with the keyboard itself.
+            .graphicsLayer { translationY = -liftPx }
+            .padding(bottom = navBarOnlyDp)
+            .testTag("composer_pill"),
         shape = RoundedCornerShape(26.dp),
         color = Pill,
         border = BorderStroke(1.dp, PillBorder),
