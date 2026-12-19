@@ -19,7 +19,7 @@ class ThemeColorTest {
         // `background` is the darker shell #0A0A0A and `surface` is the #181818 panel that sits on it.
         // Both were sampled from v2-01-home-dark.jpg (x20 y200 and x540 y600), so this assertion follows
         // the reference rather than being relaxed to make a build pass.
-        assertEquals(Color(0xFF0B0B0B), dark.background)
+        assertEquals(Color(0xFF0A0A0A), dark.background)
         assertEquals(Color(0xFF181818), dark.surface)
         assertEquals(Color(0xFF2F2F2D), dark.surfaceVariant)
         assertEquals(Color(0xFFC46141), GratisPalette.Accent)
