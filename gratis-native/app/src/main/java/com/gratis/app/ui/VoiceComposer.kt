@@ -355,11 +355,14 @@ fun VoiceComposer(
     // Close: 3 frames, 125 ms, decelerating, no overshoot.
     val closeSpec = remember {
         keyframes<Float> {
-            durationMillis = 125
+            // G2: the owner measured a lazy 8 % first step and a 210 ms tail. The reference closes in
+            // 4 even steps: 0.40, 0.80, 0.97, 1.00 over 160 ms.
+            durationMillis = 160
             0f at 0
-            0.50f at 42
-            0.92f at 84
-            1f at 125
+            0.40f at 42
+            0.80f at 84
+            0.97f at 125
+            1f at 160
         }
     }
     // MEASUREMENT HOOK: the waveform disc's screen Y, sampled once per frame by the log loop below.
