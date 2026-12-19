@@ -43,6 +43,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
 import com.gratis.app.ui.theme.UserBubbleText
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -452,13 +454,30 @@ fun ChatScreen(
         // The page the composer sits on is #191919 (the owner's own number): one value lighter than the
         // panel behind it, so the card's #1F1F1F and its thin border read as a separate surface.
         modifier = Modifier.fillMaxSize().background(Color(0xFF191919))
+            .onGloballyPositioned { contentTopPx = it.boundsInRoot().top }
             .padding(horizontal = 16.dp).padding(top = 0.dp, bottom = 16.dp).testTag("home_root"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (messages.isEmpty()) {
+            // G1: greetingCentreY = (contentTop + cardTop) / 2 - 65 px, applied as translationY only.
+            // The idle centre is remembered once when the keyboard is down, so the offset is a pure
+            // difference from where the block naturally sits.
+            val imeNowPx = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(g1Density)
+            if (imeNowPx == 0 && greetingCentrePx > 0f) idleGreetingCentrePx = greetingCentrePx
+            val greetingOffsetPx = if (idleGreetingCentrePx > 0f && cardTopPx > 0f) {
+                ((contentTopPx + cardTopPx) / 2f - 65f * g1Density.density) - idleGreetingCentrePx
+            } else 0f
             Column(
                 // 52 dp of header band plus the 12 dp the empty state always cleared.
-                modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 64.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(top = 64.dp)
+                    .onGloballyPositioned { coords ->
+                        val b = coords.boundsInRoot()
+                        greetingCentrePx = (b.top + b.bottom) / 2f
+                    }
+                    .graphicsLayer { translationY = greetingOffsetPx },
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
             ) {
@@ -681,9 +700,17 @@ fun ChatScreen(
         val modelLabel = (modelOption?.displayName ?: preferences.selectedModel()) + " " +
             preferences.effort().replaceFirstChar { it.uppercase() }
         var showModelSheet by remember { mutableStateOf(false) }
+        // G1: the greeting block is moved ONLY by translationY, computed from the card's current top
+        // edge every time it is reported - it has no animator and no timer of its own.
+        var cardTopPx by remember { mutableStateOf(0f) }
+        var contentTopPx by remember { mutableStateOf(0f) }
+        var greetingCentrePx by remember { mutableStateOf(0f) }
+        var idleGreetingCentrePx by remember { mutableStateOf(0f) }
+        val g1Density = androidx.compose.ui.platform.LocalDensity.current
         VoiceComposer(
             modelLabel = modelLabel,
             onModelClick = { showModelSheet = true },
+            onCardTop = { cardTopPx = it },
             // THE KEYBOARD MUST LIFT THE BOX. The app draws edge to edge (targetSdk 35), so the window is
             // not resized when the keyboard opens: without this padding the bar stayed behind it.
             // The bar must sit ABOVE the gesture bar (edge-to-edge) and above the keyboard.

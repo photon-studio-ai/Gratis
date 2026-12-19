@@ -268,6 +268,8 @@ fun VoiceComposer(
     onStop: () -> Unit = {},
     modelLabel: String = "Gratis 1 Medium",
     onModelClick: () -> Unit = {},
+    // G1: the greeting is positioned from the card's CURRENT top edge, so the composer reports it.
+    onCardTop: (Float) -> Unit = {},
 ) {
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -368,6 +370,7 @@ fun VoiceComposer(
     // MEASUREMENT HOOK: the waveform disc's screen Y, sampled once per frame by the log loop below.
     // It is the same landmark the owner measures in his recordings (px from the top of the screen).
     var discTopY by remember { mutableStateOf(0f) }
+    var cardTopPx by remember { mutableStateOf(0f) }
     val focusRequester = remember { FocusRequester() }
     var fieldFocused by remember { mutableStateOf(false) }
     // Every tap on the bar bumps this. The effect below is the ONE place that takes focus and raises the
@@ -484,7 +487,7 @@ fun VoiceComposer(
         while (index < 24) {
             withFrameNanos { }
             val ms = (System.nanoTime() - start) / 1_000_000
-            android.util.Log.d("GratisMotion", "f=$index t=${ms}ms y=${discTopY.toInt()} open=$expanded")
+            android.util.Log.d("GratisMotion", "f=$index t=${ms}ms y=${discTopY.toInt()} p=${progress.value} cardTop=$cardTopPx open=$expanded")
             index++
             if (ms > 600) break
         }
@@ -521,7 +524,16 @@ fun VoiceComposer(
             // THE BOTTOM EDGE IS THE KEYBOARD'S CURRENT TOP. The card is always laid out at the resting
             // row and LIFTED by the inset that exists this frame, so it can never start below its rest
             // position (the 181 px in the owner's recording) and it rises with the keyboard itself.
-            .graphicsLayer { translationY = -liftPx }
+            .graphicsLayer {
+                translationY = -liftPx
+                // G4: while the motion runs the card is rendered into its own layer, so every frame is
+                // a texture move instead of a re-draw; the layer is dropped again at rest.
+                val moving = progress.value > 0.001f && progress.value < 0.999f
+                compositingStrategy =
+                    if (moving) androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+                    else androidx.compose.ui.graphics.CompositingStrategy.Auto
+            }
+            .onGloballyPositioned { onCardTop(it.boundsInRoot().top); cardTopPx = it.boundsInRoot().top }
             .padding(bottom = navBarOnlyDp)
             .testTag("composer_pill"),
         shape = RoundedCornerShape(26.dp),
