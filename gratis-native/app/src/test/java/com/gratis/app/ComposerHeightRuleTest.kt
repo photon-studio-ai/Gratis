@@ -6,6 +6,12 @@ import com.gratis.app.ui.composerCardHeightDp
 import com.gratis.app.ui.composerFieldHeightDp
 import com.gratis.app.ui.composerIsStateB
 import com.gratis.app.ui.greetingAlphaFor
+import com.gratis.app.ui.greetingLogoAlpha
+import com.gratis.app.ui.pillAlphaClose
+import com.gratis.app.ui.pillAlphaOpen
+import com.gratis.app.ui.pillWidthClose
+import com.gratis.app.ui.pillWidthOpen
+import com.gratis.app.ui.textSlideClose
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -87,5 +93,54 @@ class ComposerHeightRuleTest {
         assertEquals("hello...", closedBarPreview("hello\nworld"))
         assertEquals("one...", closedBarPreview("one\ntwo\nthree"))
         assertEquals("", closedBarPreview(""))
+    }
+
+    @Test
+    fun theOneLineGreetingNeverFades() {
+        // C1/C8: with a one-line input the logo sits around 590-1066 px, always below the 400 px
+        // fade start, so alpha is 1 for every progress value the greeting can take.
+        assertTrue(greetingLogoAlpha(1066f) == 1f)
+        assertTrue(greetingLogoAlpha(755f) == 1f)
+        assertTrue(greetingLogoAlpha(590f) == 1f)
+    }
+
+    @Test
+    fun theGreetingFadesOnlyBetweenFourHundredAndTheTopBar() {
+        assertEquals(1f, greetingLogoAlpha(400f), 0.001f)
+        assertEquals(0f, greetingLogoAlpha(270f), 0.001f)
+        assertEquals(0.5f, greetingLogoAlpha(335f), 0.001f)
+        assertEquals(0f, greetingLogoAlpha(200f), 0.001f)
+    }
+
+    @Test
+    fun theOpenPillFollowsTheMeasuredTable() {
+        // C3: width 0 @0, 0 @42, .42 @83, .63 @125, .85 @167, 1 @208 ms (p = 0/.20/.45/.65/.82/.93/1)
+        assertEquals(0f, pillWidthOpen(0f), 0.02f)
+        assertEquals(0.42f, pillWidthOpen(0.45f), 0.02f)
+        assertEquals(0.63f, pillWidthOpen(0.65f), 0.02f)
+        assertEquals(0.85f, pillWidthOpen(0.82f), 0.02f)
+        assertEquals(1f, pillWidthOpen(1f), 0.02f)
+        assertEquals(0f, pillAlphaOpen(0.20f), 0.02f)
+        assertEquals(0.4f, pillAlphaOpen(0.45f), 0.02f)
+        assertEquals(1f, pillAlphaOpen(1f), 0.02f)
+    }
+
+    @Test
+    fun theClosePillAndTextFollowTheMeasuredTables() {
+        // C2 at q = 0/.22/.50/.68/.82: width 1/.75/.47/.25/0, alpha 1/.82/.45/.2/0.
+        assertEquals(1f, pillWidthClose(0f), 0.02f)
+        assertEquals(0.75f, pillWidthClose(0.22f), 0.02f)
+        assertEquals(0.47f, pillWidthClose(0.50f), 0.02f)
+        assertEquals(0.25f, pillWidthClose(0.68f), 0.02f)
+        assertEquals(0f, pillWidthClose(0.82f), 0.02f)
+        assertEquals(1f, pillAlphaClose(0f), 0.02f)
+        assertEquals(0.82f, pillAlphaClose(0.22f), 0.02f)
+        assertEquals(0.45f, pillAlphaClose(0.50f), 0.02f)
+        assertEquals(0.2f, pillAlphaClose(0.68f), 0.02f)
+        // Text slide: 0 @0, .85 @.50, 1.13 @.82 (the measured 15 % overshoot), 1 @1.
+        assertEquals(0f, textSlideClose(0f), 0.02f)
+        assertEquals(0.85f, textSlideClose(0.50f), 0.02f)
+        assertEquals(1.13f, textSlideClose(0.82f), 0.02f)
+        assertEquals(1f, textSlideClose(1f), 0.02f)
     }
 }

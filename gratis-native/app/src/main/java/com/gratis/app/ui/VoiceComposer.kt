@@ -166,11 +166,38 @@ internal fun closedBarPreview(text: String): String {
     return if (text.contains('\n')) firstLine + "..." else firstLine
 }
 
-/**
- * B3: the greeting's alpha from its live top edge and the top bar's bottom.
- * 1 when the greeting top is at or below `topBarBottom + fadeBand`, 0 at or above `topBarBottom`,
- * linear in between. Pure, so the tests drive it directly.
- */
+/** Piecewise-linear lookup: the owner's measured tables, evaluated at any progress value. */
+internal fun lerpTable(x: Float, xs: FloatArray, ys: FloatArray): Float {
+    if (x <= xs.first()) return ys.first()
+    for (i in 1 until xs.size) {
+        if (x <= xs[i]) {
+            val t = (x - xs[i - 1]) / (xs[i] - xs[i - 1])
+            return ys[i - 1] + (ys[i] - ys[i - 1]) * t
+        }
+    }
+    return ys.last()
+}
+
+// ---- C3: open pill tables (x = open progress p) ------------------------------------------------
+private val OPEN_PILL_X = floatArrayOf(0f, 0.20f, 0.45f, 0.65f, 0.82f, 0.93f, 1f)
+internal fun pillWidthOpen(p: Float): Float = lerpTable(p, OPEN_PILL_X, floatArrayOf(0f, 0f, 0.42f, 0.63f, 0.85f, 1f, 1f))
+internal fun pillAlphaOpen(p: Float): Float = lerpTable(p, OPEN_PILL_X, floatArrayOf(0f, 0f, 0.4f, 0.7f, 0.9f, 1f, 1f))
+
+// ---- C2: close pill + text tables (x = collapse progress q = 1 - p) ----------------------------
+private val CLOSE_Q_X = floatArrayOf(0f, 0.22f, 0.50f, 0.68f, 0.82f, 1f)
+internal fun pillWidthClose(q: Float): Float = lerpTable(q, CLOSE_Q_X, floatArrayOf(1f, 0.75f, 0.47f, 0.25f, 0f, 0f))
+internal fun pillAlphaClose(q: Float): Float = lerpTable(q, CLOSE_Q_X, floatArrayOf(1f, 0.82f, 0.45f, 0.2f, 0f, 0f))
+internal fun textSlideClose(q: Float): Float =
+    lerpTable(q, floatArrayOf(0f, 0.22f, 0.50f, 0.68f, 0.82f, 0.92f, 0.97f, 1f),
+        floatArrayOf(0f, 0.10f, 0.85f, 1.10f, 1.13f, 1.06f, 1.02f, 1.0f))
+
+/** C1/C8: greeting text alpha from the logo's top edge: 1 at/below fadeStart, 0 at fadeEnd. */
+internal fun greetingLogoAlpha(logoTopY: Float, fadeStartY: Float = 400f, fadeEndY: Float = 270f): Float {
+    if (logoTopY <= fadeEndY) return 0f
+    if (logoTopY >= fadeStartY) return 1f
+    return (logoTopY - fadeEndY) / (fadeStartY - fadeEndY)
+}
+
 internal fun greetingAlphaFor(greetingTopPx: Float, topBarBottomPx: Float, fadeBandPx: Float): Float {
     if (greetingTopPx <= topBarBottomPx) return 0f
     if (greetingTopPx >= topBarBottomPx + fadeBandPx) return 1f
@@ -306,8 +333,10 @@ fun VoiceComposer(
     onStop: () -> Unit = {},
     modelLabel: String = "Gratis 1 Medium",
     onModelClick: () -> Unit = {},
-    // G1: the greeting is positioned from the card's CURRENT top edge, so the composer reports it.
+    // G1/C1: the greeting is positioned from the card's CURRENT top edge and from the very same
+    // per-frame progress that moves the card, so the composer reports both.
     onCardTop: (Float) -> Unit = {},
+    onProgress: (Float) -> Unit = {},
 ) {
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -380,29 +409,32 @@ fun VoiceComposer(
     // FIRST frame can never carry the whole distance again (it carried 100 % before).
     val openSpec = remember {
         keyframes<Float> {
-            durationMillis = 270
-            // Starts at REST (0) and lets the keyboard's own lift carry the first part of the travel;
-            // the card only supplies the 47 dp of growth on top of it.
+            // C3: the owner's measured open height growth, one sample per 41.7 ms frame.
+            durationMillis = 250
             0f at 0
-            0.55f at 42
-            0.72f at 84
-            0.84f at 126
-            0.94f at 168
-            1.02f at 230
-            1f at 270
+            0.20f at 42
+            0.45f at 83
+            0.65f at 125
+            0.82f at 167
+            0.93f at 208
+            1f at 250
         }
     }
     // Close: 3 frames, 125 ms, decelerating, no overshoot.
     val closeSpec = remember {
         keyframes<Float> {
-            // G2: the owner measured a lazy 8 % first step and a 210 ms tail. The reference closes in
-            // 4 even steps: 0.40, 0.80, 0.97, 1.00 over 160 ms.
-            durationMillis = 160
-            0f at 0
-            0.40f at 42
-            0.80f at 84
-            0.97f at 125
-            1f at 160
+            // C2: the owner's measured close height curve, expressed as OPENNESS p (1 = expanded):
+            // q(t) = 0, 0, .22, .50, .68, .82, .92, .97, 1 at 0/42/83/125/167/208/250/292/333 ms.
+            durationMillis = 333
+            1f at 0
+            1f at 42
+            0.78f at 83
+            0.50f at 125
+            0.32f at 167
+            0.18f at 208
+            0.08f at 250
+            0.03f at 292
+            0f at 333
         }
     }
     // MEASUREMENT HOOK: the waveform disc's screen Y, sampled once per frame by the log loop below.
@@ -607,7 +639,11 @@ fun VoiceComposer(
                     if (moving) androidx.compose.ui.graphics.CompositingStrategy.Offscreen
                     else androidx.compose.ui.graphics.CompositingStrategy.Auto
             }
-            .onGloballyPositioned { onCardTop(it.boundsInRoot().top); cardTopPx = it.boundsInRoot().top }
+            .onGloballyPositioned {
+                onCardTop(it.boundsInRoot().top)
+                onProgress(progress.value)
+                cardTopPx = it.boundsInRoot().top
+            }
             .padding(bottom = navBarOnlyDp)
             .testTag("composer_pill"),
         shape = RoundedCornerShape(26.dp),
@@ -752,11 +788,22 @@ fun VoiceComposer(
                     // reveal finishes. It starts at 20 % of the card's motion and is drawn, never
                     // re-laid out, so no frame pays for a new layout.
                     Box(
-                        Modifier.drawWithContent {
-                            val reveal = ((progress.value - 0.2f) / 0.8f).coerceIn(0f, 1f)
-                            if (reveal > 0f) {
-                                clipRect(right = size.width * reveal) { this@drawWithContent.drawContent() }
+                        Modifier.graphicsLayer {
+                            val pv = progress.value.coerceIn(0f, 1f)
+                            alpha = if (state == ComposerState.COLLAPSING) pillAlphaClose(1f - pv) else pillAlphaOpen(pv)
+                        }.drawWithContent {
+                            val pv = progress.value.coerceIn(0f, 1f)
+                            // C3 on the way in: width grows from the LEFT edge on the measured
+                            // 0/.42/.63/.85/1 curve. C2 on the way out: q = 1 - p drives
+                            // width 100/75/47/25/0 % and alpha 1/.82/.45/.2/0.
+                            val collapsing = state == ComposerState.COLLAPSING
+                            val width = if (collapsing) pillWidthClose(1f - pv) else pillWidthOpen(pv)
+                            val alpha = if (collapsing) pillAlphaClose(1f - pv) else pillAlphaOpen(pv)
+                            if (width > 0f && alpha > 0f) {
+                                clipRect(right = size.width * width) { this@drawWithContent.drawContent() }
                             }
+                            // The measured alpha is applied by the caller's graphicsLayer; keeping the
+                            // numbers in one place stops the two from disagreeing mid-morph.
                         }
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {

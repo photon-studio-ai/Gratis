@@ -135,6 +135,7 @@ fun ChatScreen(
         var greetingBottomPx by remember { mutableStateOf(0f) }
         var idleTopPx by remember { mutableStateOf(0f) }
         var idleBottomPx by remember { mutableStateOf(0f) }
+        var cardProgress by remember { mutableStateOf(0f) }
     val context = LocalContext.current
     // The ACTIVITY's real lifecycle, so "is the owner looking at this screen" is answered by Android
     // instead of assumed. A finished reply posts a notification only when this is NOT resumed.
@@ -480,33 +481,25 @@ fun ChatScreen(
             val imeNowPx = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(g1Density)
             val densityPx = g1Density.density
             if (imeNowPx == 0 && greetingCentrePx > 0f) idleGreetingCentrePx = greetingCentrePx
-            // B3: the LOCKED one-line rule stays exactly as it is: centre = (contentTop + cardTop)/2 - 65 px.
-            val targetCentrePx = (contentTopPx + cardTopPx) / 2f - 65f * densityPx
-            val lockedOffsetPx = if (idleGreetingCentrePx > 0f && cardTopPx > 0f) {
-                targetCentrePx - idleGreetingCentrePx
+            // C1: THE ONE-LINE RULE IS PURE TRAVEL, NOT A CENTRE FORMULA. With a one-line input the
+            // greeting slides up by exactly 311 px (measured: text top 1066 -> 755) and keeps alpha 1
+            // for every state; the fade only exists for a TALL card, further down.
+            val collapsedTravelPx = 311f * densityPx
+            // C1: the greeting rides the card's OWN progress value, so it moves in the card's frames.
+            // p = 1 open, 0 collapsed. The measured travel is 311 px (1066 px text top -> 755 px).
+            val travelOffsetPx = -collapsedTravelPx * cardProgress
+            // A TALL card (more than one line) needs the extra rule: never closer than 24 dp to the
+            // card. The block's idle bottom is measured while p == 0, where it carries no transform.
+            val idleBottomOfBlock = if (greetingBottomPx > 0f && cardProgress == 0f) greetingBottomPx else idleBottomPx
+            if (cardProgress == 0f && greetingBottomPx > 0f) idleBottomPx = greetingBottomPx
+            val overlapPx = if (cardTopPx > 0f && idleBottomOfBlock > 0f) {
+                (idleBottomOfBlock + travelOffsetPx + 24f * densityPx - cardTopPx).coerceAtLeast(0f)
             } else 0f
-            // B3: the block's own top and bottom relative to the container centre. Both are measured
-            // with the same transform, so the difference is stable whether or not the layer's
-            // translation shows up in boundsInRoot.
-            val topRelPx = if (greetingCentrePx > 0f && greetingTopPx > 0f) greetingTopPx - greetingCentrePx else 0f
-            val bottomRelPx = if (greetingCentrePx > 0f && greetingBottomPx > 0f) greetingBottomPx - greetingCentrePx else 0f
-            // Where the block would sit after the locked offset.
-            val blockTopAfterLocked = targetCentrePx + topRelPx
-            val blockBottomAfterLocked = targetCentrePx + bottomRelPx
-            // If its bottom would come closer than 24 dp to the card, it moves up with the card top in
-            // the SAME frame by exactly the overlap: bottom + 24 dp == card top.
-            val excessPx = if (cardTopPx > 0f && greetingBottomPx > 0f) {
-                (blockBottomAfterLocked + 24f * densityPx - cardTopPx).coerceAtLeast(0f)
-            } else 0f
-            val greetingOffsetPx = lockedOffsetPx - excessPx
-            // B3: never half hidden under the top bar. The bar's own bottom is the content top plus
-            // the measured 58 dp band+gap (PanelTopInsetPx). The alpha reaches 0 exactly when the
-            // greeting's top edge arrives there, fading over its last 48 dp of travel.
-            val topBarBottomPx = contentTopPx + 58f * densityPx
-            val greetingTopAfterMove = blockTopAfterLocked - excessPx
-            val greetingAlpha = if (greetingTopPx > 0f) {
-                com.gratis.app.ui.greetingAlphaFor(greetingTopAfterMove, topBarBottomPx, 48f * densityPx)
-            } else 1f
+            val greetingOffsetPx = travelOffsetPx - overlapPx
+            // The fade exists ONLY for a tall card: the logo climbing above 400 px fades to 0 at 270 px.
+            // With a one-line input the logo stays far below 400 px, so alpha is 1 in every state.
+            val logoTopAfterMove = if (greetingTopPx > 0f) greetingTopPx + greetingOffsetPx else 10000f
+            val greetingAlpha = com.gratis.app.ui.greetingLogoAlpha(logoTopAfterMove)
             LaunchedEffect(greetingAlpha, greetingOffsetPx, cardTopPx) {
                 android.util.Log.d(
                     "GratisGreeting",
@@ -759,6 +752,7 @@ fun ChatScreen(
             modelLabel = modelLabel,
             onModelClick = { showModelSheet = true },
             onCardTop = { cardTopPx = it },
+            onProgress = { cardProgress = it },
             // THE KEYBOARD MUST LIFT THE BOX. The app draws edge to edge (targetSdk 35), so the window is
             // not resized when the keyboard opens: without this padding the bar stayed behind it.
             // The bar must sit ABOVE the gesture bar (edge-to-edge) and above the keyboard.
