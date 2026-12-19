@@ -631,9 +631,10 @@ fun VoiceComposer(
                         // M1: up to six lines, then the field scrolls internally and the caret stays
                         // visible. It was maxLines = 1, which is why typing or pressing Enter never
                         // grew the box.
-                        // N3: closed, the bar shows exactly one line (BasicTextField ellipsizes the
-                        // overflow); open, it grows to six.
-                        maxLines = if (expanded) COMPOSER_MAX_LINES else 1,
+                        // B2: NEVER flips between states. It used to switch to 1 when the card closed,
+                        // and that flip is what snapped the card from the tall size straight to the
+                        // State A row in one frame when the text was deleted.
+                        maxLines = COMPOSER_MAX_LINES,
                         keyboardOptions = KeyboardOptions(
                             capitalization = KeyboardCapitalization.Sentences,
                             imeAction = ImeAction.Default
