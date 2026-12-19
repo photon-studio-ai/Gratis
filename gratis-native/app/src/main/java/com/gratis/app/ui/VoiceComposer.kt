@@ -429,6 +429,11 @@ fun VoiceComposer(
     // THE KEYBOARD IS THE STATE, not focus. The owner's recording showed a blinking cursor in the
     // collapsed bar - a focused field with the keyboard down - and every tap then did nothing, because
     // Android does not raise the IME again for a field that already has focus.
+    val progress = animateFloatAsState(
+        targetValue = if (expanded) 1f else 0f,
+        animationSpec = if (expanded) openSpec else closeSpec,
+        label = "composer",
+    )
     // End-of-animation bookkeeping: Expanding -> Expanded, Collapsing -> Collapsed, and nothing else.
     LaunchedEffect(progress.value, expanded) {
         if (expanded && progress.value > 0.999f && composerState.value == ComposerState.EXPANDING) {
@@ -442,11 +447,6 @@ fun VoiceComposer(
     LaunchedEffect(state) {
         android.util.Log.d("GratisMotionState", "state=" + state)
     }
-    val progress = animateFloatAsState(
-        targetValue = if (expanded) 1f else 0f,
-        animationSpec = if (expanded) openSpec else closeSpec,
-        label = "composer",
-    )
 
     // FRAME LOG. withFrameNanos ticks once per rendered frame, which is the Choreographer callback the
     // owner asked for, and it costs nothing while the loop is not running. It prints the disc's Y so the
