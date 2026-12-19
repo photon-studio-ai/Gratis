@@ -54,17 +54,15 @@ class BottomBarVisibilityRuleTest {
     // rule does have to do is give the bar's HEIGHT back, because the composer is tuned to sit on the
     // window's bottom edge; without this it would float one bar too high whenever the keyboard is open.
     @Test
-    fun theBarKeepsItsHeightUnderTheKeyboardAndLeavesOnlyForStreaming() {
-        // The keyboard covers the bar, but the bar must KEEP its layout space: removing it would move
-        // the composer - whose lift is a locked value - down by one bar height while typing.
+    fun theKeyboardReleasesTheBarsHeightOnEveryScreen() {
         listOf("chat", "chats", "projects", "code", "artifacts").forEach { route ->
-            assertTrue(
-                "the bar must keep its height under the keyboard on '$route'",
+            assertFalse(
+                "the bar must not keep its height under the keyboard on '$route'",
                 bottomBarVisible(route, replyStreaming = false, keyboardOpen = true)
             )
         }
         assertFalse(
-            "a streaming reply still hides the bar even with the keyboard open",
+            "a streaming reply with the keyboard open is still no bar",
             bottomBarVisible("chat", replyStreaming = true, keyboardOpen = true)
         )
     }
