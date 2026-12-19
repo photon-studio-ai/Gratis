@@ -524,14 +524,6 @@ fun VoiceComposer(
         android.util.Log.d("GratisMotionState", "state=" + state)
     }
 
-    LaunchedEffect(state, textLineCount, keyboardVisible, text) {
-        android.util.Log.d(
-            "GratisLayout",
-            "state=$state kb=$keyboardVisible lines=$textLineCount maxLines=$COMPOSER_MAX_LINES " +
-                "cardH=${openHeightDp.value}dp fieldH=${composerFieldHeightDp(if (inBCard) textLineCount else 1, lineHeightDp)}dp " +
-                "fontScale=${lineHeightDp / 24f}"
-        )
-    }
     // Measured on the owner's screenshots: 55.5 dp at rest, 103.4 dp open. Integers keep it exact.
     val restHeightDp = 56f
     // M2: a separate, slower-to-settle height for added or removed lines. It never runs during the
@@ -546,6 +538,14 @@ fun VoiceComposer(
         label = "composer text lines",
     )
 
+    LaunchedEffect(state, textLineCount, keyboardVisible, text) {
+        android.util.Log.d(
+            "GratisLayout",
+            "state=$state kb=$keyboardVisible lines=$textLineCount maxLines=$COMPOSER_MAX_LINES " +
+                "cardH=${openHeightDp.value}dp fieldH=${composerFieldHeightDp(if (inBCard) textLineCount else 1, lineHeightDp)}dp " +
+                "fontScale=${lineHeightDp / 24f}"
+        )
+    }
     // FRAME LOG. withFrameNanos ticks once per rendered frame, which is the Choreographer callback the
     // owner asked for, and it costs nothing while the loop is not running. It prints the disc's Y so the
     // distance per frame can be read straight out of logcat on the phone, with no adb.
