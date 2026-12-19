@@ -4,14 +4,6 @@
 // are claimed here. System navigation inset is applied from WindowInsets.
 package com.gratis.app.ui
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,18 +20,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.gratis.app.ui.theme.GratisPalette
 
@@ -106,50 +94,4 @@ internal fun BottomNavigation(selected: String, onSelect: (String) -> Unit) {
 private object ColorTokens {
     val NavOutlineDark = androidx.compose.ui.graphics.Color(0xFF484848)
     val NavOutlineLight = androidx.compose.ui.graphics.Color(0xFFD5D5D5)
-}
-
-// THE BAR'S HIDE AND SHOW MOTION (owner's order, 2026-12-19): while a reply streams the conversation takes
-// the full height, so the bar slides out of the bottom; when the stream ends it slides back in.
-//
-// THE SPEC IS NOT NEW. 220 ms and MotionTokens.tabPillEasing are the project's own tab-bar spec
-// (Motion.kt), the same clock the bar's active pill already moves on, so this does not invent a second
-// motion language (rule 56) and stays inside the owner's 120-220 ms band.
-//
-// BOTH THE HEIGHT AND THE SLIDE ANIMATE, ON ONE CLOCK. The bar is a layout child of the shell, so the
-// screen above it has to get the height back as the bar leaves; animating only the slide would hold the
-// layout at full height for 220 ms and then drop it in one frame - the jump the owner forbade. So
-// shrinkVertically rides with slideOutVertically (and expandVertically with slideInVertically on the way
-// back): the bar slides down while its space closes by the same amount at the same speed, which means the
-// chat area grows smoothly and nothing is shortened twice.
-private const val BottomBarSlideMs = MotionTokens.tabPillMs
-
-@Composable
-internal fun AnimatedBottomNavigation(
-    visible: Boolean,
-    selected: String,
-    onSelect: (String) -> Unit
-) {
-    // REDUCE MOTION, read exactly the way GratisMotion.kt reads it for every tap: Android publishes the
-    // system animator scale, and 0 means the person asked for no animation. The bar still leaves (that is
-    // information, not decoration); it just gets there in one frame instead of 220 ms.
-    val context = LocalContext.current
-    val reduceMotion = remember(context) {
-        android.provider.Settings.Global.getFloat(
-            context.contentResolver,
-            android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
-            1f
-        ) == 0f
-    }
-    val durationMs = if (reduceMotion) 0 else BottomBarSlideMs
-    val slide = tween<IntOffset>(durationMillis = durationMs, easing = MotionTokens.tabPillEasing)
-    val fade = tween<Float>(durationMillis = durationMs, easing = MotionTokens.tabPillEasing)
-    val size = tween<IntSize>(durationMillis = durationMs, easing = MotionTokens.tabPillEasing)
-    AnimatedVisibility(
-        visible = visible,
-        enter = slideInVertically(slide) { it } + fadeIn(fade) + expandVertically(size),
-        exit = slideOutVertically(slide) { it } + fadeOut(fade) + shrinkVertically(size),
-        label = "bottom navigation"
-    ) {
-        BottomNavigation(selected = selected, onSelect = onSelect)
-    }
 }
