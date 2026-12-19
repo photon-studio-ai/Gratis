@@ -687,9 +687,9 @@ fun ChatScreen(
             // THE KEYBOARD MUST LIFT THE BOX. The app draws edge to edge (targetSdk 35), so the window is
             // not resized when the keyboard opens: without this padding the bar stayed behind it.
             // The bar must sit ABOVE the gesture bar (edge-to-edge) and above the keyboard.
-            // The composer now raises itself from the keyboard's own height, inside VoiceComposer, so
-            // this stops applying the inset a second time and in a single frame.
-            modifier = Modifier.navigationBarsPadding(),
+            // NOTHING HERE. The composer owns the one bottom offset (max of the keyboard and the
+            // gesture bar) inside VoiceComposer; a second padding here is what made the two fight.
+            modifier = Modifier,
             streaming = streaming,
             onStop = {
                 request?.cancel()

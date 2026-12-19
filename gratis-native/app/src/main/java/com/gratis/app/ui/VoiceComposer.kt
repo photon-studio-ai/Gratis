@@ -347,13 +347,15 @@ fun VoiceComposer(
     // and no frame where the card is somewhere the keyboard is not. imePadding() is gone from the
     // caller for the same reason: it applied the whole inset in one frame, which is the 70 % jump the
     // owner measured on his recording.
+    // ONE BOTTOM OFFSET, READ LIVE. Not a learned maximum (that arrived a frame late and produced the
+    // second, 22 dp jump), and not the sum of two paddings (the caller applied the navigation bar while
+    // this applied the keyboard, which is what floated the bar mid-screen on the first frame). The
+    // keyboard's own animated inset is the single source of truth while it is up; the gesture bar's
+    // inset is the floor when it is down.
     val density = LocalDensity.current
     val imeHeightPx = WindowInsets.ime.getBottom(density)
-    var keyboardHeightDp by remember { mutableStateOf(0f) }
-    LaunchedEffect(imeHeightPx) {
-        val dp = with(density) { imeHeightPx.toDp().value }
-        if (dp > keyboardHeightDp) keyboardHeightDp = dp
-    }
+    val navHeightPx = WindowInsets.navigationBars.getBottom(density)
+    val bottomInsetDp = with(density) { maxOf(imeHeightPx, navHeightPx).toDp() }
     LaunchedEffect(focusTap) {
         if (focusTap > 0) {
             // ALWAYS drop the focus first, even if the field already has it: a focused field whose IME was
@@ -388,9 +390,7 @@ fun VoiceComposer(
         animationSpec = if (expanded) openSpec else closeSpec,
         label = "composer",
     )
-    // The composer's bottom padding follows the same 0..1 value but is CLAMPED at 1 so the 4 % settle
-    // never pushes the bar over the keyboard.
-    val keyboardPad = (keyboardHeightDp * progress.value.coerceIn(0f, 1f)).dp
+
     // Measured on the owner's screenshots: 55.5 dp at rest, 103.4 dp open. Integers keep it exact.
     val restHeightDp = 56f
     val openHeightDp = 103f
@@ -411,7 +411,7 @@ fun VoiceComposer(
     }
 
     Surface(
-        modifier = modifier.fillMaxWidth().padding(bottom = keyboardPad).testTag("composer_pill"),
+        modifier = modifier.fillMaxWidth().padding(bottom = bottomInsetDp).testTag("composer_pill"),
         shape = RoundedCornerShape(26.dp),
         color = Pill,
         border = BorderStroke(1.dp, PillBorder),
