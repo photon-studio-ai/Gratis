@@ -27,7 +27,7 @@ class ThemeTest {
     fun darkSchemeUsesTheWebAppsPageSurfaceAndAccent() {
         val scheme = gratisColorScheme(darkTheme = true)
         // v2: two measured levels now - #0A0A0A behind, #181818 panel in front. See ThemeColorTest.
-        assertEquals(0xFF0B0B0B.toInt(), scheme.background.toArgb())
+        assertEquals(0xFF0A0A0A.toInt(), scheme.background.toArgb())
         assertEquals(0xFF181818.toInt(), scheme.surface.toArgb())
         assertEquals(0xFF2F2F2D.toInt(), scheme.surfaceVariant.toArgb())
         assertEquals(0xFFC46141.toInt(), scheme.primary.toArgb())
