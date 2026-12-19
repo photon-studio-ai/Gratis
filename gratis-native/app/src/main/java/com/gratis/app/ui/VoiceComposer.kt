@@ -139,6 +139,17 @@ private enum class Mode { Idle, Recording, Transcribing }
 /** The composer's four states. Only keyboard events move them (see VoiceComposer). */
 private enum class ComposerState { COLLAPSED, EXPANDING, EXPANDED, COLLAPSING }
 
+/** M1: the input grows one line at a time up to six lines and then stops and scrolls. */
+internal const val COMPOSER_MAX_LINES = 6
+
+/**
+ * The height of the input box for a given number of text lines. Pure, so the unit tests can drive it:
+ * one line is the locked single-line height, every extra line adds exactly one line height, and it
+ * never exceeds [COMPOSER_MAX_LINES].
+ */
+internal fun composerFieldHeightDp(lines: Int, lineHeightDp: Float = 24f): Float =
+    lineHeightDp * lines.coerceIn(1, COMPOSER_MAX_LINES)
+
 /** A read-only view of the clamped 0..1 motion value, so every visual reads ONE number. */
 private class ClampedProgress(private val p: Float) {
     val value: Float get() = p
@@ -501,7 +512,15 @@ fun VoiceComposer(
 
     // Measured on the owner's screenshots: 55.5 dp at rest, 103.4 dp open. Integers keep it exact.
     val restHeightDp = 56f
-    val openHeightDp = 103f
+    // M2: a separate, slower-to-settle height for added or removed lines. It never runs during the
+    // keyboard morph because the morph uses progress, not this value.
+    var textLineCount by remember { mutableStateOf(1) }
+    val lineHeightDp = 24f
+    val openHeightDp by animateDpAsState(
+        targetValue = (79f + composerFieldHeightDp(textLineCount, lineHeightDp)).dp,
+        animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
+        label = "composer text lines",
+    )
 
     // THE KEYBOARD CLOSING IS THE BLUR. Android hides the keyboard without taking focus away, so a
     // Back press used to leave the card open on an empty field. Once the keyboard has actually been
@@ -549,7 +568,7 @@ fun VoiceComposer(
                     // inside the layout lambda keeps it out of composition.
                     .layout { measurable, constraints ->
                         val open = progress.value.coerceIn(0f, 1.05f)
-                        val heightPx = (restHeightDp + (openHeightDp - restHeightDp) * open).dp.roundToPx()
+                        val heightPx = (restHeightDp + (openHeightDp.value - restHeightDp) * open).dp.roundToPx()
                         val placeable = measurable.measure(
                             constraints.copy(minHeight = heightPx, maxHeight = heightPx)
                         )
@@ -601,11 +620,15 @@ fun VoiceComposer(
                         // NOT singleLine: that is what turns the keyboard's Enter key into a check
                         // mark. One visible line, sentence capitals, and the ordinary return arrow.
                         singleLine = false,
-                        maxLines = 1,
+                        // M1: up to six lines, then the field scrolls internally and the caret stays
+                        // visible. It was maxLines = 1, which is why typing or pressing Enter never
+                        // grew the box.
+                        maxLines = COMPOSER_MAX_LINES,
                         keyboardOptions = KeyboardOptions(
                             capitalization = KeyboardCapitalization.Sentences,
                             imeAction = ImeAction.Default
                         ),
+                        onTextLayout = { result -> textLineCount = result.lineCount },
                         modifier = Modifier
                             .fillMaxSize()
                             .focusRequester(focusRequester)
