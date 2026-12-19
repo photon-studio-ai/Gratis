@@ -30,8 +30,8 @@ object GratisPalette {
     // values are samples, not derivations: #0B0B0B at x 20 y 200 and #151515 at x 540 y 600 of
     // v2-01-home-dark.jpg. The panel's top edge is at 98.36 dp and its corner radius fits 27.6 dp
     // (circle fit, rmse 2.69 px over 76 rows).
-    val ShellDark = Color(0xFF0B0B0B)          // v2: the page BEHIND the panel
-    val PanelDark = Color(0xFF151515)          // v2: the panel itself
+    val ShellDark = Color(0xFF0A0A0A)          // v2: the page BEHIND the panel
+    val PanelDark = Color(0xFF181818)          // v2: the panel itself
     val HeaderPillDark = Color(0xFF2C2C2C)     // v2: the header's rounded pill buttons, 43.6-44.6 dp
     // The v2 composer is 56.3 dp tall (the old one was 52) and its voice control is a FILLED WHITE disc
     // 35.9 dp across, where the older references showed a grey disc.

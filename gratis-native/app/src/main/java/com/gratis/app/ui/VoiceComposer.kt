@@ -135,6 +135,9 @@ private val Muted = Color(0xFF8B8A85)
 
 private enum class Mode { Idle, Recording, Transcribing }
 
+/** The composer's four states. Only keyboard events move them (see VoiceComposer). */
+private enum class ComposerState { COLLAPSED, EXPANDING, EXPANDED, COLLAPSING }
+
 // ---------------------------------------------------------------------------
 // Speech: ONE source for both the live words and the loudness (onRmsChanged).
 // Nothing else touches the microphone, so nothing can steal it and freeze the bars.
@@ -362,7 +365,27 @@ fun VoiceComposer(
     // can never leave the field thinking it is focused while the keyboard is down.
     var focusTap by remember { mutableStateOf(0) }
     val imeVisible = WindowInsets.isImeVisible
-    val expanded = idle && (imeVisible || text.isNotBlank())
+    // FOUR STATES, DISCRETE EVENTS ONLY. The card used to derive "expanded" from the live keyboard
+    // height, so a late inset event during the close flipped it back to expanded for two frames - the
+    // double toggle the owner filmed. Now only a keyboard-show start and a keyboard-hide start move it,
+    // and every other event is ignored until the animation ends.
+    val composerState = remember { mutableStateOf(ComposerState.COLLAPSED) }
+    LaunchedEffect(imeVisible) {
+        val now = composerState.value
+        if (imeVisible) {
+            if (now == ComposerState.COLLAPSED) composerState.value = ComposerState.EXPANDING
+        } else {
+            if (now == ComposerState.EXPANDED || now == ComposerState.EXPANDING) {
+                // D: drop the focus in the SAME event, so the cursor cannot re-trigger an expand.
+                focus.clearFocus(force = true)
+                composerState.value = ComposerState.COLLAPSING
+            }
+        }
+    }
+    val state = composerState.value
+    val expanded = idle && (
+        state == ComposerState.EXPANDING || state == ComposerState.EXPANDED || text.isNotBlank()
+    )
     // THE KEYBOARD'S OWN HEIGHT IS THE MOTION. One value rises with the IME and drives the composer's
     // bottom edge, the card's height, the text glide and the pill wipe, so there is no second animation
     // and no frame where the card is somewhere the keyboard is not. imePadding() is gone from the
@@ -406,6 +429,19 @@ fun VoiceComposer(
     // THE KEYBOARD IS THE STATE, not focus. The owner's recording showed a blinking cursor in the
     // collapsed bar - a focused field with the keyboard down - and every tap then did nothing, because
     // Android does not raise the IME again for a field that already has focus.
+    // End-of-animation bookkeeping: Expanding -> Expanded, Collapsing -> Collapsed, and nothing else.
+    LaunchedEffect(progress.value, expanded) {
+        if (expanded && progress.value > 0.999f && composerState.value == ComposerState.EXPANDING) {
+            composerState.value = ComposerState.EXPANDED
+        }
+        if (!expanded && progress.value < 0.001f && composerState.value == ComposerState.COLLAPSING) {
+            composerState.value = ComposerState.COLLAPSED
+        }
+    }
+    // F: any COLLAPSING -> EXPANDING without a keyboard-show event is a bug; name it.
+    LaunchedEffect(state) {
+        android.util.Log.d("GratisMotionState", "state=" + state)
+    }
     val progress = animateFloatAsState(
         targetValue = if (expanded) 1f else 0f,
         animationSpec = if (expanded) openSpec else closeSpec,
