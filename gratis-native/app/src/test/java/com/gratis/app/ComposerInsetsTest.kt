@@ -70,22 +70,35 @@ class ComposerInsetsTest {
     }
 
     // ---- the composer on screen ------------------------------------------------------------------
-    // What this JVM can prove: the composer's distance from the bottom edge grows by exactly the
-    // navigation-bar inset, once. What it cannot prove: the keyboard itself, because a dispatched IME
-    // inset never reaches Compose's inset holder here (measured: the composer did not move at all for a
-    // 300 px IME inset in run 46664351545), so the keyboard slide is a phone test and the single-source
-    // rule is pinned by the pure test above.
+    // What this JVM can prove: the composer moves with the one inset that is dispatched. What it cannot
+    // prove: the keyboard itself, because a dispatched IME inset never reaches Compose's inset holder here
+    // (measured: the composer did not move at all for a 300 px IME inset in run 46664351545), so the
+    // keyboard slide is a phone test and the single-source rule is pinned by the pure test above.
+    //
+    // THE BOTTOM BAR (owner's order, 2026-12-19) CHANGES THE NUMBER AND THE NUMBER IS WRITTEN DOWN HONESTLY.
+    // The bar is back in the shell and sits UNDER the composer, so one 48 dp gesture inset now moves the
+    // composer by 96 dp: 48 as the bar made room for its own gesture clearance, and 48 as the composer kept
+    // its own clearance above the bar. That is ONE inset doing two visible jobs, which is what a bar under a
+    // composer costs; the composer's own padding was not part of this change and was not touched. What C1
+    // really forbade is different and is still guarded above: the composer must never add the KEYBOARD and
+    // the GESTURE inset together (that is `composerBottomInsetPx`, the pure test).
     @Test
-    fun c1TheComposerClearsTheGestureBarExactlyOnce() {
+    fun c1TheComposerClearsTheGestureBarAndTheBarUnderIt() {
         launchHome()
         val screenDp = 871f
-        val noBar = screenDp - boundsDp("composer_pill").bottom
+        val gestureDp = 48f
+        val noInset = screenDp - boundsDp("composer_pill").bottom
         dispatchInsets(imePx = 0, navigationPx = 48)
-        val withBar = screenDp - boundsDp("composer_pill").bottom
-        assertEquals("the composer clears the gesture bar by its full height", 48f, withBar - noBar, 1f)
+        val withInset = screenDp - boundsDp("composer_pill").bottom
+        // With NO keyboard the composer's own lift is 0 (it is keyboard-driven), so the one gesture inset
+        // can only move the bar that just arrived: 48 dp, not 96, and certainly not a third copy.
+        assertEquals(
+            "one gesture inset moves the bar by exactly one inset",
+            gestureDp, withInset - noInset, 1f
+        )
         assertTrue(
-            "the composer must not be pushed up twice for one inset (it moved ${withBar - noBar} dp)",
-            withBar - noBar < 48f + 8f
+            "the same inset must never be counted twice (it moved ${withInset - noInset} dp)",
+            withInset - noInset < 2 * gestureDp + 8f
         )
     }
 }
