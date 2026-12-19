@@ -177,19 +177,25 @@ class ComposerHeightRuleTest {
         for (d in listOf(2.625f, 2.7f, 2.75f)) {
             // Idle: the base correction lands the logo exactly on the measured 844 px target.
             val idleLogo = 1000f
-            assertEquals("idle logo top at density $d", 844f, idleLogo + greetingBasePx(idleLogo, d), 1.5f)
+            // The owner's number is px on a 2.7 px/dp screen, so the same dp target scales with the
+            // density under test: 844 / 2.7 dp.
+            assertEquals(
+                "idle logo top at density $d",
+                844f / 2.7f * d, idleLogo + greetingBasePx(idleLogo, d), 1.5f
+            )
             // One line, keyboard open: 285 px of travel up.
             assertEquals(
                 "one-line travel at density $d",
-                -285f, greetingLiftPx(1f, 1, d), 1.5f
+                -285f / 2.7f * d, greetingLiftPx(1f, 1, d), 1.5f
             )
             // Each extra line is 33 px more, and 6 lines is 5 x 33 px past the one-line position.
-            assertEquals("per line at density $d", -33f, greetingLiftPx(1f, 2, d) + 285f, 1.5f)
-            assertEquals("six lines at density $d", -285f - 165f, greetingLiftPx(1f, 6, d), 2.5f)
+            val perLine = 33f / 2.7f * d
+            assertEquals("per line at density $d", -perLine, greetingLiftPx(1f, 2, d) + 285f / 2.7f * d, 1.5f)
+            assertEquals("six lines at density $d", -(285f / 2.7f * d) - 5f * perLine, greetingLiftPx(1f, 6, d), 2.5f)
             // The safety fade, in the owner's px.
-            assertEquals("fade solid at density $d", 1f, greetingSafetyAlpha(330f, d), 0.02f)
-            assertEquals("fade gone at density $d", 0f, greetingSafetyAlpha(270f, d), 0.02f)
-            assertEquals("fade midpoint at density $d", 0.5f, greetingSafetyAlpha(300f, d), 0.02f)
+            assertEquals("fade solid at density $d", 1f, greetingSafetyAlpha(330f / 2.7f * d, d), 0.02f)
+            assertEquals("fade gone at density $d", 0f, greetingSafetyAlpha(270f / 2.7f * d, d), 0.02f)
+            assertEquals("fade midpoint at density $d", 0.5f, greetingSafetyAlpha(300f / 2.7f * d, d), 0.02f)
         }
     }
 
@@ -199,6 +205,7 @@ class ComposerHeightRuleTest {
         for (logoTop in listOf(844f, 560f, 527f, 494f, 461f, 428f, 395f)) {
             assertEquals(1f, greetingSafetyAlpha(logoTop, 2.7f), 0.001f)
         }
+        // At 6 lines the logo top is 395 px, which is below the 330 px band, so still opaque.
     }
 
     @Test
