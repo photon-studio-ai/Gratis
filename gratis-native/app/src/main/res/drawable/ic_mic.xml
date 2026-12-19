@@ -25,7 +25,7 @@
         android:strokeLineJoin="round" />
     <!-- U-shaped arc under the capsule -->
     <path
-        android:pathData="M2.4,10.4 v1.2 a9.6,7.6 0 0 0 19.2,0 v-1.2"
+        android:pathData="M3.1,10.4 v1.2 a8.9,7.6 0 0 0 17.8,0 v-1.2"
         android:strokeColor="#FFFFFFFF"
         android:strokeWidth="1.25"
         android:strokeLineCap="round" />

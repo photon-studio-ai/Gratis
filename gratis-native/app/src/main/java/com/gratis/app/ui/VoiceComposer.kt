@@ -139,6 +139,11 @@ private enum class Mode { Idle, Recording, Transcribing }
 /** The composer's four states. Only keyboard events move them (see VoiceComposer). */
 private enum class ComposerState { COLLAPSED, EXPANDING, EXPANDED, COLLAPSING }
 
+/** A read-only view of the clamped 0..1 motion value, so every visual reads ONE number. */
+private class ClampedProgress(private val p: Float) {
+    val value: Float get() = p
+}
+
 // ---------------------------------------------------------------------------
 // Speech: ONE source for both the live words and the loudness (onRmsChanged).
 // Nothing else touches the microphone, so nothing can steal it and freeze the bars.
@@ -430,11 +435,24 @@ fun VoiceComposer(
     // THE KEYBOARD IS THE STATE, not focus. The owner's recording showed a blinking cursor in the
     // collapsed bar - a focused field with the keyboard down - and every tap then did nothing, because
     // Android does not raise the IME again for a field that already has focus.
-    val progress = animateFloatAsState(
+    val rawProgress = animateFloatAsState(
         targetValue = if (expanded) 1f else 0f,
         animationSpec = if (expanded) openSpec else closeSpec,
         label = "composer",
     )
+    // P1.3: ONE-WAY PROGRESS. While the card is opening p may only rise, while it is closing it may only
+    // fall. A late inset or focus event therefore cannot reverse the motion for two frames - which is
+    // exactly the re-expand the owner recorded on every close.
+    var clampedP by remember { mutableStateOf(0f) }
+    val rising = expanded
+    val p = if (rising) maxOf(clampedP, rawProgress.value) else minOf(clampedP, rawProgress.value)
+    if (p != clampedP) {
+        if (!rising && p > clampedP) {
+            android.util.Log.e("GratisMotionState", "ILLEGAL RE-EXPAND p ${clampedP} -> ${p}", Throwable())
+        }
+        clampedP = p
+    }
+    val progress = ClampedProgress(p)
     // End-of-animation bookkeeping: Expanding -> Expanded, Collapsing -> Collapsed, and nothing else.
     LaunchedEffect(progress.value, expanded) {
         if (expanded && progress.value > 0.999f && composerState.value == ComposerState.EXPANDING) {
@@ -707,7 +725,7 @@ private fun VoiceModeDisc(onClick: () -> Unit, modifier: Modifier = Modifier) {
             // Measured bar heights: outer 6 px, then 20 px, centre 49 px, 4 px stroke, round caps.
             val bar = 1.45.dp.toPx()
             val gap = 2.55.dp.toPx()
-            val widths = floatArrayOf(0.12f, 0.41f, 1f, 0.41f, 0.12f)
+            val widths = floatArrayOf(0.09f, 0.31f, 0.75f, 0.31f, 0.09f)
             val total = widths.size * bar + (widths.size - 1) * gap
             var x = (size.width - total) / 2f
             val centre = size.height / 2f
