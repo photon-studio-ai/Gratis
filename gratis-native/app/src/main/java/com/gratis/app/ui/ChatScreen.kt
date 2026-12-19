@@ -119,12 +119,7 @@ fun ChatScreen(
     // A brand-new chat takes focus and opens the keyboard, as the owner's new-chat recording shows.
     // One-shot flags, cleared through onComposerAutoFocused so re-entering the chat does not steal focus.
     autoFocusComposer: Boolean = false,
-    onComposerAutoFocused: () -> Unit = {},
-    // THE SHELL NEEDS TO KNOW WHEN WORDS ARE ARRIVING (owner's order, 2026-12-19): the bottom bar slides
-    // away for the length of a reply so the conversation keeps the full height. This screen owns the only
-    // truth there is - its own `streaming` flag - so it reports that flag instead of the shell guessing
-    // from the message list.
-    onReplyStreamingChange: (Boolean) -> Unit = {}
+    onComposerAutoFocused: () -> Unit = {}
 ) {
         // G1: the greeting block is moved ONLY by translationY, computed from the card's current top
         // edge every time it is reported - it has no animator and no timer of its own.
@@ -143,11 +138,6 @@ fun ChatScreen(
         var cardProgress by remember { mutableStateOf(0f) }
         // E1: the card's POSITION fraction (0 idle, 1 open), reported every frame the card moves.
         var cardPosition by remember { mutableStateOf(0f) }
-        var textLines by remember { mutableStateOf(1) }
-        // F1: the greeting is placed against the owner's measured target, not against whatever the
-        // centred layout happens to produce: idle logo top 844 px, open one-line 560 px, and 33 px more
-        // up for every extra line. The idle logo top is measured once, so the correction is exact.
-        var idleLogoTopPx by remember { mutableStateOf(0f) }
         // D1: the card top of the ONE-LINE open state, measured once while the keyboard is up and the
         // text is a single line. Anything higher than this means the card is taller than one line.
         var oneLineOpenCardTopPx by remember { mutableStateOf(0f) }
@@ -175,13 +165,6 @@ fun ChatScreen(
     var attachmentImage by remember { mutableStateOf<ByteArray?>(null) }
     var attachmentImageMime by remember { mutableStateOf<String?>(null) }
     var streaming by remember { mutableStateOf(false) }
-    // One line out for the shell's bottom bar, one flag in from this screen's own stream: every place that
-    // starts or ends a reply already writes `streaming`, so reporting THAT flag keeps the bar's rule in one
-    // place instead of adding a second notion of "busy".
-    LaunchedEffect(streaming) { onReplyStreamingChange(streaming) }
-    // A chat that is gone cannot still be streaming. Leaving the route disposes this screen, and without
-    // this the bar would stay hidden on the screen that comes next.
-    DisposableEffect(Unit) { onDispose { onReplyStreamingChange(false) } }
     var request by remember { mutableStateOf<AgentRun?>(null) }
     var approvalMessage by remember { mutableStateOf("") }
     var approvalAction by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
@@ -509,22 +492,18 @@ fun ChatScreen(
             // C1: THE ONE-LINE RULE IS PURE TRAVEL, NOT A CENTRE FORMULA. With a one-line input the
             // greeting slides up by exactly 311 px (measured: text top 1066 -> 755) and keeps alpha 1
             // for every state; the fade only exists for a TALL card, further down.
-            // F1: everything here is in device px scaled from the owner's 2.7 px/dp measurements.
-            val pxPerDp = densityPx / 2.7f
-            if (cardPosition <= 0.001f && greetingTopPx > 0f && idleLogoTopPx == 0f) {
-                idleLogoTopPx = greetingTopPx
-            }
-            val targetIdleLogoTopPx = 844f * pxPerDp
-            val baseCorrectionPx = if (idleLogoTopPx > 0f) targetIdleLogoTopPx - idleLogoTopPx else 0f
-            val travelPx = -285f * pxPerDp * cardPosition
-            val perLinePx = -33f * pxPerDp * (textLines - 1).coerceIn(0, 5)
-            val greetingOffsetPx = baseCorrectionPx + travelPx + perLinePx
-            val logoTopAfterMove = if (greetingTopPx > 0f) {
-                greetingTopPx + greetingOffsetPx
-            } else 10000f
-            // F1: NO line-count fade any more. The only fade left is a safety net on the logo's own y:
-            // alpha 1 at/above 330 px, 0 at 270 px (the bottom of the top bar).
-            val greetingAlpha = com.gratis.app.ui.greetingSafetyAlpha(logoTopAfterMove, pxPerDp)
+            // E1: travel is 285 px (105 dp) from the locked idle position, driven by the card's
+            // POSITION fraction - the same number that moves the card's bottom edge - so idle is
+            // exactly the locked logo top and every open/close frame matches the card.
+            val travelDp = 285f / 2.7f
+            val travelOffsetPx = -travelDp * densityPx * cardPosition
+            // The fade exists ONLY for a card taller than one line, and then it depends only on where
+            // the logo is. A one-line card never fades, in any state, at any position.
+            val logoTopAfterMove = if (greetingTopPx > 0f) greetingTopPx + travelOffsetPx else 10000f
+            val cardTallerThanOneLine = oneLineOpenCardTopPx > 0f && cardTopPx > 0f &&
+                cardTopPx < oneLineOpenCardTopPx - 2f
+            val greetingAlpha = com.gratis.app.ui.oneLineGreetingAlpha(cardTallerThanOneLine, logoTopAfterMove)
+            val greetingOffsetPx = travelOffsetPx
             LaunchedEffect(greetingAlpha, greetingOffsetPx, cardTopPx) {
                 android.util.Log.d(
                     "GratisGreeting",
@@ -779,7 +758,6 @@ fun ChatScreen(
             onCardTop = { cardTopPx = it },
             onProgress = { cardProgress = it },
             onPosition = { cardPosition = it },
-            onTextLines = { textLines = it },
             // THE KEYBOARD MUST LIFT THE BOX. The app draws edge to edge (targetSdk 35), so the window is
             // not resized when the keyboard opens: without this padding the bar stayed behind it.
             // The bar must sit ABOVE the gesture bar (edge-to-edge) and above the keyboard.

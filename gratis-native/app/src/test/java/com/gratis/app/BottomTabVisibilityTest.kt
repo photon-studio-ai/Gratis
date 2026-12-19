@@ -1,12 +1,6 @@
-// Where the bottom tab bar is and is not allowed to appear.
-//
-// THE OWNER'S ORDER (2026-12-19): "the bottom navigation bar must stay in the app, BUT when the user sends
-// a message and the reply is streaming, the bar must slide away with an animation (out of the bottom) so
-// the chat gets the full height, and it must slide back in smoothly when streaming ends."
-//
-// So the bar is on the chat and on the four list screens, and the ONE thing that takes it away is a reply
-// that is still arriving. (The rule itself, including the keyboard case, is pinned without a device in
-// BottomBarVisibilityRuleTest; these tests check that the shell is actually wired to it.)
+// Where the bottom tab bar is allowed to appear, measured from the reference set:
+// reference 01 (home) and 04 to 09 (an open chat) show no bar at all, while 18 (Chats) and 22
+// (Projects) show it. These tests pin that rule so the bar cannot creep back onto the home screen.
 package com.gratis.app
 
 import androidx.activity.ComponentActivity
@@ -19,6 +13,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import com.gratis.app.ui.GratisApp
 import com.gratis.app.ui.theme.GratisTheme
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -37,36 +32,31 @@ class BottomTabVisibilityTest {
     }
 
     @Test
-    fun theHomeScreenCarriesTheBar() {
+    fun homeHasNoTabBar() {
         launch()
         compose.onNodeWithTag("home_root").assertIsDisplayed()
-        compose.onNodeWithTag("bottom_navigation").assertIsDisplayed()
+        compose.onAllNodesWithTag("bottom_navigation").assertCountEquals(0)
     }
 
-    // The whole point of the order: a reply that is arriving owns the height, so the bar is gone for as
-    // long as it is arriving, and it is back the moment the reply stops.
     @Test
-    fun aStreamingReplyTakesTheBarAwayAndStoppingBringsItBack() {
+    fun openChatHasNoTabBar() {
         launch()
-        compose.onNodeWithTag("chat_composer").performTextInput("Does the bar get out of the way")
+        compose.onNodeWithTag("chat_composer").performTextInput("Where is the tab bar")
         compose.onNodeWithTag("send_message").performClick()
         compose.waitForIdle()
-        // The offline reply is driven by a real word timer, so it is still arriving here - which is what
-        // ChatBatchBTest proves with this same stop control. If it had already finished, this test would
-        // be measuring the finished state instead.
-        compose.onNodeWithTag("stop_stream").assertIsDisplayed()
+        // The chat header title only exists once a chat is actually open, so this is not the home state.
+        compose.onNodeWithTag("screen_title").assertIsDisplayed()
+        compose.onAllNodesWithTag("message_user").assertCountEquals(1)
         compose.onAllNodesWithTag("bottom_navigation").assertCountEquals(0)
-
-        // Ending the reply slides the bar back in, so the bar returns to the tree.
-        compose.onNodeWithTag("stop_stream").performClick()
-        compose.waitForIdle()
-        compose.onNodeWithTag("bottom_navigation").assertIsDisplayed()
     }
 
-    // Every one of the other screens is still reachable through the drawer, exactly as before, and each
-    // of them carries the bar while nothing is streaming.
+    // v2 (references of 2026-12-05, study/screenshots-v2/): THE TAB BAR IS GONE from the shell.
+    // None of the five new references has one - the home screen, the chat, the drawer, Projects and
+    // Artifacts all reach their screens through the drawer - so the old claim "every list screen shows
+    // the tab bar" is no longer what the app is supposed to look like. What still has to be true is:
+    // every one of those screens is REACHABLE, and no tab bar is drawn anywhere.
     @Test
-    fun everyListScreenIsReachableAndCarriesTheBar() {
+    fun everyListScreenIsReachableAndNoTabBarIsDrawn() {
         launch()
 
         compose.onNodeWithTag("menu_button").performClick()
@@ -74,7 +64,6 @@ class BottomTabVisibilityTest {
         compose.onNodeWithTag("drawer_row_chats").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("chats_list_screen").assertIsDisplayed()
-        compose.onNodeWithTag("bottom_navigation").assertIsDisplayed()
 
         // C2, unchanged: the Chats list carries a BACK ARROW where the other screens carry the drawer
         // button, so the way out of it is that arrow, not the menu button.
@@ -86,7 +75,7 @@ class BottomTabVisibilityTest {
         compose.waitForIdle()
         compose.onNodeWithTag("projects_screen").assertIsDisplayed()
 
-        // C2, unchanged: Code and Artifacts are reached through the drawer, not through a bar.
+        // C2, unchanged: Code and Artifacts are reached through the drawer now, not through a bar.
         compose.onNodeWithTag("menu_button").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("drawer_row_code").performClick()
@@ -99,12 +88,13 @@ class BottomTabVisibilityTest {
         compose.waitForIdle()
         compose.onNodeWithTag("artifacts_screen").assertIsDisplayed()
 
-        // One bar in the shell, not one per screen.
-        compose.onAllNodesWithTag("bottom_navigation").assertCountEquals(1)
+        // The claim the new references actually make: no tab bar on any of them.
+        assertEquals("v2 draws no bottom tab bar on any screen", 0,
+            compose.onAllNodesWithTag("bottom_navigation").fetchSemanticsNodes().size)
     }
 
     @Test
-    fun theChatScreenCarriesTheBarWhileNothingIsStreaming() {
+    fun theChatScreenShowsNoTabBarEither() {
         launch()
         compose.onNodeWithTag("menu_button").performClick()
         compose.waitForIdle()
@@ -120,6 +110,6 @@ class BottomTabVisibilityTest {
         compose.onNodeWithTag("drawer_new_chat").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("chat_composer").assertIsDisplayed()
-        compose.onNodeWithTag("bottom_navigation").assertIsDisplayed()
+        compose.onAllNodesWithTag("bottom_navigation").assertCountEquals(0)
     }
 }

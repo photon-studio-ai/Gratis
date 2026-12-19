@@ -202,19 +202,6 @@ internal fun greetingTravelPx(positionFraction: Float, pxPerDp: Float = 2.7f): F
 internal fun oneLineGreetingAlpha(cardTallerThanOneLine: Boolean, logoTopY: Float): Float =
     if (!cardTallerThanOneLine) 1f else greetingLogoAlpha(logoTopY)
 
-/**
- * F1: the ONLY greeting fade left. It is a safety net on the logo's own y - 1 at or above 330 px,
- * 0 at or under 270 px - so the greeting can never sit under the top bar, and no line count, keyboard
- * state or progress value can ever fade it.
- */
-internal fun greetingSafetyAlpha(logoTopPx: Float, pxPerDp: Float): Float {
-    val start = 330f * pxPerDp
-    val end = 270f * pxPerDp
-    if (logoTopPx >= start) return 1f
-    if (logoTopPx <= end) return 0f
-    return (logoTopPx - end) / (start - end)
-}
-
 /** C1/C8: greeting text alpha from the logo's top edge: 1 at/below fadeStart, 0 at fadeEnd. */
 internal fun greetingLogoAlpha(logoTopY: Float, fadeStartY: Float = 400f, fadeEndY: Float = 270f): Float {
     if (logoTopY <= fadeEndY) return 0f
@@ -362,8 +349,6 @@ fun VoiceComposer(
     onCardTop: (Float) -> Unit = {},
     onProgress: (Float) -> Unit = {},
     onPosition: (Float) -> Unit = {},
-    // F1: the greeting rises 33 px per extra line, so the composer reports how many lines it holds.
-    onTextLines: (Int) -> Unit = {},
 ) {
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -492,9 +477,7 @@ fun VoiceComposer(
         lastImePx = imeHeightPx
     }
     if (insetShrinking) hideStarted = true
-    // F2/F5: isImeVisible stays true until the keyboard has GONE, which delayed the whole close clock.
-    // The live inset plus the "has started shrinking" flag is the only truth needed.
-    val keyboardVisible = imeHeightPx > 0 && !hideStarted
+    val keyboardVisible = (imeHeightPx > 0 && !hideStarted) || imeVisible
     // FOUR STATES, DISCRETE EVENTS ONLY. The card used to derive "expanded" from the live keyboard
     // height, so a late inset event during the close flipped it back to expanded for two frames - the
     // double toggle the owner filmed. Now only a keyboard-show start and a keyboard-hide start move it,
@@ -782,10 +765,7 @@ fun VoiceComposer(
                             capitalization = KeyboardCapitalization.Sentences,
                             imeAction = ImeAction.Default
                         ),
-                        onTextLayout = { result ->
-                            textLineCount = result.lineCount
-                            onTextLines(result.lineCount)
-                        },
+                        onTextLayout = { result -> textLineCount = result.lineCount },
                         modifier = Modifier
                             .fillMaxSize()
                             .focusRequester(focusRequester)
@@ -798,11 +778,24 @@ fun VoiceComposer(
                                         "Ask Gratis", color = Muted, fontSize = 16.sp,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     )
+                                } else if (!inBCard) {
+                                    // B4: keyboard hidden with text in the box. BasicTextField only
+                                    // clips, so the FIRST line is drawn here in the same style and at
+                                    // the same x as the placeholder, with "..." when there is more.
+                                    Text(
+                                        closedBarPreview(text), color = Fg, fontSize = 16.sp,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.testTag("composer_preview"),
+                                    )
                                 }
                                 // While the closed preview is shown the live field is invisible (its
                                 // own text would be clipped at the edge), and its caret is hidden with
                                 // it. In State B the live field draws itself exactly as before.
-                                Box(Modifier.fillMaxSize()) { inner() }
+                                Box(
+                                    Modifier.fillMaxSize().then(
+                                        if (!inBCard && text.isNotEmpty()) Modifier.alpha(0f) else Modifier
+                                    )
+                                ) { inner() }
                             }
                         },
                     )

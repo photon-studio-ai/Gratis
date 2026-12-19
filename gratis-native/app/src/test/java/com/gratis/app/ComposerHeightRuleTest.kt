@@ -8,7 +8,6 @@ import com.gratis.app.ui.composerIsStateB
 import com.gratis.app.ui.greetingAlphaFor
 import com.gratis.app.ui.greetingLogoAlpha
 import com.gratis.app.ui.oneLineGreetingAlpha
-import com.gratis.app.ui.greetingSafetyAlpha
 import com.gratis.app.ui.greetingTravelPx
 import com.gratis.app.ui.pillAlphaClose
 import com.gratis.app.ui.pillAlphaOpen
@@ -165,25 +164,5 @@ class ComposerHeightRuleTest {
         assertEquals(285f, greetingTravelPx(1f), 0.01f)
         assertEquals(142.5f, greetingTravelPx(0.5f), 0.01f)
         assertEquals(0f, greetingTravelPx(0f), 0.01f)
-    }
-
-    @Test
-    fun theGreetingNeverFadesForOneToSixLines() {
-        // F1: with 1..6 lines the logo top runs 560 -> 395 px, always below the 330 px safety band.
-        for (logoTop in listOf(844f, 560f, 527f, 494f, 461f, 428f, 395f)) {
-            assertEquals(1f, greetingSafetyAlpha(logoTop, 2.7f), 0.001f)
-        }
-        // The safety net itself: 1 at 330 px, 0 at 270 px, halfway between.
-        assertEquals(1f, greetingSafetyAlpha(330f, 2.7f), 0.001f)
-        assertEquals(0f, greetingSafetyAlpha(270f, 2.7f), 0.001f)
-        assertEquals(0.5f, greetingSafetyAlpha(300f, 2.7f), 0.02f)
-    }
-
-    @Test
-    fun theGreetingTravelMatchesTheOwnerMeasurement() {
-        // F1: travel 285 px at pPosition 1, 142.5 px at 0.5; each extra line lifts 33 px more.
-        assertEquals(285f, greetingTravelPx(1f), 0.01f)
-        assertEquals(142.5f, greetingTravelPx(0.5f), 0.01f)
-        assertEquals(33f, greetingTravelPx(1f, 2.7f) - 252f, 0.01f)
     }
 }
