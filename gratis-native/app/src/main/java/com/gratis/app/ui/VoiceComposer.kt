@@ -191,17 +191,14 @@ internal fun textSlideClose(q: Float): Float =
     lerpTable(q, floatArrayOf(0f, 0.22f, 0.50f, 0.68f, 0.82f, 0.92f, 0.97f, 1f),
         floatArrayOf(0f, 0.10f, 0.85f, 1.10f, 1.13f, 1.06f, 1.02f, 1.0f))
 
+/** E1: the greeting's travel in px from the card's position fraction (measured 285 px at 2.7 px/dp). */
+internal fun greetingTravelPx(positionFraction: Float, pxPerDp: Float = 2.7f): Float =
+    (285f / 2.7f) * pxPerDp * positionFraction.coerceIn(0f, 1f)
+
 /**
  * D1: the greeting's alpha. A one-line card NEVER fades - the value is 1 no matter what the logo's
  * measured y is. Only a card taller than one line consults the logo position.
  */
-/**
- * E1: the greeting's travel in device px, as a pure function of the card's position fraction.
- * Measured: 285 px up from the locked idle position (logo top 844 -> 560) on a 2.7 px/dp screen.
- */
-internal fun greetingTravelPx(positionFraction: Float, pxPerDp: Float = 2.7f): Float =
-    (285f / 2.7f) * pxPerDp * positionFraction.coerceIn(0f, 1f)
-
 internal fun oneLineGreetingAlpha(cardTallerThanOneLine: Boolean, logoTopY: Float): Float =
     if (!cardTallerThanOneLine) 1f else greetingLogoAlpha(logoTopY)
 
