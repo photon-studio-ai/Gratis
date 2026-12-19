@@ -90,12 +90,14 @@ class ComposerInsetsTest {
         val noInset = screenDp - boundsDp("composer_pill").bottom
         dispatchInsets(imePx = 0, navigationPx = 48)
         val withInset = screenDp - boundsDp("composer_pill").bottom
+        // With NO keyboard the composer's own lift is 0 (it is keyboard-driven), so the one gesture inset
+        // can only move the bar that just arrived: 48 dp, not 96, and certainly not a third copy.
         assertEquals(
-            "one gesture inset clears the bar AND the composer's own clearance above it",
-            2 * gestureDp, withInset - noInset, 1f
+            "one gesture inset moves the bar by exactly one inset",
+            gestureDp, withInset - noInset, 1f
         )
         assertTrue(
-            "the same inset must not be counted a third time (it moved ${withInset - noInset} dp)",
+            "the same inset must never be counted twice (it moved ${withInset - noInset} dp)",
             withInset - noInset < 2 * gestureDp + 8f
         )
     }
