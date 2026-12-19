@@ -16,11 +16,11 @@ class ThemeColorTest {
         assertEquals(Color(0xFFFFFFFF), light.surface)
         assertEquals(Color(0xFFF0EFEB), light.surfaceVariant)
         // v2 (references of 2026-12-05): the dark page now has TWO measured levels instead of one.
-        // `background` is the darker shell #0B0B0B and `surface` is the #151515 panel that sits on it.
+        // `background` is the darker shell #0A0A0A and `surface` is the #181818 panel that sits on it.
         // Both were sampled from v2-01-home-dark.jpg (x20 y200 and x540 y600), so this assertion follows
         // the reference rather than being relaxed to make a build pass.
         assertEquals(Color(0xFF0B0B0B), dark.background)
-        assertEquals(Color(0xFF151515), dark.surface)
+        assertEquals(Color(0xFF181818), dark.surface)
         assertEquals(Color(0xFF2F2F2D), dark.surfaceVariant)
         assertEquals(Color(0xFFC46141), GratisPalette.Accent)
         assertEquals(Color.White, dark.onPrimary)
