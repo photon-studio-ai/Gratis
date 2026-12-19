@@ -208,9 +208,8 @@ internal fun oneLineGreetingAlpha(cardTallerThanOneLine: Boolean, logoTopY: Floa
  * state or progress value can ever fade it.
  */
 internal fun greetingSafetyAlpha(logoTopPx: Float, pxPerDp: Float): Float {
-    // The owner's thresholds are DEVICE PIXELS on the 1080-wide screen, so they are compared as px.
-    val start = 330f
-    val end = 270f
+    val start = 330f * pxPerDp
+    val end = 270f * pxPerDp
     if (logoTopPx >= start) return 1f
     if (logoTopPx <= end) return 0f
     return (logoTopPx - end) / (start - end)
