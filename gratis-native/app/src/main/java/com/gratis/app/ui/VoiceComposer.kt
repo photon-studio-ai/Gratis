@@ -94,7 +94,9 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.Alignment
@@ -350,6 +352,9 @@ fun VoiceComposer(
             1f at 125
         }
     }
+    // MEASUREMENT HOOK: the waveform disc's screen Y, sampled once per frame by the log loop below.
+    // It is the same landmark the owner measures in his recordings (px from the top of the screen).
+    var discTopY by remember { mutableStateOf(0f) }
     val focusRequester = remember { FocusRequester() }
     var fieldFocused by remember { mutableStateOf(false) }
     // Every tap on the bar bumps this. The effect below is the ONE place that takes focus and raises the
@@ -406,6 +411,27 @@ fun VoiceComposer(
         animationSpec = if (expanded) openSpec else closeSpec,
         label = "composer",
     )
+
+    // FRAME LOG. withFrameNanos ticks once per rendered frame, which is the Choreographer callback the
+    // owner asked for, and it costs nothing while the loop is not running. It prints the disc's Y so the
+    // distance per frame can be read straight out of logcat on the phone, with no adb.
+    LaunchedEffect(expanded) {
+        val start = System.nanoTime()
+        var index = 0
+        while (index < 24) {
+            withFrameNanos { }
+            val ms = (System.nanoTime() - start) / 1_000_000
+            android.util.Log.d("GratisMotion", "f=$index t=${ms}ms y=${discTopY.toInt()} open=$expanded")
+            index++
+            if (ms > 600) break
+        }
+        kotlinx.coroutines.delay(50)
+        android.util.Log.d("GratisMotion", "settle50 y=${discTopY.toInt()} open=$expanded")
+        kotlinx.coroutines.delay(250)
+        android.util.Log.d("GratisMotion", "settle300 y=${discTopY.toInt()} open=$expanded")
+        kotlinx.coroutines.delay(700)
+        android.util.Log.d("GratisMotion", "settle1000 y=${discTopY.toInt()} open=$expanded")
+    }
 
     // Measured on the owner's screenshots: 55.5 dp at rest, 103.4 dp open. Integers keep it exact.
     val restHeightDp = 56f
@@ -564,7 +590,10 @@ fun VoiceComposer(
                             Icons.Filled.Stop, "Stop reply", primary = true, tag = "stop_stream",
                             onClick = onStop,
                         )
-                        text.isBlank() -> VoiceModeDisc(onClick = ::onMicTap)
+                        text.isBlank() -> VoiceModeDisc(
+                            onClick = ::onMicTap,
+                            modifier = Modifier.onGloballyPositioned { discTopY = it.boundsInRoot().top }
+                        )
                         else -> CircleButton(
                             Icons.Filled.ArrowUpward, "Send", primary = true, tag = "send_message",
                             onClick = { currentOnSend(text.trim()); text = "" },
@@ -626,9 +655,9 @@ fun VoiceComposer(
  * the bar at rest; once the user types, it becomes the send arrow. Tapping it starts the voice input.
  */
 @Composable
-private fun VoiceModeDisc(onClick: () -> Unit) {
+private fun VoiceModeDisc(onClick: () -> Unit, modifier: Modifier = Modifier) {
     Box(
-        Modifier
+        modifier
             .size(36.dp)
             .clip(CircleShape)
             .background(DiscWhite)
