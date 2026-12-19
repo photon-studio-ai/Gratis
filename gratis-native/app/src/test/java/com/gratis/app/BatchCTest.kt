@@ -118,9 +118,11 @@ class BatchCTest {
         compose.waitForIdle()
         compose.onNodeWithTag("projects_screen").assertIsDisplayed()
 
-        // v2: there is no tab bar to click, so the second destination is reached the way the new
-        // references reach it - through the drawer. The claim under test is unchanged: the header title
-        // and the body must change in the SAME frame, and both must be mid-animation together.
+        // The second destination is reached through the drawer, which is how every screen is opened on
+        // this route. The claim under test is unchanged: the header title and the body must change in the
+        // SAME frame, and both must be mid-animation together. (Since 2026-12-19 the bar is back in the
+        // shell, but a tab press also changes the route, so the tab-click half of this test would still be
+        // measuring the same transition; the drawer path is kept because it also proves the body.)
         compose.onNodeWithTag("menu_button").performClick()
         compose.waitForIdle()
         compose.mainClock.autoAdvance = false
@@ -146,11 +148,11 @@ class BatchCTest {
         openDrawer()
         compose.onNodeWithTag("drawer_row_projects").performClick()
         compose.waitForIdle()
-        // v2: there is no tab bar, so a screen's name can appear at most TWICE - the header title and
-        // the drawer's own row (a modal drawer stays composed while closed). What this test is really
-        // defending is that the BODY prints no heading of its own, which the Code check below proves
-        // with a zero count.
-        assertEquals("Projects appears only in the header and the drawer", 2, compose.onAllNodesWithText("Projects").fetchSemanticsNodes().size)
+        // 2026-12-19: the bar is back in the shell by the owner's order, so a screen's name can appear
+        // THREE times - the header title, the drawer's own row (a modal drawer stays composed while
+        // closed) and the bar's label. What this test is really defending is that the BODY prints no
+        // heading of its own, which the Code check below proves with a zero count.
+        assertEquals("Projects appears in the header, the drawer and the bar", 3, compose.onAllNodesWithText("Projects").fetchSemanticsNodes().size)
 
         compose.onNodeWithTag("menu_button").performClick()
         compose.waitForIdle()
@@ -158,13 +160,13 @@ class BatchCTest {
         compose.waitForIdle()
         assertEquals("the body no longer prints 'Workspace'", 0, compose.onAllNodesWithText("Workspace").fetchSemanticsNodes().size)
         compose.onNodeWithTag("screen_title").assertTextEquals("Code")
-        assertEquals("Code appears only in the header and the drawer", 2, compose.onAllNodesWithText("Code").fetchSemanticsNodes().size)
+        assertEquals("Code appears in the header, the drawer and the bar", 3, compose.onAllNodesWithText("Code").fetchSemanticsNodes().size)
 
         compose.onNodeWithTag("menu_button").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("drawer_row_artifacts").performClick()
         compose.waitForIdle()
-        assertEquals("Artifacts appears only in the header and the drawer", 2, compose.onAllNodesWithText("Artifacts").fetchSemanticsNodes().size)
+        assertEquals("Artifacts appears in the header, the drawer and the bar", 3, compose.onAllNodesWithText("Artifacts").fetchSemanticsNodes().size)
     }
 
     @Test
@@ -188,8 +190,8 @@ class BatchCTest {
         compose.onAllNodesWithText("New chat").assertCountEquals(0)
         compose.onAllNodesWithText("Show pinned only").assertCountEquals(0)
 
-        // v2: no tab bar exists anywhere any more (see BottomTabVisibilityTest), so the claim here is
-        // only that the composer does not follow the list around.
+        // The bar is back in the shell (2026-12-19), but this screen has no composer of its own: the
+        // composer belongs to the chat, so it must not follow the list around.
         compose.onAllNodesWithTag("chat_composer").assertCountEquals(0)
 
         // reference 18's field: 39.9 dp tall with its "Search" word starting at 60.61 dp; its rows sit
@@ -201,11 +203,11 @@ class BatchCTest {
         assertDp("chat row pitch", 61f, row.height, 2f)
     }
 
-    // v2: the old claim was about the tab bar's first frame. There is no tab bar in v2 at all, so the
-    // claim is now the one the new references do make: opening a chat from the drawer puts the home
-    // screen and its composer on screen, and no tab bar is drawn at any point.
+    // 2026-12-19: the old claim was "no tab bar at any point". The owner has ordered the bar back into
+    // the app, so the claim is now the opposite one, and this test proves the chat is still what it was:
+    // opening a chat from the drawer puts the home screen and its composer on screen, with the bar there.
     @Test
-    fun c2OpeningAChatFromTheDrawerShowsHomeAndNoTabBar() {
+    fun c2OpeningAChatFromTheDrawerShowsHomeWithTheTabBar() {
         clearStore()
         seed(haiku)
         launch()
@@ -224,7 +226,7 @@ class BatchCTest {
         compose.waitForIdle()
         compose.onNodeWithTag("home_root").assertIsDisplayed()
         compose.onNodeWithTag("chat_composer").assertIsDisplayed()
-        assertEquals("v2 draws no tab bar at all", 0,
+        assertEquals("the owner ordered the bar back into the shell", 1,
             compose.onAllNodesWithTag("bottom_navigation").fetchSemanticsNodes().size)
     }
 

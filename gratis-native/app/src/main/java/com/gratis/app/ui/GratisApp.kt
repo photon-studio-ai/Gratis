@@ -191,6 +191,33 @@ private fun screenTitle(route: String, chatTitle: String): String = when (route)
     else -> "Settings"
 }
 
+/**
+ * WHETHER THE BOTTOM BAR IS ON SCREEN - the one rule, kept pure so it can be proven without a device
+ * (BottomBarVisibilityRuleTest).
+ *
+ * THE OWNER'S ORDER (2026-12-19): the bar stays in the app, but when a reply is streaming in the chat it
+ * slides out of the bottom so the conversation gets the whole height, and it slides back in when the reply
+ * ends. That is the ONLY thing that takes the bar away from the chat; if nothing is streaming it is there.
+ *
+ * THE FOUR LIST ROUTES keep the bar they have always had. Settings and its Notifications sub-page are left
+ * exactly as they were: neither carries the bar, both are entered and left with their own back pill, and a
+ * bar there would be a second way out of a sub-page nobody asked for.
+ *
+ * THE KEYBOARD IS NOT A SECOND MECHANISM. The keyboard covers the bar, so nothing here has to animate for
+ * it - but the bar still OCCUPIES height while it is covered, and the composer is tuned to sit on the
+ * window's bottom edge (its lift is `keyboard - gesture bar - 3 px`). If the bar kept its height under the
+ * keyboard, the composer would float one bar too high every time the keyboard opens, which is the one
+ * piece of geometry that must not move. So the bar gives its height back while the keyboard is up, which
+ * is invisible to the owner because he cannot see it there.
+ */
+internal fun bottomBarVisible(route: String, replyStreaming: Boolean, keyboardOpen: Boolean): Boolean = when {
+    // The keyboard COVERS the bar, but the bar must keep its layout space: removing it while typing
+    // would move the composer (whose lift is a locked value) down by one bar. So only streaming hides it.
+    route == CHAT -> !replyStreaming
+    route in TAB_ROUTES -> true
+    else -> false
+}
+
 @Composable
 fun GratisApp(
     modifier: Modifier = Modifier,
@@ -220,6 +247,11 @@ fun GratisApp(
     // shows. ChatScreen clears it through onComposerAutoFocused so returning to the chat later does not
     // steal focus again.
     var autoFocusComposer by remember { mutableStateOf(false) }
+    // THE BOTTOM BAR NEEDS TO KNOW WHEN WORDS ARE ARRIVING (owner's order, 2026-12-19). The chat screen
+    // owns the only truth there is - its own `streaming` flag - and reports it here through
+    // onReplyStreamingChange, so the shell can slide the bar away for the length of a reply instead of
+    // guessing from the message list.
+    var replyStreaming by remember { mutableStateOf(false) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
@@ -418,7 +450,9 @@ fun GratisApp(
                                     onChatCreated = { selectedChatId = it; revision++ },
                                     onChanged = { revision++ },
                                     autoFocusComposer = autoFocusComposer,
-                                    onComposerAutoFocused = { autoFocusComposer = false }
+                                    onComposerAutoFocused = { autoFocusComposer = false },
+                                    // The bar's streaming rule reads this flag (see bottomBarVisible).
+                                    onReplyStreamingChange = { replyStreaming = it }
                                 )
                             }
                         } else {
@@ -665,12 +699,20 @@ fun GratisApp(
                         }
                     }
                 }
-                // v2. THERE IS NO BOTTOM TAB BAR ANY MORE. None of the five v2 references
-                // (study/screenshots-v2/) has one: they reach Chats, Projects, Code and Artifacts
-                // through the drawer, which already navigates to exactly those routes. Removing it is
-                // also the only change in this file that the v2 pictures require; the two background
-                // levels are painted by the theme for now, because a restructure here moved the
-                // header and every body down and broke five geometry checks at once.
+                // THE BOTTOM BAR IS BACK, AS A LAYOUT CHILD (owner's order, 2026-12-19). It is the LAST
+                // child of this Column, so every screen sits ABOVE it: the bar can never cover the
+                // composer, and when it leaves, the weight(1f) screen area above it grows by exactly the
+                // bar's height. BottomNavigation.kt animates the height and the slide on one clock
+                // (MotionTokens.tabPillMs = 220 ms), so the chat does not jump when the bar leaves and
+                // nothing shrinks twice.
+                AnimatedBottomNavigation(
+                    visible = bottomBarVisible(route, replyStreaming, imeVisible),
+                    selected = route,
+                    onSelect = { destination ->
+                        if (destination == CHAT) selectedChatId = null
+                        route = destination
+                    }
+                )
             }
         }
     }

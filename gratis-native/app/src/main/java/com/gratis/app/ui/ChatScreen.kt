@@ -119,7 +119,12 @@ fun ChatScreen(
     // A brand-new chat takes focus and opens the keyboard, as the owner's new-chat recording shows.
     // One-shot flags, cleared through onComposerAutoFocused so re-entering the chat does not steal focus.
     autoFocusComposer: Boolean = false,
-    onComposerAutoFocused: () -> Unit = {}
+    onComposerAutoFocused: () -> Unit = {},
+    // THE SHELL NEEDS TO KNOW WHEN WORDS ARE ARRIVING (owner's order, 2026-12-19): the bottom bar slides
+    // away for the length of a reply so the conversation keeps the full height. This screen owns the only
+    // truth there is - its own `streaming` flag - so it reports that flag instead of the shell guessing
+    // from the message list.
+    onReplyStreamingChange: (Boolean) -> Unit = {}
 ) {
         // G1: the greeting block is moved ONLY by translationY, computed from the card's current top
         // edge every time it is reported - it has no animator and no timer of its own.
@@ -165,6 +170,13 @@ fun ChatScreen(
     var attachmentImage by remember { mutableStateOf<ByteArray?>(null) }
     var attachmentImageMime by remember { mutableStateOf<String?>(null) }
     var streaming by remember { mutableStateOf(false) }
+    // One line out for the shell's bottom bar, one flag in from this screen's own stream: every place that
+    // starts or ends a reply already writes `streaming`, so reporting THAT flag keeps the bar's rule in one
+    // place instead of adding a second notion of "busy".
+    LaunchedEffect(streaming) { onReplyStreamingChange(streaming) }
+    // A chat that is gone cannot still be streaming. Leaving the route disposes this screen, and without
+    // this the bar would stay hidden on the screen that comes next.
+    DisposableEffect(Unit) { onDispose { onReplyStreamingChange(false) } }
     var request by remember { mutableStateOf<AgentRun?>(null) }
     var approvalMessage by remember { mutableStateOf("") }
     var approvalAction by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
