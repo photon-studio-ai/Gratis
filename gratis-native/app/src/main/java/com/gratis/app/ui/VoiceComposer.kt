@@ -516,8 +516,11 @@ fun VoiceComposer(
     val bottomInsetDp = with(density) { maxOf(imeHeightPx, navHeightPx).toDp() }
     // What the card must be lifted by: the keyboard's CURRENT height above the gesture bar, in px, read
     // every frame. 0 while the keyboard is down, so the resting bar sits exactly where it has always sat.
-    // E3: the card's bottom edge sits 48 dp above the keyboard's own top edge, every frame.
-    val liftPx = (imeHeightPx - 48f * density.density).coerceAtLeast(0f)
+    // E3: the card's bottom edge sits 48 px above the keyboard's top edge, every frame. The card is
+    // laid out above the GESTURE BAR already, so the lift is (keyboard height - gesture bar - 48 px).
+    // Subtracting only 48 px left the card 1 gesture bar too low, which is why its bottom row was
+    // drawn behind the keyboard on the phone.
+    val liftPx = (imeHeightPx - navHeightPx - 48f).coerceAtLeast(0f)
     // E1: one fraction for the greeting. It is the card's POSITION, not its height - the height has
     // its own (much longer) close clock, which is why the greeting used to lag 8 frames behind.
     var maxLiftPx by remember { mutableStateOf(1f) }
