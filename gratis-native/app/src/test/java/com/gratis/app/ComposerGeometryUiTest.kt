@@ -245,7 +245,7 @@ class ComposerGeometryUiTest {
     }
 
     // B2. THE CARD'S HEIGHT IS ITS CONTENT, IN BOTH DIRECTIONS. One line is 287 px, every extra line is
-    // +66 px, six is the ceiling (617 px), and DELETING lines walks the SAME 66 px step back down. Ours
+    // +66 px, SEVEN is the ceiling (683 px), and DELETING lines walks the SAME 66 px step back down. Ours
     // stayed at the six-line height with 0-3 lines inside it for 140+ frames, because the height waited for
     // a layout callback that did not arrive while the field was clamped. The count is measured from the text.
     @Test
@@ -256,8 +256,9 @@ class ComposerGeometryUiTest {
         fun heightPx() = boundsDp("composer_pill").height * pxPerDp
 
         // UP: one line at a time, each step exactly 66 px on the owner's screen.
+        // D2: the ceiling is SEVEN lines now, so the walk goes all the way to it.
         var previousPx = 0f
-        for (lines in 1..6) {
+        for (lines in 1..com.gratis.app.ui.COMPOSER_MAX_LINES) {
             compose.onNodeWithTag("chat_composer").performTextClearance()
             compose.onNodeWithTag("chat_composer")
                 .performTextInput((1..lines).joinToString("\n") { "line $it" })
@@ -269,7 +270,7 @@ class ComposerGeometryUiTest {
         }
 
         // DOWN: the same curve backwards, with the SAME 66 px step, so deleting shrinks the card.
-        for (lines in 5 downTo 1) {
+        for (lines in com.gratis.app.ui.COMPOSER_MAX_LINES - 1 downTo 1) {
             compose.onNodeWithTag("chat_composer").performTextClearance()
             compose.onNodeWithTag("chat_composer")
                 .performTextInput((1..lines).joinToString("\n") { "line $it" })
@@ -280,7 +281,7 @@ class ComposerGeometryUiTest {
             previousPx = height
         }
 
-        // EMPTY: one line's worth of card again - never the six-line height.
+        // EMPTY: one line's worth of card again - never the maximum height.
         compose.onNodeWithTag("chat_composer").performTextClearance()
         compose.waitForIdle()
         assertEquals("empty box height px", 287f, heightPx(), 2f)
@@ -613,7 +614,7 @@ class ComposerGeometryUiTest {
         )
     }
 
-    // ITEM 13. Enter makes a NEW LINE and does not send, and a 200-line paste is clamped to the six-line
+    // ITEM 13. Enter makes a NEW LINE and does not send, and a 200-line paste is clamped to the seven-line
     // card. Sending would clear the box and drop the card back to 155 px, so the height IS the proof.
     @Test
     fun item13EnterAddsALineAndTwoHundredPastedLinesClampAtSix() {
@@ -633,8 +634,8 @@ class ComposerGeometryUiTest {
         compose.onNodeWithTag("chat_composer").performTextInput("\n" + (1..200).joinToString("\n") { "line $it" })
         compose.waitForIdle()
         assertNear(
-            617f / pxPerDp, boundsDp("composer_pill").height,
-            "200 pasted lines clamp to the six-line card dp (287 + 5 x 66 px)"
+            683f / pxPerDp, boundsDp("composer_pill").height,
+            "200 pasted lines clamp to the seven-line card dp (287 + 6 x 66 px)"
         )
     }
 }

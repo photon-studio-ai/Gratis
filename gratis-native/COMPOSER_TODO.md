@@ -5,7 +5,7 @@
 Measured on the owner's 1080 px screen (he writes dp = px / 2.7; the phone renders 1 dp = 2.75 px).
 Status: OPEN / DONE <commit> (CI <run id> green).
 
-- [ ] **D1. The card must shrink. B2 IS STILL NOT FIXED.** After 6 lines the card stayed at a 611 px FILL
+- [x] **D1. The card must shrink. B2 IS STILL NOT FIXED.** DONE `dcfa69a` (CI 50626520345 green) After 6 lines the card stayed at a 611 px FILL
   for about 28 s (his frames 301-990) with only 0 to 4 lines inside it. Rule: outer height = 287 px
   (106.3 dp) at 1 line, then +66 px (24.4 dp) per extra line: 2 = 353, 3 = 419, 4 = 485, 5 = 551,
   6 = 617, 7 = 683 px (253 dp). Every VISUAL line counts, including wrapped lines and the empty line after

@@ -42,13 +42,23 @@ class ComposerHeightRuleTest {
     }
 
     @Test
-    fun sixLinesAreTheMaximum() {
-        assertEquals(24f * COMPOSER_MAX_LINES, composerFieldHeightDp(6), 0.001f)
+    fun theMaximumLineCountIsSeven() {
+        // D2: the owner's reference stops growing at SEVEN lines, so the ceiling is seven and the field is
+        // 24 dp x 7 = 168 dp tall at the maximum (462 px on his screen).
+        assertEquals(7, COMPOSER_MAX_LINES)
+        assertEquals(24f * COMPOSER_MAX_LINES, composerFieldHeightDp(COMPOSER_MAX_LINES), 0.001f)
+        assertEquals(168f, composerFieldHeightDp(COMPOSER_MAX_LINES), 0.001f)
+        assertEquals(
+            "the seven-line card px", 683f,
+            composerCardHeightDp(COMPOSER_MAX_LINES) * com.gratis.app.ui.COMPOSER_PX_PER_DP, 0.5f
+        )
     }
 
     @Test
     fun twentyLinesStillGiveTheMaximum() {
-        assertEquals(composerFieldHeightDp(6), composerFieldHeightDp(20), 0.001f)
+        assertEquals(
+            composerFieldHeightDp(COMPOSER_MAX_LINES), composerFieldHeightDp(20), 0.001f
+        )
     }
 
     @Test
@@ -59,8 +69,9 @@ class ComposerHeightRuleTest {
             val line = 24f * scale
             assertEquals(line, composerFieldHeightDp(1, line), 0.001f)
             assertEquals(line * 3f, composerFieldHeightDp(3, line), 0.001f)
-            assertEquals(line * 6f, composerFieldHeightDp(6, line), 0.001f)
-            assertEquals(line * 6f, composerFieldHeightDp(30, line), 0.001f)
+            // D2: the ceiling is seven lines, so the maximum is 7 line heights, not 6.
+            assertEquals(line * COMPOSER_MAX_LINES, composerFieldHeightDp(COMPOSER_MAX_LINES, line), 0.001f)
+            assertEquals(line * COMPOSER_MAX_LINES, composerFieldHeightDp(30, line), 0.001f)
         }
     }
 
@@ -287,8 +298,8 @@ class ComposerHeightRuleTest {
             com.gratis.app.ui.COMPOSER_TEXT_BOTTOM_SLACK_DP, 0.001f
         )
         assertTrue("the slack under the text went negative", com.gratis.app.ui.COMPOSER_TEXT_BOTTOM_SLACK_DP > 0f)
-        // The viewport is the six-line height, 396 px, and that is what B3 clips the text to.
-        assertEquals(396f, com.gratis.app.ui.COMPOSER_VIEWPORT_PX, 0.01f)
+        // D2: the viewport is the SEVEN-line height, 462 px = 171 dp, and that is what B3 clips the text to.
+        assertEquals(462f, com.gratis.app.ui.COMPOSER_VIEWPORT_PX, 0.01f)
         // The bottom row is 28 + 99 + 28 = 155 px, the same height as the closed bar.
         assertEquals(155f, com.gratis.app.ui.COMPOSER_BOTTOM_ROW_DP * com.gratis.app.ui.COMPOSER_PX_PER_DP, 0.5f)
     }
@@ -302,18 +313,18 @@ class ComposerHeightRuleTest {
         val line = 66f
         val viewport = com.gratis.app.ui.COMPOSER_VIEWPORT_PX
         val caret = 66f
-        assertEquals(396f, viewport, 0.01f)
+        assertEquals(462f, viewport, 0.01f)
 
-        // Six lines or fewer: nothing has scrolled, so the caret keeps its own line's top.
-        for (caretLine in 0..5) {
+        // Seven lines or fewer: nothing has scrolled, so the caret keeps its own line's top.
+        for (caretLine in 0 until com.gratis.app.ui.COMPOSER_MAX_LINES) {
             assertEquals(
                 "caret on line $caretLine", caretLine * line,
                 com.gratis.app.ui.composerCaretTopPx(caretLine * line, caretLine, line, viewport, caret), 0.01f
             )
         }
-        // Seven or more: the caret's line is the LAST visible one, so it sits at the bottom of the viewport
-        // and never leaves it - never on top of the plus, never below the words.
-        for (caretLine in 6..40) {
+        // Past the ceiling: the caret's line is the LAST visible one, so it sits at the bottom of the
+        // viewport and never leaves it - never on top of the plus, never below the words.
+        for (caretLine in com.gratis.app.ui.COMPOSER_MAX_LINES..40) {
             val top = com.gratis.app.ui.composerCaretTopPx(caretLine * line, caretLine, line, viewport, caret)
             assertEquals("caret on line $caretLine sits at the viewport bottom", viewport - caret, top, 0.01f)
             assertTrue("caret on line $caretLine escaped the viewport: $top", top in 0f..(viewport - caret))
@@ -529,7 +540,13 @@ class ComposerHeightRuleTest {
         // Density 2.75 is the owner's phone, which is the only place a PX number means anything.
         for (lines in 1..COMPOSER_MAX_LINES) {
             val liftPx = -greetingLiftPx(0f, lines, 2.75f, hasText = true)
-            assertEquals("lift at $lines lines", 66f * (lines - 1), liftPx, 0.5f)
+            // ITEM 2, LOCKED BY THE OWNER AND UNCHANGED BY D2: the logo never rises above 330 px of the
+            // screen, so past the line that reaches that floor the lift stops instead of asking for more.
+            // The floor is reached at seven lines (844 - 66 x 6 = 448, then the last step to 382 stays
+            // under 514 px of lift), and from there the lift is the FLOOR, not 66 px per line.
+            val wanted = 66f * (lines - 1)
+            val capped = minOf(wanted, 844f - 330f)
+            assertEquals("lift at $lines lines", capped, liftPx, 0.5f)
             val logoTopPx = 844f - liftPx
             assertTrue("logo top at $lines lines is $logoTopPx, below the 330 px floor", logoTopPx >= 330f)
         }
@@ -667,8 +684,8 @@ class ComposerHeightRuleTest {
             val lineHeightDp = 16f * 1.5f * scale
             assertEquals("one line at scale $scale", 24f * scale, composerFieldHeightDp(1, lineHeightDp), 0.001f)
             assertEquals(
-                "six lines at scale $scale",
-                144f * scale, composerFieldHeightDp(6, lineHeightDp), 0.001f
+                "seven lines at scale $scale",
+                24f * scale * COMPOSER_MAX_LINES, composerFieldHeightDp(COMPOSER_MAX_LINES, lineHeightDp), 0.001f
             )
             // Every card keeps its chrome on top of the field, so the field is never taller than the card.
             for (lines in 1..COMPOSER_MAX_LINES) {
@@ -677,7 +694,9 @@ class ComposerHeightRuleTest {
                 assertTrue("card $card < field $field at scale $scale", card > field)
             }
         }
-        // A 200-line paste is clamped to six lines by the field's own rule, so it cannot overflow the card.
-        assertEquals(composerFieldHeightDp(6), composerFieldHeightDp(200), 0.001f)
+        // A 200-line paste is clamped to the maximum by the field's own rule, so it cannot overflow the card.
+        assertEquals(
+            composerFieldHeightDp(COMPOSER_MAX_LINES), composerFieldHeightDp(200), 0.001f
+        )
     }
 }

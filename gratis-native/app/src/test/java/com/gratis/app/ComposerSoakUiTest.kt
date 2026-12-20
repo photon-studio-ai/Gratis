@@ -174,7 +174,7 @@ class ComposerSoakUiTest {
             )
         }
 
-        // "Hi" then twenty Enters: the box grows and then holds six lines while the text scrolls.
+        // "Hi" then twenty Enters: the box grows and then holds the maximum while the text scrolls.
         compose.onNodeWithTag("chat_composer").performTextInput("Hi")
         checkStep("after Hi", 1)
         for (i in 1..20) {
@@ -296,8 +296,8 @@ class ComposerSoakUiTest {
                     }
                 }
                 // The card's height is EXACTLY what it was before the first tap: a tap may not grow it,
-                // shrink it or slide it. Its absolute value is item 2's business (a box with text keeps its
-                // full height; an empty one is the 155 px bar), so the comparison is before against after.
+                // shrink it or slide it. Its absolute value is the card-height rule's business (a box with
+                // text keeps its full height; an empty one is the 155 px bar), so this compares before to after.
                 assertEquals(
                     "the card changed height after the taps (keyboard up=$up, $lines lines)",
                     heightBeforePx, cardHeightPx(), 1f
@@ -306,7 +306,7 @@ class ComposerSoakUiTest {
         }
         // The final state of a tap is the card with the keyboard up. The last grid point was six lines
         // with the keyboard down, so the card that comes back is the FULL six-line card the text needs
-        // (617 px) - not the 155 px bar, which would mean the text had been lost or the box had folded.
+        // (683 px at the seven-line ceiling) - not the 155 px bar, which would mean the text had been lost.
         setComposer(up = true)
         compose.waitForIdle()
         assertEquals(
@@ -353,20 +353,21 @@ class ComposerSoakUiTest {
         setComposer(up = true)
         assertEquals("open: one-line card", 287f, cardHeightPx(), 2f)
 
-        // 2. TYPE 6+ LINES: eight lines still take the six-line card, and the whole text is kept.
+        // 2. TYPE 6+ LINES: eight lines take the SEVEN-line card (D2 raised the ceiling), and the whole
+        // text is kept - the text past the seventh line scrolls inside the viewport.
         val eight = (1..8).joinToString("\n") { "line $it" }
         compose.onNodeWithTag("chat_composer").performTextInput(eight)
         compose.waitForIdle()
-        assertEquals("8 lines clamp to the six-line card", 617f, cardHeightPx(), 2f)
+        assertEquals("8 lines clamp to the seven-line card", 683f, cardHeightPx(), 2f)
         assertEquals("the field keeps the whole text", eight, layout().layoutInput.text.text)
 
         // 3. CLOSE WITH TEXT: the card keeps its FULL height - no shrink, no ellipsis.
         setComposer(up = false)
-        assertEquals("closed with text keeps its full height", 617f, cardHeightPx(), 2f)
+        assertEquals("closed with text keeps its full height", 683f, cardHeightPx(), 2f)
 
         // 4. REOPEN: full height again, and the caret is at the END of the text.
         setComposer(up = true)
-        assertEquals("reopened at full height", 617f, cardHeightPx(), 2f)
+        assertEquals("reopened at full height", 683f, cardHeightPx(), 2f)
         // The caret's position is the field's own selection, read from the semantics node the way the
         // platform does (the layout result carries no selection).
         val node = compose.onNodeWithTag("chat_composer", useUnmergedTree = true).fetchSemanticsNode()

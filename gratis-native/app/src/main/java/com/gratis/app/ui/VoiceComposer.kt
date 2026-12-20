@@ -323,10 +323,14 @@ internal const val COMPOSER_LINE_TWEEN_MS = 140
 /** ITEM 3/4: the open motion is 250 ms from wherever the card is now, so a reverse always ends under 300 ms. */
 internal const val COMPOSER_OPEN_MS = 250
 
-/** M1: the input grows one line at a time up to six lines and then stops and scrolls. */
-internal const val COMPOSER_MAX_LINES = 6
+/**
+ * D2: the input grows one line at a time up to SEVEN lines and then stops and scrolls. The owner's reference
+ * stops growing at the seventh line (its fill is 679 px and its top edge sits at y 842), so the ceiling is
+ * seven and not six.
+ */
+internal const val COMPOSER_MAX_LINES = 7
 
-/** B3: the tallest the field may ever be - six lines, 396 px - so a longer text scrolls inside it. */
+/** D2: the tallest the field may ever be - seven lines, 462 px = 171 dp - so a longer text scrolls in it. */
 internal const val COMPOSER_VIEWPORT_PX = COMPOSER_LINE_STEP_PX * COMPOSER_MAX_LINES
 
 /**
@@ -502,7 +506,9 @@ internal const val GREETING_FADE_START_DP = 330f / 2.7f
  */
 internal fun greetingLiftPx(position: Float, lines: Int, density: Float, hasText: Boolean = false): Float {
     val p = position.coerceIn(0f, 1f)
-    val extra = (lines - 1).coerceIn(0, 5).toFloat()
+    // D2: the extra-line count follows the ceiling. It was a literal 5 (six lines) and would have frozen
+    // the greeting at six lines while the card grew to seven.
+    val extra = (lines - 1).coerceIn(0, COMPOSER_MAX_LINES - 1).toFloat()
     // Open step 33 px (locked, 33 / 2.7 as before) blends into the closed-with-text step 66 px, which is
     // 66 / 2.75 so the screen really shows 66.
     val openStepDp = GREETING_PER_LINE_DP
