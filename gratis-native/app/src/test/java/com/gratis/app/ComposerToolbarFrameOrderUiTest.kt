@@ -83,8 +83,13 @@ class ComposerToolbarFrameOrderUiTest {
     /** Every frame on which something asked the toolbar to show - must stay empty (the anchor is gone). */
     private val showFrames = mutableListOf<Int>()
 
-    /** One 24 fps frame of the owner's recording. */
-    private val frameMs = 1000f / 24f
+    /**
+     * One 24 fps frame of the owner's recording, 1000 / 24 = 41.7 ms. It is a Long because
+     * `mainClock.advanceTimeBy` takes milliseconds as a Long; CI 50637735250 caught the Float and refused
+     * to compile the test. 42 ms is the same 41.7 ms rounded up, which is the step the owner's own close
+     * table uses for frame 1.
+     */
+    private val frameMs = 42L
 
     private val fakeToolbar = object : TextToolbar {
         override var status: TextToolbarStatus = TextToolbarStatus.Hidden
