@@ -247,4 +247,21 @@ class ComposerHeightRuleTest {
         // Clamped, so a 1.02 settle can never overshoot the radius.
         assertEquals(66f / 2.7f, composerRadiusDp(1.2f), 0.01f)
     }
+
+    @Test
+    fun item0TheOwnersPxAreConvertedWithThePhonesRealDensity() {
+        // The phone reports 440 dpi, so Android renders 1 dp = 2.75 px. The owner writes px / 2.7.
+        // His own two measurements prove which factor the screen obeys: 56 dp -> 154 px, 103 dp -> 283 px.
+        assertEquals(2.75f, com.gratis.app.ui.COMPOSER_PX_PER_DP, 0.0001f)
+        assertEquals(154f, 56f * com.gratis.app.ui.COMPOSER_PX_PER_DP, 0.1f)
+        assertEquals(283f, 103f * com.gratis.app.ui.COMPOSER_PX_PER_DP, 0.5f)
+        // The two outer-edge targets: 44 px = 16 dp exactly, and the 47 px clearance = 17.09 dp.
+        assertEquals(16f, com.gratis.app.ui.composerDpFromPx(com.gratis.app.ui.COMPOSER_SIDE_INSET_PX), 0.01f)
+        assertEquals(17.09f, com.gratis.app.ui.composerDpFromPx(com.gratis.app.ui.COMPOSER_BOTTOM_GAP_PX), 0.01f)
+        // The gap may never be written twice: one constant, inside the reference's 46-48 px band.
+        assertTrue(
+            com.gratis.app.ui.COMPOSER_BOTTOM_GAP_PX >= 46f &&
+                com.gratis.app.ui.COMPOSER_BOTTOM_GAP_PX <= 48f
+        )
+    }
 }

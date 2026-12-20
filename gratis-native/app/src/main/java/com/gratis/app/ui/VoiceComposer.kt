@@ -131,6 +131,27 @@ private val PillBorder = Color(0xFF3B3B3B)  // item 5: the reference outline, me
 /** Item 5: the outline is 2 px on the owner's screen = 0.75 dp. */
 internal const val COMPOSER_OUTLINE_DP = 2f / 2.7f
 
+// ---- THE PX RULE: every number the owner gives is a screen px on his 1080 x 2400 px phone. ----------
+// The phone reports 440 dpi, so Android renders 1 dp = 2.75 px (440 / 160), not the 2.7 the owner uses
+// when he writes "dp = px / 2.7". Two of his own measurements settle it: a 56 dp closed bar measures
+// 154 px (56 x 2.75 = 154.0) and a 103 dp open card measures 283 px (103 x 2.75 = 283.3). Nobody has to
+// trust that sentence: [composerDpFromPx] is the only conversion in this file and the tests pin it.
+/** 1 dp = 2.75 px on the owner's screen (440 dpi). */
+internal const val COMPOSER_PX_PER_DP = 2.75f
+
+/** Turn one of the owner's px targets into the dp value this phone renders at exactly that many px. */
+internal fun composerDpFromPx(px: Float): Float = px / COMPOSER_PX_PER_DP
+
+/** Item 0: the card's outer left and right margin is 44 px = 16 dp exactly. */
+internal const val COMPOSER_SIDE_INSET_PX = 44f
+/**
+ * Item 0: the card's outer bottom edge sits 46 px above the keyboard's top edge, and item 3 asks for
+ * 48 px in every frame. One constant has to serve both, so it is 47 px: one px from each of the owner's
+ * numbers and inside the 46-48 px band the reference was measured in. Two different constants for one
+ * edge would be a second source of truth, which is exactly what made the card float mid-screen before.
+ */
+internal const val COMPOSER_BOTTOM_GAP_PX = 47f
+
 /** Item 12: closed bar is a full pill (78 px = 28.9 dp), the open card is 66 px = 24.4 dp. */
 internal const val COMPOSER_RADIUS_CLOSED_DP = 78f / 2.7f
 internal const val COMPOSER_RADIUS_OPEN_DP = 66f / 2.7f

@@ -477,9 +477,15 @@ fun ChatScreen(
         // run under the header band; the band is 52 dp and the list carries that as its first spacer.
         // The page the composer sits on is #191919 (the owner's own number): one value lighter than the
         // panel behind it, so the card's #1F1F1F and its thin border read as a separate surface.
+        // Item 0: the card's OUTER edges are the owner's two numbers, converted once and named - never a
+        // literal here. 44 px side margin = exactly 16 dp; 47 px of clearance under the card (the owner
+        // gives 46 in item 0 and 48 in item 3, and 47 is the one value inside both). The page padding is
+        // what produces the gap, because the composer's bottom edge is this Column's bottom edge.
         modifier = Modifier.fillMaxSize().background(Color(0xFF191919))
             .onGloballyPositioned { contentTopPx = it.boundsInRoot().top }
-            .padding(horizontal = 16.dp).padding(top = 0.dp, bottom = 16.dp).testTag("home_root"),
+            .padding(horizontal = composerDpFromPx(COMPOSER_SIDE_INSET_PX).dp)
+            .padding(top = 0.dp, bottom = composerDpFromPx(COMPOSER_BOTTOM_GAP_PX).dp)
+            .testTag("home_root"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (messages.isEmpty()) {
