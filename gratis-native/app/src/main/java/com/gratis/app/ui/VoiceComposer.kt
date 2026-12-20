@@ -151,6 +151,17 @@ internal const val COMPOSER_CIRCLE_MARGIN_PX = 28f
 internal val COMPOSER_CIRCLE_DP: Float = composerDpFromPx(COMPOSER_CIRCLE_PX)
 internal val COMPOSER_CIRCLE_MARGIN_DP: Float = composerDpFromPx(COMPOSER_CIRCLE_MARGIN_PX)
 
+// ---- ITEM 9: the placeholder and where the words start ---------------------------------------------
+/** Item 9: 1.06 x the old 16 sp, which takes the placeholder's glyph height from 33 px to 35 px. */
+internal const val COMPOSER_PLACEHOLDER_SP = 16f * 1.06f
+/** The words start 36.75 px inside the card, i.e. the first letter lands on x 82 of the screen. */
+internal const val COMPOSER_TEXT_INSET_DP = 36.75f / COMPOSER_PX_PER_DP
+/** The line box's top is 44.5 px under the card's outer top: glyph top 60 px, row centred at 77.5 px. */
+internal const val COMPOSER_TEXT_TOP_PAD_DP = 44.5f / COMPOSER_PX_PER_DP
+/** Item 9: closing slides the words 130 px, from x 82 to x 212 of the screen. */
+internal const val COMPOSER_TEXT_SLIDE_PX = 130f
+internal val COMPOSER_TEXT_SLIDE_DP: Float = composerDpFromPx(COMPOSER_TEXT_SLIDE_PX)
+
 // ---- ITEM 6: the card's two outer heights, in the owner's px, and the line step that is already locked.
 /** The closed bar, outline included, is 155 px tall on the owner's screen. */
 internal const val COMPOSER_CLOSED_HEIGHT_PX = 155f
@@ -230,6 +241,8 @@ private val DiscWhite = Color(0xFFEFEFEF)   // the waveform disc
 internal val DiscBar = Color(0xFF181818)
 private val Bg = Color(0xFF1F1F1F)          // icons drawn ON the white disc / send button
 private val Muted = Color(0xFF8B8A85)
+/** Item 9: the placeholder is its own grey, #A3A3A3, not the muted text colour. */
+internal val Placeholder = Color(0xFFA3A3A3)
 
 private enum class Mode { Idle, Recording, Transcribing }
 
@@ -849,7 +862,13 @@ fun VoiceComposer(
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .padding(start = 12.dp, end = 12.dp, top = 15.dp)
+                        // ITEM 9: 36.75 px inside the card puts the first letter on x 82, and 44.5 px of
+                        // top pad puts the glyph top on 60 px while centring the row at 77.5 px.
+                        .padding(
+                            start = COMPOSER_TEXT_INSET_DP.dp,
+                            end = 12.dp,
+                            top = COMPOSER_TEXT_TOP_PAD_DP.dp,
+                        )
                         // A1: the field is exactly as tall as the lines it holds. It was a fixed 24 dp,
                         // so a tall card kept a one-line field and the extra lines scrolled out of view
                         // above it - the empty tall card in the owner's recording.
@@ -862,9 +881,10 @@ fun VoiceComposer(
                         // re-layout the text on every frame, which is the second half of the old stutter.
                         .graphicsLayer {
                             val open = progress.value.coerceIn(0f, 1f)
-                            // 57 dp, measured from the owner's frames: the words start about 235 px
-                            // (85 dp) from the left edge and end at 82 px (30 dp).
-                            translationX = (1f - open) * 57.dp.toPx()
+                            // ITEM 9: closing slides the words 130 px to the right, from x 82 to x 212 - the
+                            // owner's two measured positions, so the travel is their difference and nothing
+                            // else. It is a translation, never a width change.
+                            translationX = (1f - open) * COMPOSER_TEXT_SLIDE_DP.dp.toPx()
                         }
                         .testTag("composer_text_row")
                         // An INITIAL-pass detector: it sees the press even when the text field consumes
@@ -891,7 +911,7 @@ fun VoiceComposer(
                     BasicTextField(
                         value = text,
                         onValueChange = { text = it },
-                        textStyle = TextStyle(color = Fg, fontSize = 16.sp),
+                        textStyle = TextStyle(color = Fg, fontSize = COMPOSER_PLACEHOLDER_SP.sp),
                         cursorBrush = SolidColor(Fg),
                         // NOT singleLine: that is what turns the keyboard's Enter key into a check
                         // mark. One visible line, sentence capitals, and the ordinary return arrow.
@@ -920,15 +940,18 @@ fun VoiceComposer(
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
                                 if (text.isEmpty()) {
                                     Text(
-                                        "Ask Gratis", color = Muted, fontSize = 16.sp,
+                                        "Ask Gratis", color = Placeholder,
+                                        fontSize = COMPOSER_PLACEHOLDER_SP.sp,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.testTag("composer_placeholder"),
                                     )
                                 } else if (!inBCard) {
                                     // B4: keyboard hidden with text in the box. BasicTextField only
                                     // clips, so the FIRST line is drawn here in the same style and at
                                     // the same x as the placeholder, with "..." when there is more.
                                     Text(
-                                        closedBarPreview(text), color = Fg, fontSize = 16.sp,
+                                        closedBarPreview(text), color = Fg,
+                                        fontSize = COMPOSER_PLACEHOLDER_SP.sp,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.testTag("composer_preview"),
                                     )

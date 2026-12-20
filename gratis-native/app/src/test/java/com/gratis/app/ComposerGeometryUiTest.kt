@@ -192,4 +192,31 @@ class ComposerGeometryUiTest {
         // The pill sits on the same row as the circles.
         assertNear(plus.top, boundsDp("model_picker").top, "pill row top dp")
     }
+
+    // ITEM 9. Where the words are in the CLOSED bar: x 212 for the first letter's ink, and a row centred
+    // on the circles (77.5 px from the card's outer top). The open x 82 is that minus the measured 130 px
+    // slide, so it is proven by the same two numbers.
+    @Test
+    fun item9ThePlaceholderSitsAtX212AndIsCentredOnTheCircles() {
+        openChatWithOneReply()
+        val card = boundsDp("composer_pill")
+        val placeholder = boundsDp("composer_placeholder")
+
+        // Layout origin 166.75 px inside the card (36.75 + 130), so the ink lands on x 212 of the screen.
+        assertNear(
+            166.75f / pxPerDp, placeholder.left - card.left,
+            "placeholder origin inside the card dp (166.75 px)"
+        )
+        // The line box's centre is the circles' centre: 28 px + half of 99 px.
+        assertNear(
+            77.5f / pxPerDp, (placeholder.top + placeholder.bottom) / 2f - card.top,
+            "placeholder centre dp (77.5 px from the outer top)"
+        )
+
+        // The two positions the owner measured, read off real ink: x 212 and the glyph top at 60 px.
+        val bar = capture("composer_pill", "closed-bar-text")
+        val ink = inkBox(bar, 150, 2, 600, bar.height - 2, 120)
+        org.junit.Assert.assertEquals("placeholder ink left px", 212f, ink[0].toFloat(), 3f)
+        org.junit.Assert.assertEquals("placeholder ink top px", 60f, ink[1].toFloat(), 3f)
+    }
 }

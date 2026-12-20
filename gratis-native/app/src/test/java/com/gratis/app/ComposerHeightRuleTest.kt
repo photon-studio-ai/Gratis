@@ -347,4 +347,29 @@ class ComposerHeightRuleTest {
             0.01f
         )
     }
+
+    @Test
+    fun item9ThePlaceholderIsOneOhSixTimesAndStartsAtTheOwnersXs() {
+        // 1.06 x the old 16 sp is what takes the placeholder's glyph height from 33 px to 35 px.
+        assertEquals(16.96f, com.gratis.app.ui.COMPOSER_PLACEHOLDER_SP, 0.01f)
+        assertEquals(16f * 1.06f, com.gratis.app.ui.COMPOSER_PLACEHOLDER_SP, 0.0001f)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFFA3A3A3), com.gratis.app.ui.Placeholder)
+        // The card's outer left edge is 44 px, the words start 36.75 px inside it, and the font's own left
+        // bearing of about 1.25 px is what puts the first letter's INK on x 82 - the owner's number.
+        assertEquals(13.364f, com.gratis.app.ui.COMPOSER_TEXT_INSET_DP, 0.01f)
+        val inkLeftOpenPx = 44f + com.gratis.app.ui.COMPOSER_TEXT_INSET_DP * com.gratis.app.ui.COMPOSER_PX_PER_DP + 1.25f
+        assertEquals(82f, inkLeftOpenPx, 0.3f)
+        // Closing slides 130 px, so the same letter lands on x 212.
+        assertEquals(130f, com.gratis.app.ui.COMPOSER_TEXT_SLIDE_PX, 0.01f)
+        assertEquals(
+            212f, inkLeftOpenPx + com.gratis.app.ui.COMPOSER_TEXT_SLIDE_PX, 0.3f
+        )
+        // The line box's top: 44.5 px, and its centre at 77.5 px is the circles' centre (28 + 49.5).
+        assertEquals(16.182f, com.gratis.app.ui.COMPOSER_TEXT_TOP_PAD_DP, 0.01f)
+        assertEquals(
+            com.gratis.app.ui.COMPOSER_CIRCLE_MARGIN_PX + com.gratis.app.ui.COMPOSER_CIRCLE_PX / 2f,
+            44.5f + com.gratis.app.ui.composerFieldHeightDp(1) * com.gratis.app.ui.COMPOSER_PX_PER_DP / 2f,
+            0.3f
+        )
+    }
 }
