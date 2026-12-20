@@ -32,6 +32,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextLayoutResult
@@ -235,6 +236,65 @@ class ComposerGeometryUiTest {
         val shutCardPx = boundsDp("composer_pill").height * pxPerDp
         assertEquals("the card changed height when only the keyboard changed", openCardPx, shutCardPx, 2f)
         assertEquals("three-line card px (287 + 2 x 66)", 419f, shutCardPx, 2f)
+    }
+
+    // B2. THE CARD'S HEIGHT IS ITS CONTENT, IN BOTH DIRECTIONS. One line is 287 px, every extra line is
+    // +66 px, six is the ceiling (617 px), and DELETING lines walks the SAME 66 px step back down. Ours
+    // stayed at the six-line height with 0-3 lines inside it for 140+ frames, because the height waited for
+    // a layout callback that did not arrive while the field was clamped. The count is measured from the text.
+    @Test
+    fun b2TheCardHeightFollowsTheTextUpAndDownBySixtySixPx() {
+        setComposer(up = true)
+        /** 287 px at one line, plus exactly 66 px for each line after it. */
+        fun expectedPx(lines: Int) = 287f + 66f * (lines - 1)
+        fun heightPx() = boundsDp("composer_pill").height * pxPerDp
+
+        // UP: one line at a time, each step exactly 66 px on the owner's screen.
+        var previousPx = 0f
+        for (lines in 1..6) {
+            compose.onNodeWithTag("chat_composer").performTextClearance()
+            compose.onNodeWithTag("chat_composer")
+                .performTextInput((1..lines).joinToString("\n") { "line $it" })
+            compose.waitForIdle()
+            val height = heightPx()
+            assertEquals("card at $lines line(s)", expectedPx(lines), height, 2f)
+            if (lines > 1) assertEquals("growth step to $lines lines px", 66f, height - previousPx, 2f)
+            previousPx = height
+        }
+
+        // DOWN: the same curve backwards, with the SAME 66 px step, so deleting shrinks the card.
+        for (lines in 5 downTo 1) {
+            compose.onNodeWithTag("chat_composer").performTextClearance()
+            compose.onNodeWithTag("chat_composer")
+                .performTextInput((1..lines).joinToString("\n") { "line $it" })
+            compose.waitForIdle()
+            val height = heightPx()
+            assertEquals("card after deleting back to $lines line(s)", expectedPx(lines), height, 2f)
+            assertEquals("shrink step to $lines lines px", 66f, previousPx - height, 2f)
+            previousPx = height
+        }
+
+        // EMPTY: one line's worth of card again - never the six-line height.
+        compose.onNodeWithTag("chat_composer").performTextClearance()
+        compose.waitForIdle()
+        assertEquals("empty box height px", 287f, heightPx(), 2f)
+    }
+
+    // B2. The text is TOP-aligned in BOTH states: the field's own top is the same 44.5 px below the card's
+    // outer top whatever the card's height, so nothing slides when lines are added or deleted.
+    @Test
+    fun b2TheTextIsTopAlignedSoTheFirstLineNeverMoves() {
+        setComposer(up = true)
+        compose.onNodeWithTag("chat_composer").performTextInput("one\ntwo\nthree")
+        compose.waitForIdle()
+        val openTopPx = (boundsDp("chat_composer").top - boundsDp("composer_pill").top) * pxPerDp
+
+        setComposer(up = false)
+        compose.waitForIdle()
+        val shutTopPx = (boundsDp("chat_composer").top - boundsDp("composer_pill").top) * pxPerDp
+
+        assertEquals("open field top px (the 44.5 px pad)", 44.5f, openTopPx, 1.5f)
+        assertEquals("closed field top px", 44.5f, shutTopPx, 1.5f)
     }
 
     // ITEM 0. The card's OUTER edges: 44 px at the sides (16 dp exactly) and 47 px of clearance underneath

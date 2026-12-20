@@ -10,7 +10,7 @@ the owner. Never measure our own output at runtime (that bug made the greeting 7
 Measured on his 1080 px screen (he writes dp = px / 2.7; the phone renders px / 2.75 — see below).
 Status: OPEN / DONE <commit> (CI <run id> green).
 
-- [ ] **B1. One line height.** The reference puts lines **66 px (24.4 dp)** apart, with the first line's cap
+- [x] **B1. One line height.** DONE `36e2188` (CI 50614311335 green, 207 tests, 0 failures) The reference puts lines **66 px (24.4 dp)** apart, with the first line's cap
   top **56-58 px** under the fill top, and the last line's top about **100 px** above the circles at every
   line count. Ours: **56 px** apart closed and **54 px** open, so the gap grows 10 px per line and the text
   drifts 4 px after every keyboard open. Fix: ONE line height of 66 px in BOTH states, and the text style

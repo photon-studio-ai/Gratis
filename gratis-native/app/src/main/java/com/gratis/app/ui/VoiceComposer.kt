@@ -98,6 +98,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
@@ -118,8 +119,11 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -655,6 +659,8 @@ fun VoiceComposer(
     }
     // The layout of the last text pass, so the caret can be placed on the cursor's own line.
     var textLayout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
+    // B2: the width the field really has, so wrapped lines are counted exactly as the field lays them out.
+    var fieldWidthPx by remember { mutableStateOf(0) }
     var live by remember { mutableStateOf("") }
     var sendAfter by remember { mutableStateOf(false) }
     val level = remember { mutableStateOf(0f) } // only read inside the waveform
@@ -924,7 +930,6 @@ fun VoiceComposer(
     val restHeightDp = composerDpFromPx(COMPOSER_CLOSED_HEIGHT_PX)
     // M2: a separate, slower-to-settle height for added or removed lines. It never runs during the
     // keyboard morph because the morph uses progress, not this value.
-    var textLineCount by remember { mutableStateOf(1) }
     // B1: THE line height, in dp, from the real font scale. 66 px = 24 dp at the owner's 2.75: one number
     // drives the style, the field and the card, so the open and the closed card cannot disagree again.
     // Sp.toDp() already applies the system font scale, so a 1.3 font setting grows the card with it.
@@ -941,6 +946,25 @@ fun VoiceComposer(
      * B2: the line count the CARD is allowed to use. Past six lines the field scrolls inside a 396 px
      * viewport instead of growing the card, so the card's height is bounded by what can be seen.
      */
+    // B2: THE CARD'S LINE COUNT IS A PURE FUNCTION OF THE TEXT, measured in composition at exactly the
+    // width the field has. It used to come from the field's own onTextLayout callback, which can lag while
+    // the field is height-clamped - the card then stayed at the six-line height with 0-3 lines inside it for
+    // 140+ frames (the owner's frames 365-503). Top alignment is stated here too: the glyph sits at the top
+    // of its 66 px line box, so the first line never slides as the card shrinks.
+    val textMeasurer = rememberTextMeasurer()
+    val textLineCount = remember(text, fieldWidthPx, lineHeightDp) {
+        when {
+            text.isEmpty() -> 1
+            fieldWidthPx <= 0 -> text.count { it == '\n' } + 1
+            else -> textMeasurer.measure(
+                text = AnnotatedString(text),
+                style = composerTextStyle,
+                maxLines = COMPOSER_MAX_LINES,
+                constraints = Constraints(maxWidth = fieldWidthPx),
+            ).lineCount.coerceIn(1, COMPOSER_MAX_LINES)
+        }
+    }
+    LaunchedEffect(textLineCount) { onTextLines(textLineCount) }
     val cardLines = textLineCount.coerceIn(1, COMPOSER_MAX_LINES)
     // B2: ONE springy-free tween walks the SAME curve in both directions (140 ms), so a line added and a
     // line deleted travel the identical 66 px step and the card can never stay at the six-line height.
@@ -1120,19 +1144,21 @@ fun VoiceComposer(
                             imeAction = ImeAction.Default
                         ),
                         onTextLayout = { result ->
+                            // B1/B3: the layout is kept for the caret only. The count that drives the
+                            // card's height comes from the measurement above, never from this callback.
                             textLayout = result
-                            // B2: the layout may report the stem's own line count, but the card only ever
-                            // counts what it can show: six.
-                            val lines = result.lineCount.coerceIn(1, COMPOSER_MAX_LINES)
-                            textLineCount = lines
-                            onTextLines(result.lineCount)
                         },
                         modifier = Modifier
                             .fillMaxSize()
+                            .onSizeChanged { if (it.width != fieldWidthPx) fieldWidthPx = it.width }
                             .focusRequester(focusRequester)
                             .onFocusChanged { fieldFocused = it.isFocused }
                             .testTag("chat_composer"),
                         decorationBox = { inner ->
+                            // B2: the field is exactly as tall as the text it holds and its own text is
+                            // laid out from the top, so the words are top-aligned without this box having to
+                            // move them. Item 9 pins the placeholder's centre at 77.5 px, which is why the
+                            // decoration box stays centred.
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
                                 if (text.isEmpty()) {
                                     Text(
