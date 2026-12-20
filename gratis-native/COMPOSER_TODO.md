@@ -1,0 +1,99 @@
+# COMPOSER_TODO — the owner's composer list, in his order
+
+**READ THIS FIRST.** This file is the whole job. A future session is told only "continue COMPOSER_TODO.md".
+Work the items in the order below, one commit per item, one green CI run per item, mark the item DONE with
+its commit hash here, then start the next item. Never edit, weaken or delete a test. Never stop to wait for
+the owner. Never measure our own output at runtime (that bug made the greeting 750 px too high).
+
+## NEXT STEP (updated after every item)
+
+Item 0 is next: confirm the outer edges and change the bottom gap 44 px -> 47 px. See the item list.
+
+## THE ONE FACT THAT DECIDES EVERY NUMBER HERE
+
+The owner's phone is **1080 x 2400 px at 440 dpi**, so Android renders **1 dp = 2.75 px**, not 2.7.
+The owner writes `dp = px / 2.7` (his rounding). Every target in his list is a **px** target, and two
+measurements prove the real factor: the closed bar is 56 dp and measures **154 px** (56 x 2.75 = 154.0),
+the open card is 103 dp and measures **283 px** (103 x 2.75 = 283.3). With 2.7 the same code would measure
+151 and 278, which is not what the screen shows. So:
+
+- every constant below is a **px target**;
+- the code converts it with a named helper `composerDpFromPx(px) = px / 2.75` (density is fixed on this
+  phone; the helper keeps the arithmetic in one place);
+- a test asserts the dp value for each px target, so a unit slip fails the build;
+- the report to the owner always states the px target and what the phone will measure.
+
+## THE LOCKED THINGS (do not touch)
+
+66 px per extra line, 6 lines maximum, the open motion (7 frames, 250 ms keyframes), the greeting motion,
+the nav bar, the Projects screens, the four-state machine (COLLAPSED / EXPANDING / EXPANDED / COLLAPSING),
+the one-way progress clamp, the State A / State B layouts, the tap fix, the top bar, the other icons, the
+140 ms height tween for added lines, "Ask Gratis", and the model label "Gratis 1 Medium". No other product's
+name may appear in the app: no Claude, Anthropic, Sonnet, Opus or Haiku.
+
+## THE ITEMS (owner's order, his numbers, his words)
+
+Legend: `[now]` = what the phone shows today. Status: DONE <commit> / NEXT / queued.
+
+- [ ] **0. Outer edges.** After the outline change the OUTER edges must not have moved: outer left and right
+  margin 44 px (16.3 dp), outer bottom 46 px (17 dp) above the keyboard. If the outline is drawn inside the
+  bounds and the card grew, fix it. Report PASS or FAIL with the bounds.
+  Today: left/right 16 dp = 44 px PASS; bottom gap 44 px (spec 46, item 3 says 48) -> set 47 px, the one value
+  inside the reference's measured 46-48 band.
+- [ ] **8. Icons.** Plus 46 x 46 px = 17 dp ink with a 4 px stroke [now 54 px]. Mic glyph 50 x 56 px, colour
+  #C8C8C8 [now 51 x 59, #B5B5B5]. Wave bars #181818 [now #1F1F1F].
+- [ ] **11. Pill.** Height 99 px (same). Main text #F1F1F1 (same). Scale the font by 0.93 (glyph height 27 px,
+  now 29). Second word colour #C2C2C2 [now #A1A1A1]. Text padding left 46 px (17 dp), right 44 px (16.3 dp).
+- [ ] **6. Outer heights.** Closed bar 155 px = 57.4 dp [154]. Open card with one line 287 px = 106.3 dp [283].
+  Each extra line still adds 66 px.
+- [ ] **7. Circles.** The plus, mic and send/wave disc are 99 px each. 28 px = 10.4 dp from the outer bottom
+  edge in both states. In the closed bar they are also 28 px from the outer top, so they are centred
+  [now 3 px too low]. In the open card the pill sits on the same row.
+- [ ] **9. Placeholder.** Scale the font by 1.06 (glyph height 35 px, now 33), colour #A3A3A3 [now #898989].
+  Open card: first letter at x 82 (30.4 dp), glyph top 60 px (22.2 dp) below the outer top. Closed bar: first
+  letter at x 212 (78.5 dp) [now 235], vertically centred on the circles [now 5 px too high]. The text slide
+  on close runs from x 82 to x 212.
+- [ ] **10. Caret.** 5 x 66 px, colour #EDEDED, immediately left of the first letter (open card: left edge
+  x 80; closed bar: left edge x 207). In the closed bar it is ALWAYS visible. In the open card it blinks.
+- [ ] **1. Greeting constants.** Idle logo top is 908, target 844. Open one line is 618, target 560. Travel is
+  290, target 285. Line steps (33 px) and alpha are already right, so fix only the offset.
+- [ ] **2. Closed with text.** If the box has text and the keyboard hides, the card slides down at its FULL
+  height with all lines and the bottom row, with no shrink and no "...". Reopen slides back up, caret at the
+  end. Only an EMPTY box morphs to the small bar. Greeting while closed with text: logo top = 844 minus
+  66 px per extra line, never above 330.
+- [ ] **4. Fast taps.** A tap on the bar at any frame of a close or collapse must end in the full card with
+  the keyboard up in under 300 ms. A show request cancels the collapse and reverses from the CURRENT height
+  and position, with no snap and no waiting. Tests: tap at every frame 0 to 15 of a close; 10 taps at 40, 80,
+  150 and 300 ms spacing. All must end expanded.
+- [ ] **3. Close, empty box.** ONE clock starts in the frame the card first moves and drives the slide, height
+  q, pill wipe and text slide together. The shrink must not wait for landing (now 3 to 4 dead frames, 13 to 14
+  frames in total; the reference is within 2 px of final after 8 frames, 330 ms). Keyframes, ms after the
+  first move: q 0.22 @42, 0.52 @83, 0.74 @124, 0.87 @165, 0.92 @206, 0.96 @247, 0.99 @330, 1.0 @412.
+  Pill wiped from the right and gone by 83 to 167 ms. Card bottom = keyboard top minus 48 px in every frame.
+  Known cause: the height clock's first keyframe holds 1f at 0. Opening already matches (7 frames) - do not
+  touch it.
+- [ ] **13. Edge cases.** Deleting lines shrinks smoothly with no snap, a 200-line paste works, Enter makes a
+  new line and does not send, and font scales 1.0 and 1.3 work.
+
+## AFTER THE LAST ITEM
+
+Walk through every flow once (open, type 6 lines, close with text, reopen, delete, send, empty close, fast
+re-tap, background and back), fix any bug found, and report commits, CI links and anything not verified.
+
+## HOW EACH ITEM IS PROVED
+
+1. A pure function or a named dp constant carries the number, and a unit test asserts the dp value derived
+   from the owner's px target (so a unit slip fails the build).
+2. Where the state is reachable without the keyboard (the closed bar), a Robolectric Compose test asserts the
+   real layout bounds in dp: `app/src/test/java/com/gratis/app/ComposerGeometryUiTest.kt`.
+3. The open card's geometry is asserted through the same pure functions the layout calls, because the open
+   state is driven by the real keyboard inset and Robolectric has no keyboard. That limit is stated, never
+   hidden.
+4. `python3 scripts/check-kotlin.py` clean, then one commit, then one push, then the CI run id is written here.
+
+## HISTORY
+
+- item 5 outline 0.75 dp #3B3B3B — DONE `47408aa` (CI 50590459888)
+- item 12 corner radius 28.9 dp closed -> 24.4 dp open, animated with q — DONE `8bc1f39` (CI 50590783453)
+- item 1 greeting constants (first pass) — DONE `27a158e` (CI 50589899852); the owner's newer numbers in
+  item 1 above supersede the idle/travel values and are re-done in their own commit.
