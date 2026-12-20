@@ -588,6 +588,64 @@ internal fun composerReopenLiftPx(
     restGapPx: Float,
 ): Float = ((imePx - navPx) + (scheduledGapPx - restGapPx)).coerceAtLeast(0f)
 
+/** E2: the close positioner's own clock, 200 ms = five of the owner's 41.7 ms frames. */
+internal const val COMPOSER_CLOSE_PANEL_MS = 200
+
+/**
+ * E2: the decelerate curve of the card's own close, 0 at the start and 1 at the end of
+ * [COMPOSER_CLOSE_PANEL_MS]. `1 - (1 - t)^2` is the plainest decelerate: the first of five frames
+ * carries 37 % of the distance and the last carries 3 %, so no frame can carry more than the 50 % the
+ * owner allows and the card visibly slows as it lands.
+ */
+internal fun composerCloseCurve01(t: Float): Float {
+    val x = t.coerceIn(0f, 1f)
+    return 1f - (1f - x) * (1f - x)
+}
+
+/**
+ * E2: the lift the card has while it is OPEN, which is where its close must start from.
+ *
+ * This is the same relation the reopen is built on - `lift = ime - nav` puts the card's outer bottom on
+ * the owner's rest gap of 46 px - so both directions agree about where "open" is. Reading it from the
+ * live inset means the close starts at the position the card is really in, not at a learned maximum that
+ * arrives a frame late (that produced the second, 22 dp jump the owner filmed on an earlier round).
+ */
+internal fun composerCloseStartLiftPx(imePx: Float, navPx: Float): Float =
+    (imePx - navPx).coerceAtLeast(0f)
+
+/**
+ * E2: the card's lift on its own 200 ms close clock, independent of how fast the keyboard disappears.
+ *
+ * THE BUG (frames 725/726 and 1001-1004): the card's POSITION was the live inset and nothing else. A
+ * keyboard that goes from 2355 px to 0 in one frame therefore teleported the card's top from 840 to
+ * 1629 px in one frame, and a keyboard that vanished while the inset reported 0 for three frames left
+ * the card sitting at its open position - waiting - before it jumped.
+ *
+ * So the card descends on its own clock, and the keyboard may only ever slow it down:
+ *   * `own` is the card's 200 ms decelerate tween from the position it had on the keyboard's own frame,
+ *   * `floorLift` is the lowest the card may go while the keyboard is still up: it keeps
+ *     [COMPOSER_MOTION_GAP_PX] (20 px) between the card's outer bottom and the keyboard's top.
+ * The card takes the HIGHER of the two, so a slow keyboard is followed (no overlap) and a fast one is
+ * ignored (no teleport, no wait). It starts moving on the keyboard's own frame because `elapsedMs` is 0
+ * on that frame and the curve is already moving at 42 ms.
+ *
+ * @param startLiftPx the card's lift on the frame the keyboard started to close (device px).
+ * @param elapsedMs time since that frame.
+ * @param imeNowPx the keyboard's inset this frame (0 once it is gone).
+ */
+internal fun composerCloseLiftPx(
+    startLiftPx: Float,
+    elapsedMs: Float,
+    imeNowPx: Float,
+    navPx: Float,
+    restGapPx: Float,
+): Float {
+    val t = (elapsedMs / COMPOSER_CLOSE_PANEL_MS).coerceIn(0f, 1f)
+    val own = startLiftPx * (1f - composerCloseCurve01(t))
+    val floorLift = (imeNowPx - navPx) + (COMPOSER_MOTION_GAP_PX - restGapPx)
+    return maxOf(own, floorLift).coerceAtLeast(0f)
+}
+
 /** E1: the gap the owner measures, from the card's outer bottom to the keyboard's top, in px. */
 internal fun composerKeyboardGapPx(bottomPx: Float, imeTopPx: Float): Float = imeTopPx - bottomPx
 
@@ -968,6 +1026,35 @@ fun VoiceComposer(
         lastImePx = imeHeightPx
     }
     if (insetShrinking) hideStarted = true
+    // E2: THE CLOSE HAS ITS OWN 200 MS CLOCK, AND IT STARTS ON THE KEYBOARD'S OWN FRAME.
+    // The card's position used to be the live inset and nothing else, so a keyboard that vanished in one
+    // frame teleported the card's top from 840 to 1629 px in one frame (frames 725 -> 726), and one that
+    // reported 0 for three frames left the card sitting at its open position before it jumped (1001-1004).
+    // The clock starts on the FIRST frame the inset shrinks, so it begins in the very same frame as the
+    // keyboard - whatever speed the keyboard then leaves at. What is counted is TIME, never a pixel, so
+    // the motion stays a pure function of it.
+    // The clock is DRIVEN FROM AN EFFECT, never from the composition body, so no state is written while
+    // the screen is being composed and a missed frame cannot leave it half-started.
+    var closeElapsedMs by remember { mutableStateOf(-1f) }
+    // WHERE THE CLOSE STARTS FROM, captured ONCE on the keyboard's own first shrinking frame. It has to be
+    // captured: reading the live inset every frame would let the start follow the keyboard down, and the
+    // card would be dragged to the bottom in one frame - the very teleport this item removes. This is a
+    // remembered START STATE, not a measurement of our drawing, and the tween below is a pure function of
+    // (elapsed time, that start, the rest).
+    var closeStartLiftPx by remember { mutableStateOf(0f) }
+    LaunchedEffect(insetShrinking) {
+        if (insetShrinking) {
+            // `lastImePx` is the inset BEFORE this shrinking frame, i.e. the lift the card was drawn at
+            // while the keyboard was still fully up - the card's real open position.
+            closeStartLiftPx = composerCloseStartLiftPx(lastImePx.toFloat(), navHeightPx.toFloat())
+            closeElapsedMs = 0f
+            while (closeElapsedMs < COMPOSER_CLOSE_PANEL_MS.toFloat()) {
+                withFrameNanos { }
+                closeElapsedMs += COMPOSER_FRAME_MS
+            }
+            closeElapsedMs = COMPOSER_CLOSE_PANEL_MS.toFloat()
+        }
+    }
     // ITEM 3: THE CARD STARTS FOLDING ON THE FIRST FRAME THE KEYBOARD MOVES DOWN. Waiting for
     // `isImeVisible` to go false cost 3-4 dead frames (it only flips after the IME has finished sliding),
     // which is why the shrink looked late and the whole close took 13-14 frames. The live inset decides.
@@ -1202,15 +1289,28 @@ fun VoiceComposer(
     val restGapPx = COMPOSER_BOTTOM_GAP_PX
     val reopenElapsedMs = progress.value * COMPOSER_OPEN_MS
     val scheduledGapPx = composerReopenGapAt(reopenElapsedMs, restGapPx = restGapPx)
-    val cardLiftPx = if (expanded) {
-        composerReopenLiftPx(
+    // E2: THE CLOSE DESCENDS ON ITS OWN 200 MS CLOCK, WHATEVER SPEED THE KEYBOARD LEAVES AT.
+    // `closeStartLiftPx` is the lift the card had while it was open, and `closeElapsedMs` counts from the
+    // keyboard's own first shrinking frame. The pure function hands back the higher of that decelerate
+    // tween and the keyboard's own floor, so a slow keyboard is followed (the card never overlaps it) and
+    // a fast one is ignored (the card never teleports and never waits). Only the fallback is new: the
+    // keyboard state machine, `progress` and every other clock are untouched.
+    val cardLiftPx = when {
+        expanded -> composerReopenLiftPx(
             imePx = imeHeightPx.toFloat(),
             navPx = navHeightPx.toFloat(),
             scheduledGapPx = scheduledGapPx,
             restGapPx = restGapPx,
         )
-    } else {
-        liftPx
+        state == ComposerState.COLLAPSING && closeElapsedMs >= 0f -> composerCloseLiftPx(
+            // The card's position on the keyboard's own first closing frame, captured once above.
+            startLiftPx = closeStartLiftPx,
+            elapsedMs = closeElapsedMs.coerceAtLeast(0f),
+            imeNowPx = imeHeightPx.toFloat(),
+            navPx = navHeightPx.toFloat(),
+            restGapPx = restGapPx,
+        )
+        else -> liftPx
     }
 
     LaunchedEffect(state, textLineCount, keyboardVisible, text) {
