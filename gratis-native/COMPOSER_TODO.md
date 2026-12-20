@@ -1,4 +1,4 @@
-# COMPOSER_TODO — D1 to D4: ALL FOUR DONE, WAITING ON ONE GREEN RUN
+# COMPOSER_TODO — D1 TO D4 ALL DONE AND GREEN (CI 50632065085)
 
 ## THE FOUR BUGS FROM RECORDINGS 1000431584 AND 1000429527. FIX IN THIS ORDER.
 
@@ -19,13 +19,14 @@ Status: OPEN / DONE <commit> (CI <run id> green).
   visible at the bottom. NOTE ON HONESTY: attempt 1 of that run was RED for a reason that was not this
   change - 456 "Failed to fetch maven artifact org.robolectric:android-all-instrumented" errors across
   every UI test class in the repo. The job was re-run unchanged and the same commit is green.
-- [x] **D3. Text and caret.** DONE `de79024` (CI run cancelled by my next push; the code is included in
-  `66aba65`'s run 50631452709) The cause was `Alignment.CenterStart` on the field's decoration box: the
+- [x] **D3. Text and caret.** DONE `de79024`, test corrected in `da6105c` (CI **50632065085** green,
+  total=221 passed=220 failures=0 errors=0 skipped=1; ComposerSoakUiTest 7/7) The cause was `Alignment.CenterStart` on the field's decoration box: the
   content was centred in a card whose height is a function of the line count, so one line sat
   (cardH - 66) / 2 lower and every extra line moved the first line up by half a step - his 66 px ladder.
   `Alignment.TopStart` pins the first line to the card's own 44.5 px pad at EVERY line count, and the
   placeholder keeps its item 9 centre through a centred box of its own.
-- [x] **D4. Look.** DONE `3114e3d` + compile fix `66aba65` (run 50631452709) Outline 2 px: it was written
+- [x] **D4. Look.** DONE `3114e3d` + compile fix `66aba65` (CI **50632065085** green; the fill and outline
+  tests pass in that run: ComposerGeometryUiTest 15/15, ComposerHeightRuleTest 36/36) Outline 2 px: it was written
   `2f / 2.7f` = 0.741 dp, which renders 2.037 px and painted a THIRD row (his values 59, 59, 59). It is
   `2f / COMPOSER_PX_PER_DP` = 0.7273 dp = 2.0 px exactly, and that one fix turns his 149 / 281 into
   151 / 283. Card 3 px lower: the gap is his measured 46 px (keyboard top 1568, outer bottom 1522, fill
@@ -37,6 +38,19 @@ above `COMPOSER_PX_PER_DP`, and a `const val` is compiled at its declaration, so
 "Variable 'COMPOSER_PX_PER_DP' must be initialized". `66aba65` moves it under the density and the ordering
 rule is written next to it. `scripts/check-kotlin.py` does not model declaration order; a scan of every
 const val for a forward reference now says zero.
+
+**THE ONE TEST MISTAKE, also stated:** `de79024`'s D3 test hard-coded "6 newlines left after one Backspace"
+where the text holds six newlines and one deletion leaves five. CI 50631452709 failed only that assertion -
+the app was right - and `da6105c` makes it measure the count before and after instead of assuming it, which
+is stricter than the constant was. Nothing else in that run was read as a pass: the other 220 are.
+
+### The four items, one commit and one green run each
+| item | commit | CI run |
+|---|---|---|
+| D1 card shrinks on the 66 px curve | `dcfa69a` | 50626520345 green |
+| D2 ceiling is seven lines | `adcd474` | 50627405358 green (attempt 2; attempt 1 lost to a Robolectric download flake) |
+| D3 top-aligned text, caret on the last line | `de79024` + `da6105c` | 50632065085 green |
+| D4 two-pixel outline, 151/283 fills, 46 px gap | `3114e3d` + `66aba65` + `da6105c` | 50632065085 green |
 
 **LOCKED by the owner, do not touch:** greeting positions, the open motion (7 frames), the close (10
 frames), the 66 px line pitch, the tall card when closed with text, and the fast re-tap.
