@@ -1,4 +1,47 @@
-# COMPOSER_TODO — D1 TO D4 ALL DONE AND GREEN (CI 50632065085)
+# COMPOSER_TODO — E1 TO E5 OPEN (D1-D4 done, CI 50632065085 green)
+
+## THE FIVE BUGS FROM RECORDING 1000431882 (24 fps, 41.7 ms per frame). MERGE ORDER C, B, A, D.
+
+Measured on the owner's 1080 px screen. He writes dp = px / 2.7; the phone renders 1 dp = 2.75 px.
+Every line below carries BOTH units. Status: OPEN / DONE <commit> (CI <run id> green).
+
+- [ ] **E1. Reopen with the TALL card (7 lines, keyboard closed, then tap).** The gap between the card's
+  outer bottom and the keyboard's top is only **1-2 px** in frames 730, 731, 784, 785, 789 and 1007-1012,
+  then the card **POPS up 48 px (17.8 dp)** between frames 789 and 790. Frames 787 and 788 are **identical**
+  (a stall). The short-card reopen is correct: gaps **22, 32, 39, 45, 48 px** (8.1, 11.8, 14.4, 16.6,
+  17.8 dp) over 5 frames. Make the tall card use the **exact same code path and curve** as the short card.
+  **Rule for every frame:** gap **>= 20 px (7.4 dp)**, rising monotonically to the rest value, **no frame
+  changes the gap by more than 25 px (9.3 dp)**, and **no two identical frames** in the middle of the motion.
+- [ ] **E2. Close with the TALL card.** The card jumps from top 840 to top 1629 in **ONE frame** (725 to 726)
+  because the keyboard disappears in one frame; once (1001 to 1003) it stayed 3 frames at its open position
+  after the keyboard was gone, then jumped (1003 to 1004). Required: the card moves from its open position to
+  its closed position (**outer bottom 2309 px**) in **5 frames (~200 ms)** with a decelerate curve, starting
+  in the **SAME frame the keyboard starts to close**, whatever speed the keyboard disappears at. If the
+  keyboard inset drops faster than 3 frames, drive the card with its **own 200 ms tween from its current
+  position**. The card never waits and never teleports: largest allowed step in one frame is **50 % of the
+  total distance** (total about **789 px = 292 dp**). Do not change the keyboard state machine.
+- [ ] **E3. Selection toolbar (Copy, Paste, Cut, Select all).** When the keyboard closes with text selected,
+  the toolbar floats at the old place for about **2 frames (726, 727)** after the card has moved. Hide the
+  toolbar and clear its anchor in the **same frame the keyboard-close starts**, before the card moves. It
+  must never be drawn at a position away from the selection.
+- [ ] **E4. Card 2 px lower in the OPEN state only.** Outer bottom now **1520 px**, must be **1522 px**; gap
+  from the outer bottom to the keyboard top now **48 px (17.8 dp)**, must be **46 px (17.0 dp)**. Change the
+  open-state bottom gap constant only, keep the card height unchanged. Do not change the closed bar.
+- [ ] **E5. First-line offset (low priority, last, skip if risky).** At 2+ lines the first text line's top is
+  **52 px** below the card fill top; the reference has **56-58 px**, so use **57 px = 21.1 dp**. At 1 line it
+  is already correct (**43 px**, reference 41-42), keep it. The 66 px pitch and the caret position must not
+  change, and the caret must still sit on the last line.
+
+**LOCKED:** greeting positions (844 / 560 / 514 px), open 7 frames, empty-box close about 10 frames, 66 px
+line pitch and growth, max 7 lines (outer 683 px), outline 2 px, fill 151 / 283, caret placement, the
+keyboard state machine, shrink-on-delete (D1) and its tests, closed with text keeps the tall card, fast
+re-tap always expands.
+
+**TESTS DEMANDED (subagent D, Compose bounds in dp, controlled clock, 41.7 ms per step):** E1 every-step gap
+rule + final gap 17.0 dp; E2 five steps, monotonic, largest step <= 50 % of total, first step in the
+keyboard's own frame; E3 no toolbar in the first close frame; E4 open outer bottom = keyboard top -
+17.0 dp (±0.4) at 1 and 7 lines; E5 first-line offset at 2, 4 and 7 lines. The tap-grid test and the
+type/delete soak test re-run after every merge.
 
 ## THE FOUR BUGS FROM RECORDINGS 1000431584 AND 1000429527. FIX IN THIS ORDER.
 
