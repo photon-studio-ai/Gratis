@@ -2,14 +2,14 @@
 <!--
   ic_mic: the dictation glyph on the composer's grey disc.
 
-  REDRAWN 2026-12-17 from the owner's own Claude screenshot, because he said the mic was still not
-  fixed. MEASURED on study/owner-2026-12-17/claude-chat.jpg (1080x2400 px, 2.7551 px per dp): the mic
-  INK inside the 35.93 dp disc is 39 x 45 px = 14.16 x 16.33 dp (ratio 0.867), centred in the disc.
-
-  The old vector only used x 5..19 of its 24 box (14 of 24 units), so drawn at 17 dp its ink came out
-  9.9 dp wide instead of 14.2 - visibly too thin against the reference. This redraw keeps the INK inside
-  a 20.1 x 22.9 unit box, so at the caller's 17 dp the ink lands at 14.24 x 16.22 dp: the measured glyph,
-  within 0.15 dp. Shape from the picture: capsule body with rounded ends, a U-shaped arc, a short stem.
+  ITEM 8 (owner, newest numbers): the glyph ink is 50 x 56 px on his 1080 px screen, in #C8C8C8.
+  The ink box of this drawing is 20.05 x 22.45 units - the U-arc was widened by one unit
+  (radius 9.4, sweep 18.8) so the ink's own shape is 50 / 56 = 0.893 like the reference, instead of
+  the 0.864 it was. At the caller's 21.76 dp box that paints:
+      width  = 20.05 x (21.76 / 24) x 2.75 = 50.0 px
+      height = 22.45 x (21.76 / 24) x 2.75 = 56.0 px
+  The old 23 dp box painted 51 x 59 px, which is the pair the owner corrected.
+  Shape: capsule body with rounded ends, a U-shaped arc, a short stem; 1.25 unit stroke, round caps.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
@@ -23,9 +23,9 @@
         android:strokeWidth="1.25"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />
-    <!-- U-shaped arc under the capsule -->
+    <!-- U-shaped arc under the capsule: radius 9.4, sweep 18.8, so the ink is 0.893 as wide as it is tall -->
     <path
-        android:pathData="M3.1,10.4 v1.2 a8.9,7.6 0 0 0 17.8,0 v-1.2"
+        android:pathData="M2.6,10.4 v1.2 a9.4,7.6 0 0 0 18.8,0 v-1.2"
         android:strokeColor="#FFFFFFFF"
         android:strokeWidth="1.25"
         android:strokeLineCap="round" />

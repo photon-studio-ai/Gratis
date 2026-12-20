@@ -144,6 +144,37 @@ internal fun composerDpFromPx(px: Float): Float = px / COMPOSER_PX_PER_DP
 
 /** Item 0: the card's outer left and right margin is 44 px = 16 dp exactly. */
 internal const val COMPOSER_SIDE_INSET_PX = 44f
+// ---- ITEM 8: the ICON INK, which is what the owner measures, not the icon's box. -------------------
+// A vector drawable paints its ink inside a 24-unit viewport, and the caller gives it a box in dp. So
+//     ink_px  = ink_units x (box_dp / 24) x 2.75
+// and the box that puts the owner's ink size on screen is
+//     box_dp  = ink_px x 24 / (ink_units x 2.75).
+// Deriving it (instead of eyeballing a box) is why the number in the report is a measurement and not a
+// guess: the same two lines give 46 px for the plus and 56 px for the mic's height.
+internal const val COMPOSER_VECTOR_VIEWPORT_UNITS = 24f
+
+/** Item 8: the plus ink is 46 x 46 px and its stroke is 4 px. 15.75 units of line + 1.5 of stroke. */
+internal const val COMPOSER_PLUS_INK_PX = 46f
+internal const val COMPOSER_PLUS_STROKE_PX = 4f
+internal const val COMPOSER_PLUS_INK_UNITS = 17.25f
+internal const val COMPOSER_PLUS_STROKE_UNITS = 1.5f
+
+/** Item 8: the mic ink is 50 x 56 px. The vector's ink box is 20.05 x 22.45 units (see ic_mic.xml). */
+internal const val COMPOSER_MIC_INK_W_PX = 50f
+internal const val COMPOSER_MIC_INK_H_PX = 56f
+internal const val COMPOSER_MIC_INK_W_UNITS = 20.05f
+internal const val COMPOSER_MIC_INK_H_UNITS = 22.45f
+
+/** The icon box, in dp, whose ink lands on [inkPx] on this phone. */
+internal fun composerIconBoxDp(inkPx: Float, inkUnits: Float): Float =
+    inkPx * COMPOSER_VECTOR_VIEWPORT_UNITS / (inkUnits * COMPOSER_PX_PER_DP)
+
+/** 23.27 dp box -> 46.0 px of plus ink with a 4.0 px stroke. */
+internal val COMPOSER_PLUS_BOX_DP: Float = composerIconBoxDp(COMPOSER_PLUS_INK_PX, COMPOSER_PLUS_INK_UNITS)
+
+/** 21.76 dp box -> 50.0 x 56.0 px of mic ink. */
+internal val COMPOSER_MIC_BOX_DP: Float = composerIconBoxDp(COMPOSER_MIC_INK_W_PX, COMPOSER_MIC_INK_W_UNITS)
+
 /**
  * Item 0: the card's outer bottom edge sits 46 px above the keyboard's top edge, and item 3 asks for
  * 48 px in every frame. One constant has to serve both, so it is 47 px: one px from each of the owner's
@@ -165,6 +196,9 @@ private val Btn = Color(0xFF313131)         // plus circle, mic circle, model pi
 private val Fg = Color(0xFFF4F3EE)          // bright text
 private val Dim = Color(0xFFA2A29C)         // the effort word in the pill
 private val DiscWhite = Color(0xFFEFEFEF)   // the waveform disc
+// Item 8: the bars inside the white disc are #181818, two steps below the card's own #1F1F1F, so the
+// glyph reads as ink on paper. It is its own constant because the send arrow keeps #1F1F1F.
+internal val DiscBar = Color(0xFF181818)
 private val Bg = Color(0xFF1F1F1F)          // icons drawn ON the white disc / send button
 private val Muted = Color(0xFF8B8A85)
 
@@ -891,6 +925,8 @@ fun VoiceComposer(
                         description = "Add",
                         tag = "attach_file",
                         painter = painterResource(com.gratis.app.R.drawable.ic_plus_thin),
+                        // ITEM 8: 23.27 dp of box paints the owner's 46 px of plus ink with a 4 px stroke.
+                        iconBoxDp = COMPOSER_PLUS_BOX_DP.dp,
                         onClick = {}
                     )
 
@@ -1024,7 +1060,7 @@ private fun VoiceModeDisc(onClick: () -> Unit, modifier: Modifier = Modifier) {
             for (w in widths) {
                 val h = size.height * w
                 drawRoundRect(
-                    color = Bg,
+                    color = DiscBar,
                     topLeft = Offset(x, centre - h / 2f),
                     size = Size(bar, h),
                     cornerRadius = CornerRadius(bar / 2f),
@@ -1081,10 +1117,11 @@ private fun MicCircleButton(onClick: () -> Unit) {
         Icon(
             painter = androidx.compose.ui.res.painterResource(com.gratis.app.R.drawable.ic_mic),
             contentDescription = "Dictate",
-            // Thin outline, dimmer than bright white, and 22 dp so its own ink lands near the half of
-            // the 36 dp circle the owner asked for (the vector's ink is 20.1/24 of its box).
-            tint = Color(0xFFB5B5B5),
-            modifier = Modifier.size(23.dp),
+            // ITEM 8: the ink is 50 x 56 px in #C8C8C8. The box is derived from that ink size and the
+            // vector's own 20.05 x 22.45 unit ink box (see COMPOSER_MIC_BOX_DP), not eyeballed: a 21.76 dp
+            // box paints 50.0 x 56.0 px. `tint` only recolours a path whose own colour is white.
+            tint = Color(0xFFC8C8C8),
+            modifier = Modifier.size(COMPOSER_MIC_BOX_DP.dp),
         )
     }
 }
@@ -1099,6 +1136,9 @@ private fun CircleButton(
     primary: Boolean = false,
     tag: String = "",
     painter: Painter? = null,
+    // ITEM 8: a vector's box and its ink are different numbers. The plus passes the box that paints its
+    // own 46 px of ink; every icon drawn from a material vector keeps the old 24 dp box.
+    iconBoxDp: androidx.compose.ui.unit.Dp = 24.dp,
 ) {
     Box(
         Modifier
@@ -1114,7 +1154,7 @@ private fun CircleButton(
         // 41 % of the 36 dp circle - deliberately larger than the old 20 dp box without touching the
         // circle itself.
         val tint = if (primary) Bg else Fg
-        val box = if (primary) 20.dp else 24.dp
+        val box = if (primary) 20.dp else iconBoxDp
         if (painter != null) {
             Icon(painter, description, tint = tint, modifier = Modifier.size(box))
         } else if (icon != null) {

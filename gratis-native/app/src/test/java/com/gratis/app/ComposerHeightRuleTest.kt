@@ -264,4 +264,35 @@ class ComposerHeightRuleTest {
                 com.gratis.app.ui.COMPOSER_BOTTOM_GAP_PX <= 48f
         )
     }
+
+    @Test
+    fun item8TheIconBoxesPaintTheOwnersInk() {
+        // A vector's BOX is not its INK. The plus's ink box is 17.25 units (15.75 of line + 1.5 of
+        // stroke) inside a 24 unit viewport, so the box is chosen to paint 46.0 px of ink and 4.0 px of
+        // stroke - the owner's two numbers, from one equation.
+        val plusBox = com.gratis.app.ui.COMPOSER_PLUS_BOX_DP
+        val plusInkPx = plusBox * com.gratis.app.ui.COMPOSER_PLUS_INK_UNITS / 24f * com.gratis.app.ui.COMPOSER_PX_PER_DP
+        val plusStrokePx =
+            plusBox * com.gratis.app.ui.COMPOSER_PLUS_STROKE_UNITS / 24f * com.gratis.app.ui.COMPOSER_PX_PER_DP
+        assertEquals(46f, plusInkPx, 0.2f)
+        assertEquals(4f, plusStrokePx, 0.2f)
+        assertEquals(46f, com.gratis.app.ui.COMPOSER_PLUS_INK_PX, 0.01f)
+        assertEquals(4f, com.gratis.app.ui.COMPOSER_PLUS_STROKE_PX, 0.01f)
+
+        // The mic's ink box is 20.05 x 22.45 units, so its height and width land on 56 and 50 px together.
+        val micBox = com.gratis.app.ui.COMPOSER_MIC_BOX_DP
+        val micW = micBox * com.gratis.app.ui.COMPOSER_MIC_INK_W_UNITS / 24f * com.gratis.app.ui.COMPOSER_PX_PER_DP
+        val micH = micBox * com.gratis.app.ui.COMPOSER_MIC_INK_H_UNITS / 24f * com.gratis.app.ui.COMPOSER_PX_PER_DP
+        assertEquals(50f, micW, 0.2f)
+        assertEquals(56f, micH, 0.2f)
+        assertEquals(50f, com.gratis.app.ui.COMPOSER_MIC_INK_W_PX, 0.01f)
+        assertEquals(56f, com.gratis.app.ui.COMPOSER_MIC_INK_H_PX, 0.01f)
+
+        // Neither icon may keep the old box: the plus was 24 dp (54 px of ink), the mic 23 dp (51 x 59).
+        assertTrue("the plus box is still the old 24 dp", kotlin.math.abs(plusBox - 24f) > 0.3f)
+        assertTrue("the mic box is still the old 23 dp", kotlin.math.abs(micBox - 23f) > 0.3f)
+
+        // The bars inside the white disc carry their own colour; the send arrow keeps #1F1F1F.
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF181818), com.gratis.app.ui.DiscBar)
+    }
 }

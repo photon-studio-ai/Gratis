@@ -2,9 +2,13 @@
 <!--
   The composer's plus: TWO THIN CROSSING LINES, not Material's chunky Add.
 
-  The owner's order is ink "about 50 % of the circle diameter": the lines span 18 of the 24 units, plus
-  the 1.5 unit stroke, so at the caller's 24 dp box the ink is 19.5 dp inside a 36 dp circle - 54 %.
-  Round caps, 1.5 unit stroke, no fill: the same light stroke language as every other icon here.
+  ITEM 8 (owner): the plus ink is 46 x 46 px with a 4 px stroke on his 1080 px screen. The ink is
+  15.75 units of line (4.125 .. 19.875) plus the 1.5 unit stroke = 17.25 units, so the caller's box of
+  23.27 dp paints exactly 46.0 px, and 1.5 units of stroke in that box is exactly 4.0 px:
+      ink   = 17.25 x (23.27 / 24) x 2.75 = 46.0 px
+      stroke= 1.5   x (23.27 / 24) x 2.75 = 4.0  px
+  The span used to be 18 units in a 24 dp box, which painted 54 px - the number the owner corrected.
+  Round caps, no fill: the same light stroke language as every other icon here.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
@@ -12,12 +16,12 @@
     android:viewportWidth="24"
     android:viewportHeight="24">
     <path
-        android:pathData="M3,12 L21,12"
+        android:pathData="M4.125,12 L19.875,12"
         android:strokeColor="#ECECEC"
         android:strokeWidth="1.5"
         android:strokeLineCap="round" />
     <path
-        android:pathData="M12,3 L12,21"
+        android:pathData="M12,4.125 L12,19.875"
         android:strokeColor="#ECECEC"
         android:strokeWidth="1.5"
         android:strokeLineCap="round" />

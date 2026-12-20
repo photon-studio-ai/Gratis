@@ -11,6 +11,8 @@
 package com.gratis.app
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -20,6 +22,8 @@ import com.gratis.app.data.ChatRepository
 import com.gratis.app.data.OfflineResponder
 import com.gratis.app.ui.GratisApp
 import com.gratis.app.ui.theme.GratisTheme
+import com.github.takahirom.roborazzi.captureRoboImage
+import java.io.File
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -72,6 +76,35 @@ class ComposerGeometryUiTest {
         org.junit.Assert.assertEquals(label, expectedDp, actualDp, 0.5f)
     }
 
+    // A real pixel capture of one node, so an INK size (what the owner measures) is proven instead of a
+    // layout box that only says where the icon was allowed to be.
+    private fun capture(tag: String, name: String): Bitmap {
+        val file = File(compose.activity.cacheDir, "composer-geometry-$name.png")
+        compose.onNodeWithTag(tag, useUnmergedTree = true).captureRoboImage(file.absolutePath)
+        return requireNotNull(BitmapFactory.decodeFile(file.absolutePath)) { "capture $name was not written" }
+    }
+
+    /** Inclusive ink bounding box [left, top, right, bottom] inside a region, above a brightness floor. */
+    private fun inkBox(bmp: Bitmap, x0: Int, y0: Int, x1: Int, y1: Int, minBrightness: Int): IntArray {
+        var left = Int.MAX_VALUE
+        var top = Int.MAX_VALUE
+        var right = -1
+        var bottom = -1
+        for (y in y0 until minOf(y1, bmp.height)) {
+            for (x in x0 until minOf(x1, bmp.width)) {
+                val pixel = bmp.getPixel(x, y)
+                val sum = ((pixel shr 16) and 0xFF) + ((pixel shr 8) and 0xFF) + (pixel and 0xFF)
+                if (sum / 3 >= minBrightness) {
+                    if (x < left) left = x
+                    if (x > right) right = x
+                    if (y < top) top = y
+                    if (y > bottom) bottom = y
+                }
+            }
+        }
+        return intArrayOf(left, top, right, bottom)
+    }
+
     // ITEM 0. The outline change (item 5) must not have moved the card's OUTER edges.
     // Reference: 44 px side margin (16 dp) and 46 px of clearance under the card (item 3 says 48; the one
     // constant is 47 px, inside both). Measured from the app's own root node, so the display rounding
@@ -89,5 +122,27 @@ class ComposerGeometryUiTest {
 
         // The card's own width, in the owner's px: 1080 - 2 x 44 = 992 px.
         assertNear(992f, (card.right - card.left) * pxPerDp, "card width px")
+    }
+
+    // ITEM 8. The owner's numbers are ink sizes in SCREEN PX, so this measures ink in a real capture.
+    // The plus is #ECECEC (236) and the placeholder text beside it is #A3A3A3 (163), so the 200 floor sees
+    // the plus alone. The mic is #C8C8C8 (200) in a cell left of the white voice disc (which starts at
+    // 865 px), so a 150 floor there sees the mic alone.
+    @Test
+    fun item8ThePlusAndTheMicInkAreTheOwnersPixelSizes() {
+        openChatWithOneReply()
+        val card = capture("composer_pill", "closed-bar")
+        org.junit.Assert.assertTrue(
+            "the captured closed bar is ${card.width} x ${card.height} px; expected about 992 x 155 px",
+            card.width in 985..1000
+        )
+
+        val plus = inkBox(card, 20, 15, 140, card.height - 15, 200)
+        org.junit.Assert.assertEquals("plus ink width px", 46f, (plus[2] - plus[0] + 1).toFloat(), 2f)
+        org.junit.Assert.assertEquals("plus ink height px", 46f, (plus[3] - plus[1] + 1).toFloat(), 2f)
+
+        val mic = inkBox(card, 725, 15, 845, card.height - 15, 150)
+        org.junit.Assert.assertEquals("mic ink width px", 50f, (mic[2] - mic[0] + 1).toFloat(), 2f)
+        org.junit.Assert.assertEquals("mic ink height px", 56f, (mic[3] - mic[1] + 1).toFloat(), 2f)
     }
 }
