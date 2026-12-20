@@ -1,4 +1,39 @@
-# COMPOSER_TODO — F1 TO F3 OPEN, AND E1-E5 REOPENED (recording 1000433162 still shows them)
+# COMPOSER_TODO — F1, F2, F3 AND E3 DONE (CI 50665381329 green, APK gratis-native-182)
+
+## THE RUN THAT CLOSED THIS ROUND
+
+CI **50665381329** on `ea63a6d`: `total=255 passed=254 failures=0 errors=0 skipped=1`,
+artifact **gratis-native-182**. The tap-grid and type/delete soak tests (`ComposerSoakUiTest` 7/7) ran green
+in it, as did every composer class.
+
+| item | commit | CI |
+|---|---|---|
+| F2 one keyboard gate, IME focus listener removed | `4dda333` + `b29e56b` | 50663826276 green |
+| F1 gesture strips, one touch target, no press state | `2e747b8` | 50663826276 green |
+| F3 the line count never drops for unchanged text | `793e219` | 50664408381 green |
+| E3 toolbar asked to hide on every collapsing frame | `ea63a6d` | 50665381329 green |
+
+**E1 and E2** were already fixed and green in this code base before this round (commits `2d9fa85`, `f2cf779`,
+and the pure schedules `composerReopenGapAt` / `composerReopenLiftPx` / `composerCloseLiftPx` are in main);
+the new recording still shows them, so they are **NOT VERIFIED on the phone** and stay open as device
+checks, not as code defects I can see.
+
+### E4 — NOT CHANGED, AND WHY THAT IS THE HONEST ANSWER
+The owner reads **50 px** now and read **48 px** last round, both with the SAME `COMPOSER_OPEN_BOTTOM_GAP_PX`
+= 46 px constant in the app since `ae4121a`. A constant of 46 px cannot render 46, 48 and 50 px in three
+readings, so the extra 2..4 px is NOT coming from that constant, and subtracting 4 px from it would hide the
+real source while breaking the 17.0 dp the tests demand. What would find it: one adb screenshot with the
+keyboard up, reading the card's outer bottom and the keyboard's top in the same frame. Until then E4 stays
+open with its exact measurement recorded here.
+
+### E5 — SKIPPED, unchanged from last round
+The locked tests (`ComposerSoakUiTest` "field top px" and `d3...`) assert a CONSTANT 44.5 px top pad at every
+line count; a 57 px pad at 2+ lines would break them, and editing an existing test is forbidden.
+
+### The one thing I refused to accept from a helper this round
+A subagent's first E1/E2 attempt fed the card's own drawn bottom back into the next frame's position. That is
+the banned "measure our own output" pattern; the committed version is a pure timetable of (elapsed time,
+start, target).
 
 ## RECORDING 1000433162 — THE THREE NEW BUGS. MERGE ORDER F2, F1, F3, E1, E2, E3, E4, E5, tests.
 
@@ -30,7 +65,7 @@ Every line below carries BOTH units. Status: OPEN / DONE <commit> (CI <run id> g
   touch, with file and line. Then fix that call.
   **Only these may hide the keyboard:** the keyboard's own close button, the system back gesture, sending a
   message. Touching text, handles or the selection toolbar must never change focus or keyboard state.
-- [ ] **F1. Touches near the card's left and right ends.**
+- [x] **F1. Touches near the card's left and right ends.** DONE `2e747b8` (CI **50663826276** green)
   The back-gesture arrow appears at the screen edge and the keyboard is dragged down (top 1568 -> 1636,
   1644, 1762, 1644, 1750 px), the card dips **14 px (5.1 dp)** with it, then everything closes (frames
   9-13, 36-42, 66-72, 96-102, 130-136). Required:
@@ -40,7 +75,7 @@ Every line below carries BOTH units. Status: OPEN / DONE <commit> (CI <run id> g
       keyboard open, and puts the caret at the end if the tap is below or beside the text; it never hides
       the keyboard;
   (c) the card has NO press state: no ripple, no scale, no colour change, no `clickable()` with indication.
-- [ ] **F3. The card height must never wobble.** A tall-card reopen shows outer height **580-646 px instead
+- [x] **F3. The card height must never wobble.** DONE `793e219` (CI **50664408381** green) A tall-card reopen shows outer height **580-646 px instead
   of 679** for about 7 frames (624-628: 580, 670, 678, 667, 678; 755-761: 593, 595, 616, 611, 637, 643, 646),
   then pops to 679; the top edge also moves unevenly (709-715: steps 357, 134, 30, 112, 12, 24, 8 px).
   Required: outer height = **287 + 66 per extra line px (max 683)** in EVERY frame, including focus,
@@ -59,7 +94,7 @@ Every line below carries BOTH units. Status: OPEN / DONE <commit> (CI <run id> g
   **5 frames (~200 ms)**, decelerate, starting in the same frame the keyboard starts to close; if the inset
   drops in under 3 frames, drive the card with its own 200 ms tween; never more than **50 %** of the distance
   in one frame.
-- [ ] **E3.** Hide the selection toolbar in the same frame the keyboard-close starts; it must never be drawn
+- [x] **E3.** DONE `ea63a6d` (CI **50665381329** green) Hide the selection toolbar in the same frame the keyboard-close starts; it must never be drawn
   away from the selection.
 - [ ] **E4.** Open-state gap from the card's outer bottom to the keyboard top: now **50 px**, must be
   **46 px (17.0 dp)**. Open state only; card height unchanged.
