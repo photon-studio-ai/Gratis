@@ -27,7 +27,7 @@ Status: OPEN / DONE <commit> (CI <run id> green).
 - [x] **B4. Taps move nothing.** DONE `abae3d9` (CI 50616091833 green; B5's toolbar code landed in this commit by mistake and its own test follows) A tap anywhere on the card (text, empty area, edges, between the circles)
   must not scroll or shift the contents; the only allowed movement is the minimal scroll that brings the
   caret into view. Ours jumped the first line 51 -> 71 -> 292 -> 42 -> 219 px within 4 frames (his 531-535).
-- [ ] **B5. Dismiss the toolbar and the handles.** The "Paste | Select all" toolbar and the selection handles
+- [x] **B5. Dismiss the toolbar and the handles.** DONE `424ec39` (CI 50617127686 green) The "Paste | Select all" toolbar and the selection handles
   must go when the keyboard hides or the card starts moving. Ours stayed at its old screen position while the
   card slid down over the text (his frames 597-601).
 - [x] **B6. Greeting constants (screen px).** DONE `28f487d` (CI 50616494415 green) Idle logo top **844** (ours 778), open one line **560** (ours

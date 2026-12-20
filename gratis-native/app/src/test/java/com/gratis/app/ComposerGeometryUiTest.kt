@@ -332,7 +332,9 @@ class ComposerGeometryUiTest {
             val x = widthDp * i / 11f
             for (fraction in listOf(0.10f, 0.35f, 0.55f)) {
                 val y = heightDp * fraction
-                compose.onNodeWithTag("chat_composer").performTouchInput {
+                // The CARD is the node whose coordinates these are - the field is only as tall as its text,
+                // so a card-relative point on the field would fall outside it.
+                compose.onNodeWithTag("composer_surface", useUnmergedTree = true).performTouchInput {
                     // A node's touch space is its own pixel size, so dp becomes px with the real density.
                     click(Offset(x * pxPerDp, y * pxPerDp))
                 }
