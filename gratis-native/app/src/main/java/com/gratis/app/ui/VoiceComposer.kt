@@ -1148,15 +1148,21 @@ fun VoiceComposer(
     // the earliest signal there is - `keyboardGone` and the card's `liftPx` are both computed from the
     // SAME `imeHeightPx` read in this SAME composition, so the frame the toolbar is hidden in is by
     // construction the frame the card first gets a different translationY.
-    var toolbarHiddenForKeyboard by remember { mutableStateOf(false) }
-    val keyboardGone = keyboardVisibleOverride?.let { !it } ?: (imeHeightPx == 0 || hideStarted)
-    if (keyboardGone && !toolbarHiddenForKeyboard) {
-        // First frame of the close: dismiss it right here, in the composition body, and re-arm for the
-        // next raise.
-        toolbarHiddenForKeyboard = true
+    // E3 (recording 1000433162, still visible): the old latch fired ONCE per close and then re-armed only
+    // after a fully open frame, so a close whose first observable frame was already `hideStarted` - or one
+    // where the inset flickered up for a frame - could leave the toolbar standing. The ask is now made on
+    // EVERY frame the composer is closing or the keyboard is going, which is idempotent (TextToolbar.hide()
+    // records Hidden and does nothing when it is already Hidden), and it stops the moment the card is open
+    // and the keyboard is up again. A latch would be one frame cheaper and one frame less reliable; this is
+    // the item the owner has now reported twice, so it is asked every time.
+    val keyboardGoing = keyboardVisibleOverride?.let { !it } ?: (imeHeightPx == 0 || hideStarted)
+    // ONLY the collapse. EXPANDING is the card OPENING - the keyboard is coming up and a toolbar the
+    // person just opened must be left alone; hiding it there would be the opposite of the owner's rule.
+    val closingNow = composerState.value == ComposerState.COLLAPSING
+    if (keyboardGoing || closingNow) {
+        // Composition body, so this runs BEFORE the measure/layout passes that move the card: the toolbar
+        // is asked to go before the card can shift by even 1 px, and never at a stale anchor.
         textToolbar.hide()
-    } else if (!keyboardGone && toolbarHiddenForKeyboard) {
-        toolbarHiddenForKeyboard = false
     }
     // Note: the "and again on every moving frame" half of the old comment is now honest - this runs on
     // the FIRST frame of the collapse, which is the earliest frame there is, and nothing in this file
