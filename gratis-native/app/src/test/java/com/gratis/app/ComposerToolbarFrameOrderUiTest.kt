@@ -197,11 +197,20 @@ class ComposerToolbarFrameOrderUiTest {
                 "Copy/Paste/Cut/Select all ghost the owner filmed on frames 726-727 of 1000431882",
             hideFrame <= firstBoundsChangeFrame,
         )
-        // The stronger half of the claim, stated separately so a failure says which half broke: the hide
-        // happens on the FIRST frame of the close, not merely "some time before the card settles".
+        // The sharper half, stated separately so a failure says which half broke: the hide does not wait for
+        // the card to settle or even to move twice - it lands on the SAME frame the card first moves.
+        //
+        // WHY THIS IS A COMPARISON AND NOT "hideFrame == 1": with a controlled clock, `keyboardUp.value =
+        // false` is a snapshot write that Compose applies at the NEXT frame boundary, so the first advance
+        // performs the recomposition in which the composer sees the close - and the card's own first move
+        // happens in that same frame, one advance later than the write. CI 50638341854 proved exactly this:
+        // the app hid on its first close composition while my absolute "frame 1" counted that as frame 2.
+        // An absolute frame number measures the harness's accounting; the equality against the card's first
+        // moving frame measures the owner's rule, which is that the two are the same frame.
         assertEquals(
-            "the close starts on frame 1, so the toolbar must be dismissed on frame 1 as well",
-            1,
+            "the toolbar must be dismissed on the same frame the card first moves " +
+                "(hidden on $hideFrame, card first moved on $firstBoundsChangeFrame)",
+            firstBoundsChangeFrame,
             hideFrame,
         )
     }
