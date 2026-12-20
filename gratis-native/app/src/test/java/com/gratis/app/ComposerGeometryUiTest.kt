@@ -22,6 +22,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Rect
@@ -73,13 +74,17 @@ class ComposerGeometryUiTest {
             contentSet = true
             compose.setContent {
                 GratisTheme(darkTheme = true) {
+                    // BottomCenter: in ChatScreen the composer is the last child of a full-height Column,
+                    // so it sits at the bottom of the page. A plain Box would put it at the top and the
+                    // "47 px of clearance underneath" would be measured against the wrong edge.
                     Box(
                         Modifier
                             .fillMaxSize()
                             .testTag("gratis_root_probe")
                             .background(Color(0xFF191919))
                             .padding(horizontal = composerDpFromPx(COMPOSER_SIDE_INSET_PX).dp)
-                            .padding(bottom = composerDpFromPx(COMPOSER_BOTTOM_GAP_PX).dp)
+                            .padding(bottom = composerDpFromPx(COMPOSER_BOTTOM_GAP_PX).dp),
+                        contentAlignment = Alignment.BottomCenter,
                     ) {
                         VoiceComposer(
                             onSend = {},
@@ -253,12 +258,14 @@ class ComposerGeometryUiTest {
             77.5f / pxPerDp, (placeholder.top + placeholder.bottom) / 2f - card.top,
             "closed placeholder centre dp (77.5 px from the outer top)"
         )
+        // A capture of the card starts at the card's OWN left edge, so the screen's 44 px margin is not in
+        // it: x 212 of the screen is x 168 of the capture.
         var shot = capture("composer_pill")
-        var ink = inkBox(shot, 150, 2, 600, 140, 120)
-        assertEquals("closed placeholder ink left px", 212f, ink[0].toFloat(), 3f)
+        var ink = inkBox(shot, 100, 2, 560, 140, 120)
+        assertEquals("closed placeholder ink left px", 168f, ink[0].toFloat(), 3f)
         assertEquals(
             "closed placeholder ink top px", 60f,
-            inkTopSkipping(shot, 150, 600, 2, 140, 120, 7).toFloat(), 3f
+            inkTopSkipping(shot, 100, 560, 2, 140, 120, 8).toFloat(), 3f
         )
 
         setComposer(up = true)
@@ -269,11 +276,11 @@ class ComposerGeometryUiTest {
             "open placeholder origin inside the card dp (36.75 px)"
         )
         shot = capture("composer_pill")
-        ink = inkBox(shot, 20, 2, 600, 140, 120)
-        assertEquals("open placeholder ink left px", 82f, ink[0].toFloat(), 3f)
+        ink = inkBox(shot, 10, 2, 560, 140, 120)
+        assertEquals("open placeholder ink left px", 38f, ink[0].toFloat(), 3f)
         assertEquals(
             "open placeholder ink top px", 60f,
-            inkTopSkipping(shot, 20, 600, 2, 140, 120, 7).toFloat(), 3f
+            inkTopSkipping(shot, 10, 560, 2, 140, 120, 8).toFloat(), 3f
         )
     }
 
@@ -284,10 +291,10 @@ class ComposerGeometryUiTest {
         setComposer(up = false)
         val bar = capture("composer_pill")
         // #EDEDED is 237 and the placeholder beside it is #A3A3A3 (163), so 210 sees only the caret.
-        val caret = inkBox(bar, 180, 2, 250, bar.height - 2, 210)
+        val caret = inkBox(bar, 140, 2, 200, bar.height - 2, 210)
         assertEquals("caret width px", 5f, (caret[2] - caret[0] + 1).toFloat(), 2f)
         assertEquals("caret height px", 66f, (caret[3] - caret[1] + 1).toFloat(), 2f)
-        assertEquals("caret left px", 210f, caret[0].toFloat(), 3f)
+        assertEquals("caret left px", 166f, caret[0].toFloat(), 3f)
         assertEquals("caret top px", 44.5f, caret[1].toFloat(), 3f)
     }
 

@@ -404,8 +404,9 @@ class ComposerHeightRuleTest {
     fun item2AClosedBoxWithTextLiftsTheGreetingSixtySixPxPerLine() {
         // ITEM 2: while the box is closed but still holds text the greeting steps 66 px per extra line,
         // and the logo may never rise above 330 px of the screen.
+        // Density 2.75 is the owner's phone, which is the only place a PX number means anything.
         for (lines in 1..COMPOSER_MAX_LINES) {
-            val liftPx = -greetingLiftPx(0f, lines, 1f, hasText = true)
+            val liftPx = -greetingLiftPx(0f, lines, 2.75f, hasText = true)
             assertEquals("lift at $lines lines", 66f * (lines - 1), liftPx, 0.5f)
             val logoTopPx = 844f - liftPx
             assertTrue("logo top at $lines lines is $logoTopPx, below the 330 px floor", logoTopPx >= 330f)
@@ -415,6 +416,17 @@ class ComposerHeightRuleTest {
             -33f / 2.7f,
             (greetingLiftPx(1f, 2, 1f, hasText = true) - greetingLiftPx(1f, 1, 1f, hasText = true)),
             0.05f
+        )
+        // The same blend at density 2.75: one extra line is 66 px at the bottom and 33.6 px at the top.
+        assertEquals(
+            -66f, (greetingLiftPx(0f, 2, 2.75f, hasText = true) - greetingLiftPx(0f, 1, 2.75f, hasText = true)),
+            0.5f
+        )
+        // 33 / 2.7 dp of travel, rendered at the phone's 2.75: 33.6 px, the locked open step.
+        assertEquals(
+            -33f / 2.7f * 2.75f,
+            (greetingLiftPx(1f, 2, 2.75f, hasText = true) - greetingLiftPx(1f, 1, 2.75f, hasText = true)),
+            0.2f
         )
         // An EMPTY closed box is exactly as before: no per-line lift at all.
         assertEquals(0f, greetingLiftPx(0f, 6, 1f, hasText = false), 0.01f)
@@ -467,9 +479,10 @@ class ComposerHeightRuleTest {
         assertTrue(com.gratis.app.ui.COMPOSER_OPEN_MS < 300)
         // No snap: the clamp never lets a rising p fall or a falling p rise, whatever the raw value does.
         assertEquals(0.55f, com.gratis.app.ui.composerClampedProgress(0.55f, 0.30f, true), 0.0001f)
-        assertEquals(0.55f, com.gratis.app.ui.composerClampedProgress(0.55f, 0.80f, true), 0.0001f)
+        // Rising may rise (0.80 on from 0.55) but never fall; falling may fall but never rise.
+        assertEquals(0.80f, com.gratis.app.ui.composerClampedProgress(0.55f, 0.80f, true), 0.0001f)
         assertEquals(0.30f, com.gratis.app.ui.composerClampedProgress(0.30f, 0.55f, false), 0.0001f)
-        assertEquals(0.30f, com.gratis.app.ui.composerClampedProgress(0.30f, 0.10f, false), 0.0001f)
+        assertEquals(0.10f, com.gratis.app.ui.composerClampedProgress(0.30f, 0.10f, false), 0.0001f)
     }
 
     @Test
@@ -509,7 +522,9 @@ class ComposerHeightRuleTest {
         // One clock: at the end of it the pill width is 0, the text is at its closed x and the height is rest.
         assertEquals(0f, com.gratis.app.ui.pillWidthClose(1f), 0.001f)
         assertEquals(1f, com.gratis.app.ui.textSlideClose(1f), 0.001f)
-        assertEquals(0.01f, com.gratis.app.ui.closeCollapseAt(330f), 0.005f)
+        // q is 0.99 at 330 ms, i.e. p is 0.01: the probe, the wipe and the slide all read that one pair.
+        assertEquals(0.99f, com.gratis.app.ui.closeCollapseAt(330f), 0.005f)
+        assertEquals(0.01f, com.gratis.app.ui.closeProgressAt(330f), 0.005f)
     }
 
     @Test
