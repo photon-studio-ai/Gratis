@@ -19,7 +19,7 @@ Status: OPEN / DONE <commit> (CI <run id> green).
   line, max 6 (617 px). Deleting lines shrinks with the SAME 66 px step curve as growth. Ours stayed at the
   6-line height (610 px of fill) with 0-3 lines inside for 140+ frames (his frames 365-503). Text is
   top-aligned, never bottom-anchored.
-- [ ] **B3. Caret and scrolling.** The caret is always on the line where the text ends, inside the 6-line
+- [x] **B3. Caret and scrolling.** DONE `9704af7` (CI 50615707348 green) The caret is always on the line where the text ends, inside the 6-line
   viewport (396 px) and above the bottom row. With more than 6 lines the text scrolls inside that viewport so
   the caret's line is fully visible at the bottom and the first line scrolls out of the top. Ours drew the
   caret ~215 px BELOW the visible text (y 1340-1390, on top of the "+") with 3 lines showing, and it vanished

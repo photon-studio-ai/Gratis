@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -33,7 +34,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
@@ -297,6 +300,49 @@ class ComposerGeometryUiTest {
         assertEquals("closed field top px", 44.5f, shutTopPx, 1.5f)
     }
 
+
+    // B4. A TAP MUST NOT MOVE ANYTHING. Pressing the text, the empty area, an edge or the space between the
+    // circles may not scroll the words: the owner filmed his first line jumping 51 -> 71 -> 292 -> 42 -> 219
+    // px within four frames after a tap (his frames 531-535). With six lines or fewer there is nothing that
+    // needs scrolling, so the first line must not move by a single pixel.
+    @Test
+    fun b4ATapGridNeverMovesTheText() {
+        setComposer(up = true)
+        compose.onNodeWithTag("chat_composer").performTextInput("one\ntwo\nthree")
+        compose.waitForIdle()
+
+        /** The first line's own y inside the field - the number that jumped on the phone. */
+        fun firstLineTopPx(): Float {
+            val results = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithTag("chat_composer", useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+            return results.single().getLineTop(0)
+        }
+
+        val before = firstLineTopPx()
+        val card = boundsDp("composer_pill")
+        val widthDp = card.right - card.left
+        val heightDp = card.bottom - card.top
+
+        // 10 x 3 points across the card, all above the circles' own row.
+        for (i in 1..10) {
+            val x = widthDp * i / 11f
+            for (fraction in listOf(0.10f, 0.35f, 0.55f)) {
+                val y = heightDp * fraction
+                compose.onNodeWithTag("chat_composer").performTouchInput {
+                    // A node's touch space is its own pixel size, so dp becomes px with the real density.
+                    click(Offset(x * pxPerDp, y * pxPerDp))
+                }
+                compose.waitForIdle()
+                assertEquals(
+                    "a tap at (${x.toInt()}, ${y.toInt()}) dp moved the first line",
+                    before, firstLineTopPx(), 0.01f
+                )
+            }
+        }
+        // And it ends where B4's soak test expects: the full card, unchanged.
+        assertEquals("card height after the taps px", 419f, boundsDp("composer_pill").height * pxPerDp, 2f)
+    }
     // ITEM 0. The card's OUTER edges: 44 px at the sides (16 dp exactly) and 47 px of clearance underneath
     // (the owner gives 46 in item 0 and 48 in item 3, so the one constant sits inside both). Measured from
     // the app's own root, so Robolectric's display rounding cannot leak into the expectation.

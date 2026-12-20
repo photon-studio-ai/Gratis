@@ -117,6 +117,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -817,6 +818,14 @@ fun VoiceComposer(
             android.util.Log.d("GratisMotionState", "REVERSE collapse cancelled, expanding from the live height")
         }
         if (next != now) composerState.value = next
+    }
+    // B5: THE TOOLBAR AND THE HANDLES GO WHEN THE KEYBOARD HIDES OR THE CARD MOVES. The owner watched
+    // "Paste | Select all" stay at its old screen position while the card slid down underneath it and covered
+    // the text (his frames 597-601). The platform toolbar is dismissed on the same event that folds the card,
+    // and again on every moving frame, so it can never outlive the card's position.
+    val textToolbar = LocalTextToolbar.current
+    LaunchedEffect(keyboardVisible) {
+        if (!keyboardVisible) textToolbar.hide()
     }
     val state = composerState.value
     // B1: NOTHING but the keyboard chooses the state. Empty text, line count and focus are not in
