@@ -73,6 +73,9 @@ class ComposerOpenGapUiTest {
             contentSet = true
             compose.setContent {
                 GratisTheme(darkTheme = true) {
+                    // composerPageBottomGapDp ALREADY returns dp (it converts the owner's px once), so it
+                    // goes straight into padding(). Dividing it again was my own bug, not the app's: CI
+                    // 50636889724 measured 6.18 dp = 16.727 / 2.75, i.e. the second conversion.
                     val pageGapDp = composerPageBottomGapDp(open = keyboardUp.value)
                     Box(
                         Modifier
@@ -80,7 +83,7 @@ class ComposerOpenGapUiTest {
                             .testTag("e4_page")
                             .background(Color(0xFF191919))
                             .padding(horizontal = composerDpFromPx(COMPOSER_SIDE_INSET_PX).dp)
-                            .padding(bottom = composerDpFromPx(pageGapDp).dp),
+                            .padding(bottom = pageGapDp.dp),
                         contentAlignment = Alignment.BottomCenter,
                     ) {
                         VoiceComposer(
