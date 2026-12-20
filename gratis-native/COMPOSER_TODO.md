@@ -1,4 +1,65 @@
-# COMPOSER_TODO — E1 TO E4 DONE, E5 SKIPPED (CI 50641422470 green, 251 tests)
+# COMPOSER_TODO — F1 TO F3 OPEN, AND E1-E5 REOPENED (recording 1000433162 still shows them)
+
+## RECORDING 1000433162 — THE THREE NEW BUGS. MERGE ORDER F2, F1, F3, E1, E2, E3, E4, E5, tests.
+
+Measured on the owner's 1080 px screen. He writes dp = px / 2.7; the phone renders 1 dp = 2.75 px.
+Every line below carries BOTH units. Status: OPEN / DONE <commit> (CI <run id> green).
+
+- [ ] **F2 (MOST IMPORTANT). Touching text closes the keyboard.** Touching the caret handle (orange
+  teardrop), dragging a selection handle, long-press selecting, or touching selected text CLOSES the
+  keyboard (a 3-5 frame slide), leaves the handle floating at the old place, and the next tap reopens it.
+  7 times: frames **571, 598, 660, 686, 751, 776**.
+  **STEP 0 before any fix:** (1) ONE `KeyboardController.request(show|hide, reason)` with every show, hide,
+  clearFocus and requestFocus in the composer routed through it, logging the reason with a stack trace;
+  (2) log `onFocusChanged` and IME-visible changes; (3) write into this file which call fires on a handle
+  touch, with file and line. Then fix that call.
+  **Only these may hide the keyboard:** the keyboard's own close button, the system back gesture, sending a
+  message. Touching text, handles or the selection toolbar must never change focus or keyboard state.
+- [ ] **F1. Touches near the card's left and right ends.**
+  The back-gesture arrow appears at the screen edge and the keyboard is dragged down (top 1568 -> 1636,
+  1644, 1762, 1644, 1750 px), the card dips **14 px (5.1 dp)** with it, then everything closes (frames
+  9-13, 36-42, 66-72, 96-102, 130-136). Required:
+  (a) `Modifier.systemGestureExclusion()` on **32 dp (88 px)** strips along BOTH side edges, each at most
+      **200 dp (550 px)** tall - the card can be 253 dp, so use its bottom 200 dp;
+  (b) the whole card except the + chip, mic and send is ONE touch target: a tap focuses the field, keeps the
+      keyboard open, and puts the caret at the end if the tap is below or beside the text; it never hides
+      the keyboard;
+  (c) the card has NO press state: no ripple, no scale, no colour change, no `clickable()` with indication.
+- [ ] **F3. The card height must never wobble.** A tall-card reopen shows outer height **580-646 px instead
+  of 679** for about 7 frames (624-628: 580, 670, 678, 667, 678; 755-761: 593, 595, 616, 611, 637, 643, 646),
+  then pops to 679; the top edge also moves unevenly (709-715: steps 357, 134, 30, 112, 12, 24, 8 px).
+  Required: outer height = **287 + 66 per extra line px (max 683)** in EVERY frame, including focus,
+  keyboard open and keyboard close; no height animation tied to focus or keyboard; the line count must never
+  reset to 0 or 1 while the text is re-measured (keep the last measured count); position eases in one
+  direction with each step smaller than the last.
+
+## THE E-ITEMS, STILL OPEN (the new recording shows them unfixed)
+
+- [ ] **E1.** Tall-card reopen: the gap between the card's outer bottom and the keyboard's top is **1-2 px**
+  (frames 624, 625, 627) then pops to **50 px**. Use the same path and curve as the short-card reopen (gaps
+  22, 32, 39, 45, 48 px). Every frame: gap **>= 20 px (7.4 dp)**, rising monotonically, no frame changes it
+  by more than **25 px (9.3 dp)**.
+- [ ] **E2.** Tall-card close: the card jumps **1629 - 840 = 789 px (292 dp)** in ONE frame (571-572,
+  660-662, 751-753, 776-783) because the keyboard vanishes in one frame. Required: open to closed in
+  **5 frames (~200 ms)**, decelerate, starting in the same frame the keyboard starts to close; if the inset
+  drops in under 3 frames, drive the card with its own 200 ms tween; never more than **50 %** of the distance
+  in one frame.
+- [ ] **E3.** Hide the selection toolbar in the same frame the keyboard-close starts; it must never be drawn
+  away from the selection.
+- [ ] **E4.** Open-state gap from the card's outer bottom to the keyboard top: now **50 px**, must be
+  **46 px (17.0 dp)**. Open state only; card height unchanged.
+- [ ] **E5 (last, skip if risky).** First text line offset at 2+ lines: now **52 px**, must be
+  **57 px (21.1 dp)**; 1 line stays **43 px**.
+
+**LOCKED:** greeting positions, open 7 frames, empty close about 10 frames, 66 px line pitch, max 7 lines
+(outer 683 px), outline 2 px, fill 151 / 283, caret placement, shrink-on-delete and its tests.
+
+**TESTS DEMANDED (subagent E, Compose, controlled clock):** F2 zero hide/show calls and unchanged focus on
+long-press/handle/tap; F1 a touch 8 dp from either edge keeps focus, keyboard and bounds; F3 outer height
+683 px in every frame of a 7-line open and close; then E1-E5 as above. The tap-grid and type/delete soak
+tests re-run after every merge.
+
+## THE PREVIOUS ROUND (recording 1000431882) — E1 TO E4 MARKED DONE, BUT THE NEW RECORDING REOPENS THEM
 
 ## THE FIVE BUGS FROM RECORDING 1000431882 (24 fps, 41.7 ms per frame). MERGE ORDER C, B, A, D.
 
