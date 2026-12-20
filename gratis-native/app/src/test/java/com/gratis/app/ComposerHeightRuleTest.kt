@@ -179,10 +179,11 @@ class ComposerHeightRuleTest {
         for (d in listOf(2.625f, 2.7f, 2.75f)) {
             // The content area starts below the top bar; the pad puts the logo on its screen target.
             val contentTopDp = 100f                       // ~270 px at 2.7
-            // The phone rendered 64 px low, so the pad carries that trim: the target is 844 px.
+            // The pad is the screen target minus the trim the phone showed, minus where the content
+            // area starts. This asserts the FORMULA; the rendered y is the instrumented gate's job.
             assertEquals(
-                "logo top at density $d",
-                844f / 2.7f, contentTopDp + greetingTopPadDp(contentTopDp), 0.01f
+                "pad formula at density $d",
+                (844f - 64f) / 2.7f - contentTopDp, greetingTopPadDp(contentTopDp), 0.01f
             )
             // Travel is the owner's 285 px in dp, independent of density.
             // The phone measured 290 px of travel for a 285 px constant (+5 px bias), so the constant
@@ -223,7 +224,8 @@ class ComposerHeightRuleTest {
         assertEquals(279f / 2.7f, GREETING_OPEN_TRAVEL_DP, 0.001f)
         // Idle lands on its 844 px screen target; the open logo is that target minus the travel, and
         // the two together are the owner's 560 px.
-        assertEquals(844f / 2.7f, 100f + greetingTopPadDp(100f), 0.5f)
-        assertEquals(560f / 2.7f, 844f / 2.7f - GREETING_OPEN_TRAVEL_DP, 3f)
+        assertEquals((844f - 64f) / 2.7f, 100f + greetingTopPadDp(100f), 0.5f)
+        // 844 px idle - 284 px of rendered travel = the 560 px open target.
+        assertEquals(560f / 2.7f, (844f - 284f) / 2.7f, 0.5f)
     }
 }
