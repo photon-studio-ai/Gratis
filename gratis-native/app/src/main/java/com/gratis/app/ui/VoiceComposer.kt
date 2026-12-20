@@ -130,6 +130,16 @@ private val PillBorder = Color(0xFF3B3B3B)  // item 5: the reference outline, me
 
 /** Item 5: the outline is 2 px on the owner's screen = 0.75 dp. */
 internal const val COMPOSER_OUTLINE_DP = 2f / 2.7f
+
+/** Item 12: closed bar is a full pill (78 px = 28.9 dp), the open card is 66 px = 24.4 dp. */
+internal const val COMPOSER_RADIUS_CLOSED_DP = 78f / 2.7f
+internal const val COMPOSER_RADIUS_OPEN_DP = 66f / 2.7f
+
+/** The corner radius for a given openness p (0 closed, 1 open). Pure, so a test drives it. */
+internal fun composerRadiusDp(open: Float): Float {
+    val o = open.coerceIn(0f, 1f)
+    return COMPOSER_RADIUS_CLOSED_DP + (COMPOSER_RADIUS_OPEN_DP - COMPOSER_RADIUS_CLOSED_DP) * o
+}
 private val Btn = Color(0xFF313131)         // plus circle, mic circle, model pill
 private val Fg = Color(0xFFF4F3EE)          // bright text
 private val Dim = Color(0xFFA2A29C)         // the effort word in the pill
@@ -727,7 +737,7 @@ fun VoiceComposer(
             }
             .padding(bottom = navBarOnlyDp)
             .testTag("composer_pill"),
-        shape = RoundedCornerShape(26.dp),
+        shape = RoundedCornerShape(composerRadiusDp(progress.value).dp),
         color = Pill,
         border = BorderStroke(COMPOSER_OUTLINE_DP.dp, PillBorder),
     ) {

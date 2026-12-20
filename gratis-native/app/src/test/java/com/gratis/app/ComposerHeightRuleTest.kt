@@ -2,6 +2,7 @@ package com.gratis.app
 
 import com.gratis.app.ui.COMPOSER_MAX_LINES
 import com.gratis.app.ui.COMPOSER_OUTLINE_DP
+import com.gratis.app.ui.composerRadiusDp
 import com.gratis.app.ui.closedBarPreview
 import com.gratis.app.ui.composerCardHeightDp
 import com.gratis.app.ui.composerFieldHeightDp
@@ -235,5 +236,15 @@ class ComposerHeightRuleTest {
         // 2 px on a 2.7 px/dp screen is 0.75 dp; the reference grey is #3B3B3B.
         assertEquals(0.75f, COMPOSER_OUTLINE_DP, 0.01f)
         assertEquals(0.741f, 2f / 2.7f, 0.001f)
+    }
+
+    @Test
+    fun item12TheCornerRadiusMovesFromPillToCard() {
+        // Closed is a full pill (78 px), open is 66 px, and it interpolates with openness.
+        assertEquals(78f / 2.7f, composerRadiusDp(0f), 0.01f)
+        assertEquals(66f / 2.7f, composerRadiusDp(1f), 0.01f)
+        assertEquals(72f / 2.7f, composerRadiusDp(0.5f), 0.02f)
+        // Clamped, so a 1.02 settle can never overshoot the radius.
+        assertEquals(66f / 2.7f, composerRadiusDp(1.2f), 0.01f)
     }
 }
