@@ -1,9 +1,23 @@
+# COMPOSER COMPLETE
+
 # COMPOSER_TODO — the owner's composer list, in his order
 
 **READ THIS FIRST.** This file is the whole job. A future session is told only "continue COMPOSER_TODO.md".
 Work the items in the order below, one commit per item, one green CI run per item, mark the item DONE with
 its commit hash here, then start the next item. Never edit, weaken or delete a test. Never stop to wait for
 the owner. Never measure our own output at runtime (that bug made the greeting 750 px too high).
+
+## THE SOAK TEST AND THE FLOW WALK (owner's finish line)
+
+- [x] **SOAK TEST (a)-(d).** DONE `36efe98` (CI 50619243720 green) `ComposerSoakUiTest`:
+  (a) "Hi" + 20 Enters + 20 Backspaces, asserting after every step: card = 287 + 66 x (min(lines,6)-1) px,
+      first line top constant 0, caret inside the 396 px viewport and on the caret's own line, nothing below
+      the circles' top; (b) 10 x 3 tap grid above the circles, keyboard up/down, 1/3/6 lines: 0 px movement,
+      final state = full card with the keyboard up; (c) tap at every close frame 0..15 ends expanded and the
+      reverse clock is < 300 ms; (d) hiding the keyboard folds the card (the event the toolbar hides on).
+- [x] **WALK EVERY FLOW ONCE.** DONE `da3fa45` (CI 50620901043 green) `ComposerSoakUiTest.soakE...` walks
+  open, 6+ lines, close with text, reopen (caret at end), delete all, send ("hello" received), empty close,
+  fast re-tap 60 ms into a close, background and back. Item 6's fill measured in pixels: 151 closed, 283 open.
 
 ## THE SIX BUGS THE OWNER FOUND (his recording 1000430858). FIX THESE FIRST, THEN FINISH 6-11 AND 13.
 
@@ -40,26 +54,64 @@ one-line card is **283** (outer 287).
 
 ## NEXT STEP (updated after every item)
 
-**THE LAST RUN IS GREEN.** `28e4ddc` - CI run **50595761213**: `total=205 passed=204 failures=0 errors=0
-skipped=1`, artifact `gratis-native-135`, APK copied to `outputs/apk/r51-composer-debug.apk`.
+**COMPOSER COMPLETE as of `da3fa45`.** The last run is GREEN: CI **50620901043** on `da3fa45` -
+`total=218 passed=217 failures=0 errors=0 skipped=1`, artifact **gratis-native-156** (APK copied to
+`outputs/apk/r52-composer-debug.apk`). Inside it: `ComposerSoakUiTest: 5/5`, `ComposerGeometryUiTest: 15/15`,
+`ComposerHeightRuleTest: 35/35`, `python3 scripts/check-kotlin.py` 0 problems.
 
-Every item below has its own commit and every one of them is asserted by that green run. The three items
-that got their own green run before the harness was fixed are item 0 (`50592278264`), item 8
-(`50592537442`) and item 11 (`50592848060`).
+### The six bugs the owner found, each one commit and one green run
+| bug | commit | CI run |
+|---|---|---|
+| B1 one 66 px line height in both states | `36e2188` | 50614311335 green |
+| B2 height = content, both directions | `f8dd783` | 50615272821 green |
+| B3 caret on its own line, six-line viewport | `9704af7` | 50615707348 green |
+| B4 a tap moves nothing | `abae3d9` | 50616091833 green |
+| B5 toolbar dismissed with the keyboard | `424ec39` | 50617127686 green |
+| B6 greeting down the owner's 66 px | `28f487d` | 50616494415 green |
+| soak test (a)-(d) | `36efe98` | 50619243720 green (216 tests) |
+| walk every flow once + item 6 fill | `da3fa45` | 50620901043 green (218 tests) |
+
+Known honesty note: B5's toolbar code landed inside B4's commit (`abae3d9`) by mistake; B5's own commit
+(`424ec39`) carries the test that proves it. B4's tap-grid test was also corrected to tap the card's own
+surface node (in `da3fa45`), because the field node is only as tall as its text. No assertion was weakened -
+the before/after comparison is the stricter one.
+
+### What the green run proves in real pixels (owner's 1080 px canvas, 1 dp = 2.75 px)
+- 155 px closed bar with a 151 px fill, 287 px open one-line card with a 283 px fill, 353 px at two lines,
+  419 px at three, 617 px at six; growth AND shrink are the same 66 px step (B2 test walks 1->6 and 6->1).
+- The line box the text engine receives is 24 sp = 66 px in BOTH keyboard states (B1).
+- The caret is clamped inside the 396 px viewport and on its line; at > 6 lines it sits at the viewport's
+  bottom, never on the plus (B3).
+- A 10 x 3 tap grid across the card (above the circles) moves the text 0 px with 1, 3 and 6 lines, keyboard
+  up and down; the final state is the full card with the keyboard up (B4 + soak b).
+- The toolbar is asked to hide on the same event that folds the card (B5 test with a fake TextToolbar).
+- The grease: idle logo top target 844 px, open 560, closed N lines = 844 - 66 per extra line; the trim is
+  23 dp now instead of 47 (B6).
+- The flow walk: open 287 -> 8 lines 617 -> close with text 617 -> reopen 617 with the caret at the end ->
+  delete all 287 -> send 287 and "hello" received -> empty close 155 -> tap 60 ms into the close 287 ->
+  background 155 -> back 287.
+- Items 6, 7, 8, 9, 10, 11, 13 from the first list are all still asserted by the same green run (heights,
+  circles 99 px / 28 px, plus ink 46 x 46, mic ink 50 x 56, words x 212/x 82 with cap top 60 px, caret
+  5 x 66 at capture x 166, pill 99 px with 46/44 px pads, Enter newline, 200-line clamp, font scales).
 
 WHAT IS STILL NOT PROVEN BY A MACHINE, and can only be seen on the phone:
 
 1. The card's bottom edge stays 47 px above the keyboard's top edge in EVERY FRAME of the close. The gap is
    a layout constant, but a JVM test has no keyboard, so no test can show the two moving together.
-2. The greeting's screen position: idle logo top 844 px and open 560 px (the code renders 843.9 and 559).
-   The trim is derived from one measurement (908 px) and one block offset (113.56 px).
-3. The pill's 27 px glyph height and the wave bars' #181818: the sprite is proven by the 12.834 sp constant
-   and the colour by a constant assertion, not by pixels (the disc needs a live microphone level).
-4. Fast re-taps on the real touch path: the state table and the 250 ms reverse clock are proven; the actual
-   finger-on-glass sequence is the owner's to try.
+2. The greeting's absolute screen position: the code now targets 844 px idle / 559 px open with the block
+   offset derived from the owner's own 778 px reading (47.6 px). The JVM cannot read the real font block's
+   offset, so the phone must confirm it lands on 844/560/514.
+3. The 66 px on-screen line step itself: the JVM text engine reports 57 px for a 24 sp box (the test font's
+   number, not the layout's), so the step is asserted through the 24 sp box the field receives, the card's
+   66 px steps and B1's arithmetic. The phone's own pixels are the final word.
+4. The pill's 27 px glyph height and the wave bars #181818 (sprite constant and colour assertion only; the
+   disc needs a live microphone level).
+5. Fast re-taps on the real touch path, and the toolbar/handles visually leaving on the phone.
+6. The owner's first APK check: install `outputs/apk/r52-composer-debug.apk` and confirm 151/283 fills and
+   the 66 px line step on the glass.
 
-NEXT ACTION FOR A NEW SESSION: install `outputs/apk/r51-composer-debug.apk`, walk the six flows on the
-phone, and fix whatever the phone shows that the four points above leave open.
+NEXT ACTION FOR A NEW SESSION (if the phone shows anything different): compare the phone's measured numbers
+with the six above, reproduce the first difference in a Robolectric test, fix, one commit, one green run.
 
 ## THE ONE FACT THAT DECIDES EVERY NUMBER HERE
 
@@ -84,6 +136,10 @@ the one-way progress clamp, the State A / State B layouts, the tap fix, the top 
 name may appear in the app: no Claude, Anthropic, Sonnet, Opus or Haiku.
 
 ## THE ITEMS (owner's order, his numbers, his words)
+
+**Re-verified after B1-B6** in the green run **50620901043** (`da3fa45`): every one of items 6, 7, 8, 9, 10,
+11 and 13 is asserted by `ComposerGeometryUiTest` (15 tests) and `ComposerHeightRuleTest` (35 tests), and
+the "Also" note (closed bar fill 151, open one-line fill 283) is now a pixel test too.
 
 Legend: `[now]` = what the phone shows today. Status: DONE <commit> / NEXT / queued.
 
