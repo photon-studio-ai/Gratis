@@ -299,6 +299,13 @@ internal const val COMPOSER_MAX_LINES = 6
 internal fun composerFieldHeightDp(lines: Int, lineHeightDp: Float = 24f): Float =
     lineHeightDp * lines.coerceIn(1, COMPOSER_MAX_LINES)
 
+/**
+ * ITEM 3: the composer's "keyboard is up" answer. It is the live inset, not `isImeVisible` - the latter only
+ * turns false once the keyboard has finished sliding away, and those frames were the dead ones.
+ */
+internal fun composerKeyboardVisible(imeHeightPx: Int, hideStarted: Boolean): Boolean =
+    imeHeightPx > 0 && !hideStarted
+
 /** B6: State B is chosen by the keyboard alone - never by whether the text is empty. */
 internal fun composerIsStateB(keyboardVisible: Boolean): Boolean = keyboardVisible
 
@@ -342,6 +349,17 @@ internal fun pillAlphaClose(q: Float): Float = lerpTable(q, CLOSE_Q_X, floatArra
 internal fun textSlideClose(q: Float): Float =
     lerpTable(q, floatArrayOf(0f, 0.22f, 0.50f, 0.68f, 0.82f, 0.92f, 0.97f, 1f),
         floatArrayOf(0f, 0.10f, 0.85f, 1.10f, 1.13f, 1.06f, 1.02f, 1.0f))
+
+// ---- ITEM 3: the owner's measured close, one sample per frame, shared by the clock and its test -----
+internal const val COMPOSER_CLOSE_MS = 412
+private val CLOSE_MS = floatArrayOf(0f, 42f, 83f, 124f, 165f, 206f, 247f, 330f, 412f)
+private val CLOSE_Q = floatArrayOf(0f, 0.22f, 0.52f, 0.74f, 0.87f, 0.92f, 0.96f, 0.99f, 1f)
+
+/** The close's openness at t ms after the first moving frame: p = 1 - q, on the owner's own samples. */
+internal fun closeProgressAt(ms: Float): Float = 1f - lerpTable(ms, CLOSE_MS, CLOSE_Q)
+
+/** The collapse's q at t ms, which the pill wipe and the text slide are read against. */
+internal fun closeCollapseAt(ms: Float): Float = lerpTable(ms, CLOSE_MS, CLOSE_Q)
 
 /** E1: the greeting's travel in px from the card's position fraction (measured 285 px at 2.7 px/dp). */
 internal fun greetingTravelPx(positionFraction: Float, pxPerDp: Float = 2.7f): Float =
@@ -673,18 +691,14 @@ fun VoiceComposer(
     // Close: 3 frames, 125 ms, decelerating, no overshoot.
     val closeSpec = remember {
         keyframes<Float> {
-            // E2: the height clock starts with the FIRST frame the card moves, so there is no dead
-            // wait. q (0 = expanded, 1 = collapsed) = 0, .22, .50, .68, .82, .92, .97, 1 at
-            // 0/42/83/125/167/208/250/292 ms; p is openness, so it is 1 - q.
-            durationMillis = 292
-            1f at 0
-            0.78f at 42
-            0.50f at 83
-            0.32f at 125
-            0.18f at 167
-            0.08f at 208
-            0.03f at 250
-            0f at 292
+            // ITEM 3: the owner's measured close, one sample per frame. q (0 = expanded, 1 = collapsed)
+            // is 0, .22, .52, .74, .87, .92, .96, .99, 1 at 0/42/83/124/165/206/247/330/412 ms, and p is
+            // openness, so every keyframe is 1 - q. The table lives in CLOSE_MS / CLOSE_Q below, and
+            // closeProgressAt(ms) reads the SAME arrays, so the test and the clock cannot disagree.
+            durationMillis = COMPOSER_CLOSE_MS
+            for (i in CLOSE_MS.indices) {
+                (1f - CLOSE_Q[i]) at CLOSE_MS[i].toInt()
+            }
         }
     }
     // MEASUREMENT HOOK: the waveform disc's screen Y, sampled once per frame by the log loop below.
@@ -715,7 +729,10 @@ fun VoiceComposer(
         lastImePx = imeHeightPx
     }
     if (insetShrinking) hideStarted = true
-    val keyboardVisible = (imeHeightPx > 0 && !hideStarted) || imeVisible
+    // ITEM 3: THE CARD STARTS FOLDING ON THE FIRST FRAME THE KEYBOARD MOVES DOWN. Waiting for
+    // `isImeVisible` to go false cost 3-4 dead frames (it only flips after the IME has finished sliding),
+    // which is why the shrink looked late and the whole close took 13-14 frames. The live inset decides.
+    val keyboardVisible = composerKeyboardVisible(imeHeightPx, hideStarted)
     // FOUR STATES, DISCRETE EVENTS ONLY. The card used to derive "expanded" from the live keyboard
     // height, so a late inset event during the close flipped it back to expanded for two frames - the
     // double toggle the owner filmed. Now only a keyboard-show start and a keyboard-hide start move it,

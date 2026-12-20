@@ -471,4 +471,44 @@ class ComposerHeightRuleTest {
         assertEquals(0.30f, com.gratis.app.ui.composerClampedProgress(0.30f, 0.55f, false), 0.0001f)
         assertEquals(0.30f, com.gratis.app.ui.composerClampedProgress(0.30f, 0.10f, false), 0.0001f)
     }
+
+    @Test
+    fun item3TheCloseStartsOnTheFirstMovingFrameAndIsNearlyDoneAfter8Frames() {
+        // THE DEAD FRAMES ARE GONE: the card starts folding while the keyboard is still on screen (the
+        // inset is shrinking), instead of waiting for isImeVisible to go false after the IME has landed.
+        assertTrue(com.gratis.app.ui.composerKeyboardVisible(900, false))
+        assertTrue("the first shrinking frame must already close", !com.gratis.app.ui.composerKeyboardVisible(880, true))
+        assertTrue(!com.gratis.app.ui.composerKeyboardVisible(0, false))
+
+        // The owner's table, read through the same arrays the clock uses. p = 1 - q.
+        assertEquals(1f, com.gratis.app.ui.closeProgressAt(0f), 0.001f)
+        assertEquals(0.78f, com.gratis.app.ui.closeProgressAt(42f), 0.001f)
+        assertEquals(0.48f, com.gratis.app.ui.closeProgressAt(83f), 0.001f)
+        assertEquals(0.26f, com.gratis.app.ui.closeProgressAt(124f), 0.001f)
+        assertEquals(0f, com.gratis.app.ui.closeProgressAt(com.gratis.app.ui.COMPOSER_CLOSE_MS.toFloat()), 0.001f)
+        assertEquals(412, com.gratis.app.ui.COMPOSER_CLOSE_MS)
+
+        // Within 2 px of the final height after 8 frames (330 ms), which is the owner's reference.
+        val restHeightPx = com.gratis.app.ui.COMPOSER_CLOSED_HEIGHT_PX
+        val openHeightPx = com.gratis.app.ui.COMPOSER_OPEN_ONE_LINE_PX
+        val at330 = restHeightPx + (openHeightPx - restHeightPx) * com.gratis.app.ui.closeProgressAt(330f)
+        assertTrue("height at 330 ms is $at330 px, more than 2 px from the final $restHeightPx", kotlin.math.abs(at330 - restHeightPx) <= 2f)
+        // ... and it is at rest at 412 ms.
+        val at412 = restHeightPx + (openHeightPx - restHeightPx) * com.gratis.app.ui.closeProgressAt(412f)
+        assertEquals(restHeightPx, at412, 0.001f)
+
+        // THE PILL IS WIPED FROM THE RIGHT AND GONE BETWEEN 83 AND 167 ms, on this same clock.
+        var goneAtMs = -1
+        for (ms in 0..420) {
+            if (com.gratis.app.ui.pillWidthClose(com.gratis.app.ui.closeCollapseAt(ms.toFloat())) <= 0f) {
+                goneAtMs = ms
+                break
+            }
+        }
+        assertTrue("the pill is gone at $goneAtMs ms, outside the owner's 83..167 ms window", goneAtMs in 83..167)
+        // One clock: at the end of it the pill width is 0, the text is at its closed x and the height is rest.
+        assertEquals(0f, com.gratis.app.ui.pillWidthClose(1f), 0.001f)
+        assertEquals(1f, com.gratis.app.ui.textSlideClose(1f), 0.001f)
+        assertEquals(0.01f, com.gratis.app.ui.closeCollapseAt(330f), 0.005f)
+    }
 }
