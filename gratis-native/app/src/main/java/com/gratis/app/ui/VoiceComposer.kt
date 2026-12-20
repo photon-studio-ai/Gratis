@@ -772,7 +772,6 @@ fun VoiceComposer(
     // resting bar. `keepsFullHeight` is that switch, and `visualOpen` is the one number every morphing
     // visual reads: pinned fully open while the card keeps its height, the animated progress otherwise.
     val keepsFullHeight = idle && text.isNotBlank()
-    val visualOpen = if (keepsFullHeight) 1f else progress.value
     val inBCard = idle && (state != ComposerState.COLLAPSED || keepsFullHeight)
     // ITEM 10: the caret's blink. It runs ONLY while the card is open; the closed bar keeps a solid caret,
     // because there the box is unfocused and a blinking bar would look like a bug.
@@ -872,6 +871,9 @@ fun VoiceComposer(
         clampedP = p
     }
     val progress = ClampedProgress(p)
+    // ITEM 2: the one number every morphing visual reads. While a box that holds text keeps its height it
+    // is pinned fully open; otherwise it is the animated progress, so the empty bar morphs exactly as before.
+    val visualOpen = if (keepsFullHeight) 1f else progress.value
     // End-of-animation bookkeeping: Expanding -> Expanded, Collapsing -> Collapsed, and nothing else.
     LaunchedEffect(progress.value, expanded) {
         if (expanded && progress.value > 0.999f && composerState.value == ComposerState.EXPANDING) {
