@@ -281,9 +281,11 @@ class ComposerGeometryUiTest {
         // at x 54 and the letter's apex (about x 48) is still inside them.
         ink = inkBox(shot, 10, 2, 52, 140, 120)
         assertEquals("open placeholder ink left px", 38f, ink[0].toFloat(), 3f)
+        // The cap top is read in the narrow band between the caret (up to x 43) and the plus's ink (from
+        // x 54): that band holds the apex of the first capital and nothing else bright.
         assertEquals(
             "open placeholder ink top px", 60f,
-            inkTopSkipping(shot, 10, 52, 2, 140, 120, 8).toFloat(), 3f
+            inkTopSkipping(shot, 45, 53, 2, 140, 120, 0).toFloat(), 3f
         )
     }
 
