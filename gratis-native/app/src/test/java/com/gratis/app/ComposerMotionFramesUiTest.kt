@@ -173,9 +173,15 @@ class ComposerMotionFramesUiTest {
     /** Both units in one string, so no failure message can be read in the wrong one. */
     private fun pxAndDp(px: Float): String = "$px px (${px / pxPerDp} dp)"
 
-    /** The first line's box top inside the card, in the owner's px - ComposerSoakUiTest's own helper. */
+    /**
+     * The first line's box top inside the card, in the owner's px.
+     *
+     * `boundsInRoot` is ALREADY in pixels, so the subtraction is in px and must NOT be multiplied by the
+     * density again. CI 50639027581 caught that in my first version: it reported 123.75 px for a value the
+     * app draws at 45.0 px, and 123.75 / 2.75 is exactly 45.0 - the double conversion, not a layout defect.
+     */
     private fun firstLineOffsetPx(): Float =
-        (pxRect("chat_composer").top - pxRect("composer_pill").top) * pxPerDp
+        pxRect("chat_composer").top - pxRect("composer_pill").top
 
     /** The text field's laid-out text, read the way the platform reads it. */
     private fun textLayout(): TextLayoutResult {
@@ -383,7 +389,11 @@ class ComposerMotionFramesUiTest {
 
         compose.mainClock.autoAdvance = false
         keyboardUp.value = false
-        compose.waitForIdle()   // ZERO clock time has been spent: this is the leaving frame's handler
+        // ONE frame, because the keyboard's leaving is the FIRST close frame: a snapshot write is applied at
+        // the next frame boundary, so the composer composes its reaction inside this advance and nowhere
+        // else. (Claiming "zero clock time" here is what CI 50639027581 disproved - the write is not seen
+        // until a frame runs, so the count could not have moved.)
+        compose.mainClock.advanceTimeBy(frameMs)
         assertTrue(
             "E2: the keyboard's leaving event must start the close in that same frame; the composer made " +
                 "$hidesBeforeClose asks of the toolbar while open and ${toolbarHides.size} after the event",
@@ -512,7 +522,9 @@ class ComposerMotionFramesUiTest {
         val beforeClose = toolbarHides.size
         compose.mainClock.autoAdvance = false
         keyboardUp.value = false
-        compose.waitForIdle()               // no clock time spent: this IS the close's first frame
+        // The close's first frame is the frame in which the snapshot write is applied, so exactly one frame
+        // is advanced and the ask is counted inside it - see the note in the E2 test above.
+        compose.mainClock.advanceTimeBy(frameMs)
 
         assertTrue(
             "E3: the composer made $beforeClose asks of the toolbar while the keyboard was up and " +
@@ -600,6 +612,7 @@ class ComposerMotionFramesUiTest {
     fun e5FirstLineOffsetAtTwoFourAndSevenLines() {
         setComposer()
         // The outline's own 2 px: the fill's first row is 2 px under the card's outer top.
+        // COMPOSER_OUTLINE_DP is a dp constant, so THIS is a real dp-to-px conversion (2 px of outline).
         val fillTopPx = COMPOSER_OUTLINE_DP * pxPerDp
         val lineBoxTopPx = 44.5f
         val lineStepPx = 66f
