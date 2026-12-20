@@ -436,6 +436,44 @@ class ComposerGeometryUiTest {
         )
     }
 
+
+    /**
+     * ITEM 6, the owner's "Also" note: the closed bar's FILL is 148 px and needs 151, and the open one-line
+     * card's fill is 283 against an outer 287. Fill means the #1F1F1F interior between the 2 px #3B3B3B
+     * outline, so fill = outer - 4 px when the outline is drawn correctly. This reads the real pixels at a
+     * column that carries neither text nor a button.
+     */
+    private fun fillHeightPx(bmp: Bitmap): Int {
+        val x = (bmp.width * 0.60f).toInt()
+        var top = -1
+        var bottom = -1
+        for (y in 0 until bmp.height) {
+            val p = bmp.getPixel(x, y)
+            val r = (p shr 16) and 0xFF
+            val g = (p shr 8) and 0xFF
+            val b = p and 0xFF
+            // #1F1F1F is 31; the border is 59 and the page is 25, so a small tolerance sees the fill alone.
+            if (kotlin.math.abs(r - 31) <= 4 && kotlin.math.abs(g - 31) <= 4 && kotlin.math.abs(b - 31) <= 4) {
+                if (top < 0) top = y
+                bottom = y
+            }
+        }
+        return if (top < 0) 0 else bottom - top + 1
+    }
+
+    @Test
+    fun item6TheClosedBarFillIs151PxAndTheOpenOneLineFillIs283Px() {
+        setComposer(up = false)
+        val bar = capture("composer_pill")
+        assertEquals("closed bar outer height px", 155f, bar.height.toFloat(), 1f)
+        assertEquals("closed bar fill height px (outer 155 - 2 x 2 px outline)", 151f, fillHeightPx(bar).toFloat(), 2f)
+
+        setComposer(up = true)
+        val card = capture("composer_pill")
+        assertEquals("open one-line outer height px", 287f, card.height.toFloat(), 1f)
+        assertEquals("open one-line fill height px (outer 287 - 2 x 2 px outline)", 283f, fillHeightPx(card).toFloat(), 2f)
+    }
+
     // ITEM 7. The three circles are 99 px and sit 28 px from the card's OUTER bottom edge in BOTH states;
     // in the closed bar that also makes them 28 px from the outer top, i.e. centred. The pill is on the
     // same row as the circles.

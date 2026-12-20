@@ -27,11 +27,14 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
@@ -69,6 +72,8 @@ class ComposerSoakUiTest {
     private val pxPerDp = 2.75f
     private val keyboardUp = mutableStateOf(false)
     private var contentSet = false
+    /** What the app's send path received from the composer's send button. */
+    private var sentText = ""
 
     private fun setComposer(up: Boolean) {
         if (!contentSet) {
@@ -85,7 +90,7 @@ class ComposerSoakUiTest {
                         contentAlignment = Alignment.BottomCenter,
                     ) {
                         VoiceComposer(
-                            onSend = {},
+                            onSend = { sentText = it },
                             modelLabel = "Gratis 1 Medium",
                             onModelClick = {},
                             keyboardVisibleOverride = keyboardUp.value,
@@ -270,6 +275,74 @@ class ComposerSoakUiTest {
         setComposer(up = true)
         compose.waitForIdle()
         assertEquals("the card is back at full height after the tap", open, cardHeightPx(), 2f)
+    }
+
+
+    // ---- THE FLOW WALK-THROUGH ---------------------------------------------------------------------
+    // The owner's own list, each step once, in one test: open, type 6+ lines, close with text, reopen,
+    // delete everything, send, empty close, fast re-tap, background and back. A defect here is a real one,
+    // not a missing feature, because every number below is one of his.
+    @Test
+    fun soakEWalkEveryFlowOnce() {
+        // 1. OPEN: one line's card.
+        setComposer(up = true)
+        assertEquals("open: one-line card", 287f, cardHeightPx(), 2f)
+
+        // 2. TYPE 6+ LINES: eight lines still take the six-line card, and the whole text is kept.
+        val eight = (1..8).joinToString("\n") { "line $it" }
+        compose.onNodeWithTag("chat_composer").performTextInput(eight)
+        compose.waitForIdle()
+        assertEquals("8 lines clamp to the six-line card", 617f, cardHeightPx(), 2f)
+        assertEquals("the field keeps the whole text", eight, layout().layoutInput.text.text)
+
+        // 3. CLOSE WITH TEXT: the card keeps its FULL height - no shrink, no ellipsis.
+        setComposer(up = false)
+        assertEquals("closed with text keeps its full height", 617f, cardHeightPx(), 2f)
+
+        // 4. REOPEN: full height again, and the caret is at the END of the text.
+        setComposer(up = true)
+        assertEquals("reopened at full height", 617f, cardHeightPx(), 2f)
+        // The caret's position is the field's own selection, read from the semantics node the way the
+        // platform does (the layout result carries no selection).
+        val node = compose.onNodeWithTag("chat_composer", useUnmergedTree = true).fetchSemanticsNode()
+        val selection = node.config.getOrNull(SemanticsProperties.TextSelectionRange)
+        assertEquals("caret at the end after reopen", eight.length, selection?.end)
+
+        // 5. DELETE EVERYTHING: the card is one line's worth again (the box is still open).
+        compose.onNodeWithTag("chat_composer").performTextClearance()
+        compose.waitForIdle()
+        assertEquals("empty open card", 287f, cardHeightPx(), 2f)
+
+        // 6. SEND: the send button hands the trimmed text to the app and empties the box.
+        compose.onNodeWithTag("chat_composer").performTextInput("hello")
+        compose.waitForIdle()
+        compose.onNodeWithTag("send_message").performClick()
+        compose.waitForIdle()
+        assertEquals("the app received the text", "hello", sentText)
+        assertEquals("the box is empty after send", "", layout().layoutInput.text.text)
+        assertEquals("the card is the one-line card after send", 287f, cardHeightPx(), 2f)
+
+        // 7. EMPTY CLOSE: an empty box folds to the 155 px bar.
+        setComposer(up = false)
+        assertEquals("empty close: the 155 px bar", 155f, cardHeightPx(), 2f)
+
+        // 8. FAST RE-TAP: a tap 60 ms into the close brings the card back and it STAYS up.
+        keyboardUp.value = true
+        compose.waitForIdle()
+        keyboardUp.value = false
+        compose.mainClock.advanceTimeBy(60)
+        keyboardUp.value = true
+        compose.waitForIdle()
+        assertEquals("fast re-tap ends expanded", 287f, cardHeightPx(), 2f)
+        // ... and it stays: another settle leaves it exactly there.
+        compose.waitForIdle()
+        assertEquals("the re-tapped card stays expanded", 287f, cardHeightPx(), 2f)
+
+        // 9. BACKGROUND AND BACK: the keyboard hides (the app goes to the background) and returns.
+        setComposer(up = false)
+        assertEquals("after background the bar rests at 155 px", 155f, cardHeightPx(), 2f)
+        setComposer(up = true)
+        assertEquals("after returning the card is back at 287 px", 287f, cardHeightPx(), 2f)
     }
 
     // ---- (d) THE TOOLBAR GOES WHEN THE KEYBOARD DOES ------------------------------------------------
