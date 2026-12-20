@@ -916,10 +916,20 @@ fun VoiceComposer(
     // keyboard they are measuring. Null - the default everywhere in the app - means the live keyboard
     // decides, exactly as before. It is not a control and it draws nothing.
     keyboardVisibleOverride: Boolean? = null,
+    // F2: the ONE gate for every keyboard/focus change. Null in the app; a test passes a recording fake
+    // and can then assert that a selection gesture made ZERO hide and ZERO show requests.
+    keyboardControllerOverride: KeyboardController? = null,
 ) {
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
+    // F2: THE ONE GATE. Created here, before any of the call sites below, so every focus/keyboard change
+    // the composer makes goes through KeyboardController.request(show, reason).
+    val focusRequester = remember { FocusRequester() }
+    val platformKeyboardController = remember(keyboard, focus) {
+        PlatformKeyboardController(keyboard, focus, focusRequester)
+    }
+    val keyboardController: KeyboardController = keyboardControllerOverride ?: platformKeyboardController
     val currentOnSend by rememberUpdatedState(onSend)
     // The has-text callback can change identity between recompositions; the effect below must always call
     // the newest one, or the greeting would be told about the first lambda for ever.
@@ -964,8 +974,8 @@ fun VoiceComposer(
     DisposableEffect(Unit) { onDispose { speech.cancel() } }
 
     fun beginRecording() {
-        focus.clearFocus()        // stops the keyboard from popping up
-        keyboard?.hide()
+        // F2: the microphone starts dictation; this is the one non-typing path that lowers the keyboard.
+        keyboardController.request(show = false, reason = "dictation: microphone started")
         live = ""; level.value = 0f; sendAfter = false
         mode = Mode.Recording
         speech.start()
@@ -1032,7 +1042,6 @@ fun VoiceComposer(
     // It is the same landmark the owner measures in his recordings (px from the top of the screen).
     var discTopY by remember { mutableStateOf(0f) }
     var cardTopPx by remember { mutableStateOf(0f) }
-    val focusRequester = remember { FocusRequester() }
     var fieldFocused by remember { mutableStateOf(false) }
     // Every tap on the bar bumps this. The effect below is the ONE place that takes focus and raises the
     // keyboard, so the order (drop a stale focus, then request, then show) is always the same and a tap
@@ -1098,7 +1107,12 @@ fun VoiceComposer(
         val now = composerState.value
         val next = composerNextState(now, keyboardVisible)
         // D: a hide drops the focus in the SAME event, so the cursor cannot re-trigger an expand.
-        if (next == ComposerState.COLLAPSING && fieldFocused) focus.clearFocus(force = true)
+        // F2: routed through the ONE gate. This is the system close (keyboard's own button / back gesture):
+        // the composer's own state machine has already seen the real keyboard leave — a selection gesture
+        // never reaches this branch, because it does not change the live IME inset.
+        if (next == ComposerState.COLLAPSING && fieldFocused) {
+            keyboardController.request(show = false, reason = "keyboard left: card is closing")
+        }
         if (next == ComposerState.EXPANDING && now == ComposerState.COLLAPSING) {
             // ITEM 4: a tap arrived while the card was closing. Say so, because a cancel that does not
             // reverse the running clock is exactly the dead tap the owner filmed.
@@ -1214,10 +1228,10 @@ fun VoiceComposer(
         if (focusTap > 0) {
             // ALWAYS drop the focus first, even if the field already has it: a focused field whose IME was
             // dismissed will not raise it again, which is exactly the dead tap the owner recorded.
-            focus.clearFocus(force = true)
+            // F2: both halves go through the ONE gate, with the reason written down.
+            keyboardController.request(show = false, reason = "card tap: drop the stale focus first")
             delay(30)
-            focusRequester.requestFocus()
-            keyboard?.show()
+            keyboardController.request(show = true, reason = "card tap: focus the field and raise the keyboard")
         }
     }
     // ONE shared opener. Every tap path calls this and nothing else: the card, the empty space, the
@@ -1231,7 +1245,7 @@ fun VoiceComposer(
                 " ime=" + imeVisible + " text=" + text.length
         )
         if (alreadyOpen) {
-            keyboard?.show()
+            keyboardController.request(show = true, reason = "card tap: keyboard already open, keep it up")
         } else {
             focusTap++
         }
@@ -1413,20 +1427,22 @@ fun VoiceComposer(
         android.util.Log.d("GratisMotion", "settle1000 y=${discTopY.toInt()} open=$expanded")
     }
 
-    // THE KEYBOARD CLOSING IS THE BLUR. Android hides the keyboard without taking focus away, so a
-    // Back press used to leave the card open on an empty field. Once the keyboard has actually been
-    // seen, its disappearance drops the focus and the card folds back to the resting row.
-    var imeWasVisible by remember { mutableStateOf(false) }
-    LaunchedEffect(imeVisible) {
-        if (imeVisible) {
-            imeWasVisible = true
-        } else {
-            // EVERY keyboard dismissal clears the focus, so the cursor disappears with the keyboard and
-            // State A can never hold a focused field.
-            imeWasVisible = false
-            focus.clearFocus(force = true)
-        }
-    }
+    // F2 — THE CALL THAT CLOSED THE KEYBOARD ON A HANDLE TOUCH, REMOVED.
+    //
+    // There used to be a `LaunchedEffect(imeVisible) { if (!imeVisible) focus.clearFocus(force = true) }`
+    // here (VoiceComposer.kt, the earlier line 1420-1428). `imeVisible` is WindowInsets.isImeVisible, and
+    // that flag is reported through the WINDOW's insets: when the selection toolbar / handles open a popup
+    // window (a focusable floating toolbar takes window focus), the main window's IME visibility can flip
+    // to false for one or two frames WHILE THE KEYBOARD IS STILL UP. That effect then force-cleared the
+    // field's focus in the same frame, which is what actually made the keyboard slide away (3-5 frames),
+    // left the handle floating at its old place, and made the next tap reopen the keyboard - the owner's
+    // frames 571, 598, 660, 686, 751, 776.
+    //
+    // THE REAL CLOSE IS ALREADY COVERED WITHOUT THIS EFFECT: the live inset `imeHeightPx` shrinking to 0
+    // makes `keyboardVisible` false, the state machine goes COLLAPSING, and the branch above asks the
+    // KeyboardController to clear the focus with the reason "keyboard left: card is closing". That path is
+    // driven by the keyboard itself (its close button or the back gesture), never by a selection popup.
+    // Nothing else in this file reads imeVisible except a log line.
 
     Surface(
         modifier = modifier

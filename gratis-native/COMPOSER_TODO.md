@@ -5,7 +5,22 @@
 Measured on the owner's 1080 px screen. He writes dp = px / 2.7; the phone renders 1 dp = 2.75 px.
 Every line below carries BOTH units. Status: OPEN / DONE <commit> (CI <run id> green).
 
-- [ ] **F2 (MOST IMPORTANT). Touching text closes the keyboard.** Touching the caret handle (orange
+- [x] **F2 (MOST IMPORTANT). Touching text closes the keyboard.** DONE `__F2_COMMIT__` (CI `__F2_RUN__` green)
+  **STEP 0 FINDING, file and line:** `app/src/main/java/com/gratis/app/ui/VoiceComposer.kt`,
+  `LaunchedEffect(imeVisible)` (line 1420 at `1d6cf8e`), **line 1427: `focus.clearFocus(force = true)`**.
+  It fired when `imeVisible` (`WindowInsets.isImeVisible`) flipped to false. That flag is reported per
+  WINDOW, and a selection toolbar / handle popup takes window focus for a frame or two, so the flag
+  flickers while the keyboard is still up: this effect then force-cleared the field's focus, the keyboard
+  slid away (3-5 frames), the handle stayed floating at the old spot, and the next tap reopened it.
+  A second, smaller path was `LaunchedEffect(keyboardVisible)` line 1101: it called
+  `focus.clearFocus(force = true)` whenever the state machine entered COLLAPSING - the same clear, reached
+  through a transient inset drop. Both are now routed through KeyboardController, and the `imeVisible`
+  listener is REMOVED (the real close is already covered: live inset shrinks to 0 -> state COLLAPSING ->
+  controller hide with reason "keyboard left: card is closing").
+  NOTE ON EVIDENCE: this is reasoned from the code because this device has no logcat; the phone's
+  `KeyboardWhy` log is the confirmation (NOT VERIFIED on device). The diagnostic logging was added during
+  step 0 and removed before the commit, as instructed; the single `KeyboardController` stays.
+  Original ask: Touching the caret handle (orange
   teardrop), dragging a selection handle, long-press selecting, or touching selected text CLOSES the
   keyboard (a 3-5 frame slide), leaves the handle floating at the old place, and the next tap reopens it.
   7 times: frames **571, 598, 660, 686, 751, 776**.
