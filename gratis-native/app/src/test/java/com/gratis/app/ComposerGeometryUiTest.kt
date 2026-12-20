@@ -37,6 +37,9 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.platform.LocalTextToolbar
+import androidx.compose.ui.platform.TextToolbar
+import androidx.compose.ui.platform.TextToolbarStatus
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
@@ -342,6 +345,61 @@ class ComposerGeometryUiTest {
         }
         // And it ends where B4's soak test expects: the full card, unchanged.
         assertEquals("card height after the taps px", 419f, boundsDp("composer_pill").height * pxPerDp, 2f)
+    }
+
+    // B5. THE TOOLBAR GOES WHEN THE KEYBOARD DOES. The owner watched "Paste | Select all" stay at its old
+    // screen position while the card slid down underneath it and covered the text (his frames 597-601). The
+    // platform toolbar is a CompositionLocal, so a fake one is installed here and the composer's requests are
+    // recorded: hiding the keyboard must hide it, and the card must fold on the same event.
+    @Test
+    fun b5TheToolbarIsDismissedWhenTheKeyboardHides() {
+        val hides = mutableListOf<Int>()
+        if (!contentSet) {
+            contentSet = true
+            compose.setContent {
+                GratisTheme(darkTheme = true) {
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        LocalTextToolbar provides object : TextToolbar {
+                            override val status: TextToolbarStatus = TextToolbarStatus.Shown
+                            override fun showMenu(rect: Rect, onCopyRequested: (() -> Unit)?,
+                                                  onPasteRequested: (() -> Unit)?,
+                                                  onCutRequested: (() -> Unit)?,
+                                                  onSelectAllRequested: (() -> Unit)?) = Unit
+                            override fun hide() { hides.add(1) }
+                        }
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .testTag("gratis_root_probe")
+                                .background(Color(0xFF191919))
+                                .padding(horizontal = composerDpFromPx(COMPOSER_SIDE_INSET_PX).dp)
+                                .padding(bottom = composerDpFromPx(COMPOSER_BOTTOM_GAP_PX).dp),
+                            contentAlignment = Alignment.BottomCenter,
+                        ) {
+                            VoiceComposer(
+                                onSend = {},
+                                modelLabel = "Gratis 1 Medium",
+                                onModelClick = {},
+                                keyboardVisibleOverride = keyboardUp.value,
+                            )
+                        }
+                    }
+                }
+            }
+            compose.waitForIdle()
+        }
+
+        keyboardUp.value = true
+        compose.waitForIdle()
+        val before = hides.size
+
+        // The keyboard leaves: the composer must ask the toolbar to hide, on that same event.
+        keyboardUp.value = false
+        compose.waitForIdle()
+
+        assertTrue("the composer never asked the toolbar to hide: $hides", hides.size > before)
+        assertEquals("the card did not fold on the same event", 155f, boundsDp("composer_pill").height * pxPerDp, 2f)
     }
     // ITEM 0. The card's OUTER edges: 44 px at the sides (16 dp exactly) and 47 px of clearance underneath
     // (the owner gives 46 in item 0 and 48 in item 3, so the one constant sits inside both). Measured from

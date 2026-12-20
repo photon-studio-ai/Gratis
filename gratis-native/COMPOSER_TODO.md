@@ -30,7 +30,7 @@ Status: OPEN / DONE <commit> (CI <run id> green).
 - [ ] **B5. Dismiss the toolbar and the handles.** The "Paste | Select all" toolbar and the selection handles
   must go when the keyboard hides or the card starts moving. Ours stayed at its old screen position while the
   card slid down over the text (his frames 597-601).
-- [ ] **B6. Greeting constants (screen px).** Idle logo top **844** (ours 778), open one line **560** (ours
+- [x] **B6. Greeting constants (screen px).** DONE `28f487d` (CI 50616494415 green) Idle logo top **844** (ours 778), open one line **560** (ours
   494), closed with N lines = **844 - 66 per extra line** (ours 448 at 6 lines, target 514). We are 66 px too
   high everywhere: add 66 px to the base constant and change NOTHING else. Motion and travel (284 px) are
   correct.
