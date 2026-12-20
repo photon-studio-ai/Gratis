@@ -322,6 +322,46 @@ class ComposerHeightRuleTest {
         assertEquals("the caret is one line tall", line, caret, 0.01f)
     }
 
+
+    @Test
+    fun d1TheEmptyLineAfterEnterCountsAsALine() {
+        // D1: the owner's card stayed one step short because a text layout does not report the empty line
+        // its caret stands on. Every Enter opens a line, so the count is the larger of the wrapped lines
+        // the layout reports and the newlines plus one.
+        assertEquals(1, com.gratis.app.ui.composerVisualLines(1, ""))
+        assertEquals(1, com.gratis.app.ui.composerVisualLines(1, "Hi"))
+        // "Hi\r" (Enter pressed): the layout still says one line, the caret is on the second.
+        assertEquals(2, com.gratis.app.ui.composerVisualLines(1, "Hi\n"))
+        assertEquals(3, com.gratis.app.ui.composerVisualLines(1, "Hi\n\n"))
+        // Wrapped lines count too: a long single line the layout broke into four is four lines.
+        assertEquals(4, com.gratis.app.ui.composerVisualLines(4, "one very long line"))
+        // ... and when both agree, neither is lost.
+        assertEquals(4, com.gratis.app.ui.composerVisualLines(4, "a\nb\nc\nd"))
+        // The empty box is always one line.
+        assertEquals(1, com.gratis.app.ui.composerVisualLines(0, ""))
+
+        // The same rule at every line count. D1 keeps the owner's current maximum; D2 raises that maximum
+        // to the seven lines his reference stops at, and this loop follows COMPOSER_MAX_LINES so the two
+        // items cannot disagree about where the ceiling is.
+        for (lines in 1..com.gratis.app.ui.COMPOSER_MAX_LINES) {
+            assertEquals(
+                "card at $lines lines px",
+                287f + 66f * (lines - 1),
+                com.gratis.app.ui.composerCardHeightDp(lines.coerceAtMost(com.gratis.app.ui.COMPOSER_MAX_LINES)) *
+                    com.gratis.app.ui.COMPOSER_PX_PER_DP,
+                0.5f
+            )
+            assertEquals(
+                "content at $lines lines dp",
+                24f * lines,
+                com.gratis.app.ui.composerContentHeightDp(lines), 0.001f
+            )
+        }
+        // The CONTENT height is never clamped: seven lines of text are seven line heights, whatever the
+        // card's ceiling is, which is what the per-key log prints as "contentH".
+        assertEquals(24f * 7f, com.gratis.app.ui.composerContentHeightDp(7), 0.001f)
+    }
+
     @Test
     fun item5TheOutlineIsTwoPixelsAndItsOwnGrey() {
         // 2 px on a 2.7 px/dp screen is 0.75 dp; the reference grey is #3B3B3B.

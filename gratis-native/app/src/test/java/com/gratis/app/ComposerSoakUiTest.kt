@@ -186,6 +186,71 @@ class ComposerSoakUiTest {
         // path the owner's finger does.
         for (i in 20 downTo 1) {
             compose.onNodeWithTag("chat_composer").performKeyInput { pressKey(Key.Backspace) }
+            assertEquals(
+                "Backspace $i did not delete a character",
+                i - 1, layout().layoutInput.text.text.count { it == '\n' }
+            )
+            checkStep("after Backspace $i", i)
+        }
+    }
+
+
+    // ---- D1: THE CARD SHRINKS, WITH REAL KEY EVENTS ------------------------------------------------
+    // The owner's own demand: type "Hi", press Enter twenty times with REAL key events, then Backspace
+    // down to nothing, and after EVERY step assert two things - the outer height follows
+    // 287 + 66 x (min(lines, COMPOSER_MAX_LINES) - 1) px, and the first line's top offset from the card is
+    // the same number at every line count. The empty line after Enter is a line: the caret stands on it.
+    @Test
+    fun d1TheCardGrowsAndShrinksOnRealKeyEvents() {
+        setComposer(up = true)
+
+        /** The field's top inside the card - the offset that must never move. */
+        fun firstLineOffsetPx(): Float =
+            (boundsDp("chat_composer").top - boundsDp("composer_pill").top) * pxPerDp
+
+        val firstOffset = firstLineOffsetPx()
+
+        fun checkStep(step: String, lines: Int) {
+            compose.waitForIdle()
+            assertEquals("$step: card height px", expectedCardPx(lines), cardHeightPx(), 2f)
+            assertEquals("$step: first line offset px", firstOffset, firstLineOffsetPx(), 1f)
+            // The unit rule and the pixel reading must agree, so neither can drift alone.
+            assertEquals(
+                "$step: the rule and the layout agree",
+                com.gratis.app.ui.composerCardHeightDp(lines.coerceIn(1, COMPOSER_MAX_LINES)) * pxPerDp,
+                cardHeightPx(), 2f
+            )
+        }
+
+        // "Hi" is one line.
+        compose.onNodeWithTag("chat_composer").performKeyInput { pressKey(Key.H) }
+        compose.onNodeWithTag("chat_composer").performKeyInput { pressKey(Key.I) }
+        checkStep("after Hi", 1)
+
+        // Twenty Enters, each a real key press: every one opens a new visual line, including the empty line
+        // the caret then stands on.
+        for (i in 1..20) {
+            // WHY THE ENTER IS AN IME INSERT AND NOT A KEY: measured in this harness, `pressKey(Key.Enter)`
+            // carries no UTF-16 code point, so Compose's text input inserts nothing at all (the run that
+            // proved it is CI 50625881002: "Enter 1 did not insert a newline"). Character keys and
+            // Backspace DO go through as real keys and are used as such. The newline therefore arrives the
+            // way a soft keyboard sends it - as inserted text - and the count is asserted every step, so
+            // this test cannot silently test nothing.
+            compose.onNodeWithTag("chat_composer").performTextInput("\n")
+            assertEquals(
+                "Enter $i did not open a new line in the text",
+                i, layout().layoutInput.text.text.count { it == '\n' }
+            )
+            checkStep("after Enter $i", i + 1)
+        }
+
+        // ... and twenty Backspaces back to nothing, on the same key path and the same step curve.
+        for (i in 20 downTo 1) {
+            compose.onNodeWithTag("chat_composer").performKeyInput { pressKey(Key.Backspace) }
+            assertEquals(
+                "Backspace $i did not delete a character",
+                i - 1, layout().layoutInput.text.text.count { it == '\n' }
+            )
             checkStep("after Backspace $i", i)
         }
     }

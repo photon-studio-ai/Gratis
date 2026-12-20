@@ -1,4 +1,34 @@
-# COMPOSER COMPLETE
+# COMPOSER_TODO — D1 to D4 OPEN (the earlier COMPLETE is superseded)
+
+## THE FOUR BUGS FROM RECORDINGS 1000431584 AND 1000429527. FIX IN THIS ORDER.
+
+Measured on the owner's 1080 px screen (he writes dp = px / 2.7; the phone renders 1 dp = 2.75 px).
+Status: OPEN / DONE <commit> (CI <run id> green).
+
+- [ ] **D1. The card must shrink. B2 IS STILL NOT FIXED.** After 6 lines the card stayed at a 611 px FILL
+  for about 28 s (his frames 301-990) with only 0 to 4 lines inside it. Rule: outer height = 287 px
+  (106.3 dp) at 1 line, then +66 px (24.4 dp) per extra line: 2 = 353, 3 = 419, 4 = 485, 5 = 551,
+  6 = 617, 7 = 683 px (253 dp). Every VISUAL line counts, including wrapped lines and the empty line after
+  Enter. Deleting shrinks on the SAME 66 px step curve as growth.
+  **STEP 0 first: log per key press the line count, the content height and the card height target, and name
+  the file and line that keeps the old maximum - then fix it.**
+- [ ] **D2. Max lines is 7, not 6.** The reference stops growing at 7 lines (fill 679 px, top edge y 842).
+  Set the max to 7, viewport 462 px = 171 dp. Past 7 lines the text scrolls so the caret's line is fully
+  visible at the bottom.
+- [ ] **D3. Text and caret.** Text is top-aligned, never bottom-anchored. Ours showed one line 330-380 px
+  below the card top, and the same line at 51, 117, 183, 249 and 315 px in other frames, plus a caret on
+  its own empty line. The first line's offset from the card top must be the SAME at every line count, and
+  the caret sits at the end of the text on the LAST line.
+- [ ] **D4. Look.** Outline 2 px (ours 3: pixel values 59, 59, 59). Then fill 151 closed and 283 open
+  (ours 149 and 281). Card 3 px lower: fill bottom 1520, outer bottom 1522, gap to the keyboard 46 px
+  (ours 1516 and 1519). Closed placeholder colour #A3A3A3.
+
+**LOCKED by the owner, do not touch:** greeting positions, the open motion (7 frames), the close (10
+frames), the 66 px line pitch, the tall card when closed with text, and the fast re-tap.
+
+**TESTS DEMANDED:** Compose tests with REAL key events - type "Hi", press Enter 20 times, then Backspace
+down to 0 - asserting after EVERY step the outer height formula above (up AND down) and that the first
+line's top offset is constant.
 
 # COMPOSER_TODO — the owner's composer list, in his order
 

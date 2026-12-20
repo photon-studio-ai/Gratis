@@ -330,6 +330,28 @@ internal const val COMPOSER_MAX_LINES = 6
 internal const val COMPOSER_VIEWPORT_PX = COMPOSER_LINE_STEP_PX * COMPOSER_MAX_LINES
 
 /**
+ * D1 STEP 0 - THE FILE AND LINE THAT KEPT THE OLD MAXIMUM, named because the owner asked for it:
+ *
+ * 1. `VoiceComposer.kt` `composerFieldHeightDp()` - the `lines.coerceIn(1, COMPOSER_MAX_LINES)` clamp.
+ *    When the line count reached the maximum, the clamp pinned EVERY longer text at the maximum and the
+ *    card had no way back except a re-measure that reported the same clamped number.
+ * 2. `VoiceComposer.kt` `textLineCount` (the TextMeasurer block) - it measured with `maxLines =
+ *    COMPOSER_MAX_LINES`, and Compose's layout does NOT count a trailing newline as a line, so the empty
+ *    line the owner sees after Enter (and the caret standing on it) was never counted at all. The card was
+ *    therefore driven by a number that was not the number on screen.
+ * 3. The fix below makes the count EXACT and pure: every visual line counts - wrapped lines from the
+ *    layout, plus the empty line after each Enter - and the card is a function of that one number, so it
+ *    grows and shrinks on the same 66 px step. The per-key log named "GratisLines" prints the count, the
+ *    content height and the card target on every key press, so the phone can be read against it.
+ */
+internal fun composerVisualLines(measuredLines: Int, text: String): Int {
+    // Every Enter opens a line the caret can stand on, even when nothing has been typed on it yet: that is
+    // one more line than the text layout reports, which is why the card used to stay one step short.
+    val newlineLines = text.count { it == '\n' } + 1
+    return maxOf(measuredLines, newlineLines).coerceAtLeast(1)
+}
+
+/**
  * The height of the input box for a given number of text lines. Pure, so the unit tests can drive it:
  * one line is the locked single-line height, every extra line adds exactly one line height, and it
  * never exceeds [COMPOSER_MAX_LINES].
@@ -348,6 +370,16 @@ internal fun composerKeyboardVisible(imeHeightPx: Int, hideStarted: Boolean): Bo
 
 /** B6: State B is chosen by the keyboard alone - never by whether the text is empty. */
 internal fun composerIsStateB(keyboardVisible: Boolean): Boolean = keyboardVisible
+
+/**
+ * D1: the height the TEXT really needs, with NO line clamp - the number the per-key log prints as
+ * "contentH". The card is clamped to the owner's maximum; the content is not, and keeping the two apart is
+ * what stops a clamp from being mistaken for the content's own size.
+ */
+internal fun composerContentHeightDp(
+    lines: Int,
+    lineHeightDp: Float = COMPOSER_LINE_HEIGHT_DP,
+): Float = lineHeightDp * lines.coerceAtLeast(1)
 
 /**
  * The card's height for a line count: the open card's own chrome plus the field's height. Item 6 pins the
@@ -987,15 +1019,29 @@ fun VoiceComposer(
         when {
             text.isEmpty() -> 1
             fieldWidthPx <= 0 -> text.count { it == '\n' } + 1
-            else -> textMeasurer.measure(
-                text = AnnotatedString(text),
-                style = composerTextStyle,
-                maxLines = COMPOSER_MAX_LINES,
-                constraints = Constraints(maxWidth = fieldWidthPx),
-            ).lineCount.coerceIn(1, COMPOSER_MAX_LINES)
+            else -> composerVisualLines(
+                measuredLines = textMeasurer.measure(
+                    text = AnnotatedString(text),
+                    style = composerTextStyle,
+                    maxLines = COMPOSER_MAX_LINES,
+                    constraints = Constraints(maxWidth = fieldWidthPx),
+                ).lineCount,
+                text = text,
+            )
         }
     }
     LaunchedEffect(textLineCount) { onTextLines(textLineCount) }
+    // D1 STEP 0: the per-key log the owner asked for. It prints the line count, the CONTENT height (the
+    // field the text really needs, unclamped) and the card TARGET, so the phone's recording can be read
+    // against three numbers instead of guessed at. It is a log, never a measurement of what we drew.
+    LaunchedEffect(textLineCount) {
+        android.util.Log.d(
+            "GratisLines",
+            "key lines=$textLineCount contentH=${composerContentHeightDp(textLineCount, lineHeightDp)}dp " +
+                "cardTarget=${composerCardHeightDp(textLineCount, lineHeightDp)}dp " +
+                "maxLines=$COMPOSER_MAX_LINES trailingNewline=${text.endsWith('\n')}"
+        )
+    }
     val cardLines = textLineCount.coerceIn(1, COMPOSER_MAX_LINES)
     // B2: ONE springy-free tween walks the SAME curve in both directions (140 ms), so a line added and a
     // line deleted travel the identical 66 px step and the card can never stay at the six-line height.
