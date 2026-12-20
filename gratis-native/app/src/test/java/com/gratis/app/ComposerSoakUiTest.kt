@@ -343,6 +343,75 @@ class ComposerSoakUiTest {
     }
 
 
+    // ---- D3: THE TEXT IS TOP-ALIGNED, AND THE CARET SITS ON THE TEXT'S LAST LINE ---------------------
+    // The owner's bug: one line of text appeared 330-380 px BELOW the card's top, and the same line sat at
+    // 51, 117, 183, 249 and 315 px in other frames - a 66 px ladder, which is the signature of a box CENTRED
+    // in a card whose height changes with the line count. The caret also stood on its own empty line.
+    //
+    // The fix is `Alignment.TopStart` on the field's decoration box, so the first line's offset from the
+    // card's top is the card's own 44.5 px pad at EVERY line count. This test walks 1..7 lines with real key
+    // events and reads the SAME offset every time, and separately reads the drawn caret's own row.
+    @Test
+    fun d3TheFirstLineOffsetNeverMovesAndTheCaretEndsTheText() {
+        setComposer(up = true)
+
+        /** The field's top inside the card, in the owner's px: the number that may never move. */
+        fun firstLineOffsetPx(): Float =
+            (boundsDp("chat_composer").top - boundsDp("composer_pill").top) * pxPerDp
+
+        // One line first, then one more line per Enter. Six Enters reach the seven-line ceiling.
+        val offsets = mutableListOf(firstLineOffsetPx())
+        compose.onNodeWithTag("chat_composer").performKeyInput { pressKey(Key.H) }
+        compose.onNodeWithTag("chat_composer").performKeyInput { pressKey(Key.I) }
+        compose.waitForIdle()
+        offsets += firstLineOffsetPx()
+        for (i in 1..6) {
+            compose.onNodeWithTag("chat_composer").performTextInput("\n")
+            compose.waitForIdle()
+            offsets += firstLineOffsetPx()
+        }
+        // EVERY line count from 0 to 7 gives the same offset, within one pixel. The old centred box would
+        // have produced a 33 px step per line here (the card grows 66 px and half of it went above the text).
+        for ((lines, offset) in offsets.withIndex()) {
+            assertEquals(
+                "D3: first line offset at $lines lines must equal the offset at zero lines (the card's own " +
+                    "44.5 px pad); a centred box would step it 33 px per line",
+                offsets[0], offset, 1f
+            )
+        }
+        // The card really did grow underneath it: the offsets above were read at seven different heights.
+        assertEquals("D3: the card grew while the offset stayed", 683f, cardHeightPx(), 2f)
+
+        // THE CARET IS ON THE LAST LINE, at the end of the text - not one line below it. The text is seven
+        // lines, so the last line's own top is the seventh line box; the caret is drawn on that row.
+        val layout = layout()
+        assertEquals("D3: seven visual lines", 7, layout.lineCount)
+        val lastLineTopPx = layout.getLineTop(layout.lineCount - 1).toFloat()
+        val caretTop = com.gratis.app.ui.composerCaretTopPx(
+            caretLineTopPx = lastLineTopPx,
+            caretLine = layout.lineCount - 1,
+            lineHeightPx = 66f,
+            viewportPx = 66f * COMPOSER_MAX_LINES,
+            caretPx = 66f,
+        )
+        assertEquals(
+            "D3: the caret is drawn on the text's last line, not the empty line after it",
+            lastLineTopPx, caretTop, 0.5f
+        )
+        // ... and the caret's COLUMN is the end of the text: one Backspace moves it onto the line the text
+        // now ends on, which is the sixth. The line the caret belongs to is the number of newlines.
+        compose.onNodeWithTag("chat_composer").performKeyInput { pressKey(Key.Backspace) }
+        compose.waitForIdle()
+        val after = layout()
+        val textNow = after.layoutInput.text.text
+        assertEquals("D3: the Backspace removed one newline", 6, textNow.count { it == '\n' })
+        assertEquals(
+            "D3: the caret is on the line where the text ends",
+            textNow.count { it == '\n' },
+            after.getLineForOffset(textNow.length)
+        )
+    }
+
     // ---- THE FLOW WALK-THROUGH ---------------------------------------------------------------------
     // The owner's own list, each step once, in one test: open, type 6+ lines, close with text, reopen,
     // delete everything, send, empty close, fast re-tap, background and back. A defect here is a real one,

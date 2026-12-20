@@ -1249,9 +1249,22 @@ fun VoiceComposer(
                             // B2: the field is exactly as tall as the text it holds and its own text is
                             // laid out from the top, so the words are top-aligned without this box having to
                             // move them. Item 9 pins the placeholder's centre at 77.5 px, which is why the
-                            // decoration box stays centred.
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+                            // placeholder gets its own centred box below.
+                            //
+                            // D3: THIS BOX IS TOP-ALIGNED, and that is the owner's bug. It was
+                            // `Alignment.CenterStart`, so the field's content was CENTRED in a box whose
+                            // height changes with the line count: one line sat (cardH - 66 px) / 2 lower
+                            // than two lines did, which is exactly the "one line 330-380 px below the card
+                            // top, the same line at 51/117/183/249/315 px" he measured. TopStart pins the
+                            // first line's offset to the card's own pad at EVERY line count - it is the one
+                            // number that may never move - and the caret then needs no scroll correction
+                            // while the text fits, because line N is simply drawn at N - 1 line steps.
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopStart) {
                                 if (text.isEmpty()) {
+                                    // D3: the placeholder KEEPS item 9's 77.5 px vertical centre. The row
+                                    // around it is top-aligned now, so the centring it used to inherit is
+                                    // stated here, on its own box, instead of moving every typed line.
+                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
                                     Text(
                                         // Item 9 owns this line's vertical centre (77.5 px), so the
                                         // placeholder keeps its own single-line style. B1 is about the
@@ -1261,6 +1274,7 @@ fun VoiceComposer(
                                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.testTag("composer_placeholder"),
                                     )
+                                    }
                                 }
                                 // ITEM 2: the live field always draws itself now. There is no one-line
                                 // preview and no "..." any more, because a box that holds text no longer
