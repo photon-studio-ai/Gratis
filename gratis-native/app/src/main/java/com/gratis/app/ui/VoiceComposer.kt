@@ -142,8 +142,23 @@ internal const val COMPOSER_PX_PER_DP = 2.75f
 /** Turn one of the owner's px targets into the dp value this phone renders at exactly that many px. */
 internal fun composerDpFromPx(px: Float): Float = px / COMPOSER_PX_PER_DP
 
+/** Item 11: the pill's own height, and the 0.93 scale on the text that sets the 27 px glyph height. */
+internal const val COMPOSER_PILL_HEIGHT_PX = 99f
+internal const val COMPOSER_PILL_TEXT_SP = 13.8f * 0.93f
+/** Item 11: 46 px of text padding on the left, 44 px on the right, measured from the pill's own edges. */
+internal const val COMPOSER_PILL_PAD_START_PX = 46f
+internal const val COMPOSER_PILL_PAD_END_PX = 44f
+
 /** Item 0: the card's outer left and right margin is 44 px = 16 dp exactly. */
 internal const val COMPOSER_SIDE_INSET_PX = 44f
+/**
+ * Item 0: the card's outer bottom edge sits 46 px above the keyboard's top edge, and item 3 asks for
+ * 48 px in every frame. One constant has to serve both, so it is 47 px: one px from each of the owner's
+ * numbers and inside the 46-48 px band the reference was measured in. Two different constants for one
+ * edge would be a second source of truth, which is exactly what made the card float mid-screen before.
+ */
+internal const val COMPOSER_BOTTOM_GAP_PX = 47f
+
 // ---- ITEM 8: the ICON INK, which is what the owner measures, not the icon's box. -------------------
 // A vector drawable paints its ink inside a 24-unit viewport, and the caller gives it a box in dp. So
 //     ink_px  = ink_units x (box_dp / 24) x 2.75
@@ -175,14 +190,6 @@ internal val COMPOSER_PLUS_BOX_DP: Float = composerIconBoxDp(COMPOSER_PLUS_INK_P
 /** 21.76 dp box -> 50.0 x 56.0 px of mic ink. */
 internal val COMPOSER_MIC_BOX_DP: Float = composerIconBoxDp(COMPOSER_MIC_INK_W_PX, COMPOSER_MIC_INK_W_UNITS)
 
-/**
- * Item 0: the card's outer bottom edge sits 46 px above the keyboard's top edge, and item 3 asks for
- * 48 px in every frame. One constant has to serve both, so it is 47 px: one px from each of the owner's
- * numbers and inside the 46-48 px band the reference was measured in. Two different constants for one
- * edge would be a second source of truth, which is exactly what made the card float mid-screen before.
- */
-internal const val COMPOSER_BOTTOM_GAP_PX = 47f
-
 /** Item 12: closed bar is a full pill (78 px = 28.9 dp), the open card is 66 px = 24.4 dp. */
 internal const val COMPOSER_RADIUS_CLOSED_DP = 78f / 2.7f
 internal const val COMPOSER_RADIUS_OPEN_DP = 66f / 2.7f
@@ -194,7 +201,10 @@ internal fun composerRadiusDp(open: Float): Float {
 }
 private val Btn = Color(0xFF313131)         // plus circle, mic circle, model pill
 private val Fg = Color(0xFFF4F3EE)          // bright text
-private val Dim = Color(0xFFA2A29C)         // the effort word in the pill
+private val Dim = Color(0xFFA2A29C)         // the effort word in the pill (older screens)
+/** Item 11: the model name is #F1F1F1 and the effort word beside it is #C2C2C2, both measured. */
+internal val PillText = Color(0xFFF1F1F1)
+internal val PillEffort = Color(0xFFC2C2C2)
 private val DiscWhite = Color(0xFFEFEFEF)   // the waveform disc
 // Item 8: the bars inside the white disc are #181818, two steps below the card's own #1F1F1F, so the
 // glyph reads as ink on paper. It is its own constant because the send arrow keeps #1F1F1F.
@@ -1082,7 +1092,8 @@ private fun ModelChip(label: String, onClick: () -> Unit, enabled: Boolean = tru
     val effort = if (cut > 0) label.substring(cut + 1) else ""
     Row(
         Modifier
-            .height(36.dp)
+            // ITEM 11: 99 px of height - the same 36 dp as the circles beside it, from the owner's number.
+            .height(composerDpFromPx(COMPOSER_PILL_HEIGHT_PX).dp)
             .clip(RoundedCornerShape(50))
             .background(Btn)
             // A HIDDEN PILL MUST NOT TOUCH. While the composer is collapsed this row is at alpha 0 but
@@ -1091,13 +1102,27 @@ private fun ModelChip(label: String, onClick: () -> Unit, enabled: Boolean = tru
             // animation changes: the row exists either way and only its alpha and scale move.
             .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
             .testTag("model_picker")
-            .padding(horizontal = 16.dp),
+            // 46 px of space before the model name and 44 px after the effort word, so the two glyph
+            // edges sit where the reference puts them (16.727 dp and 16 dp).
+            .padding(
+                start = composerDpFromPx(COMPOSER_PILL_PAD_START_PX).dp,
+                end = composerDpFromPx(COMPOSER_PILL_PAD_END_PX).dp,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(name, color = Fg, fontSize = 13.8.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // ITEM 11: the font is 0.93 of the old 13.8 sp, which takes the glyph height from 29 px to 27 px.
+        // The two tags are there so a test can measure the 46 px and 44 px paddings on the real nodes.
+        Text(
+            name, color = PillText, fontSize = COMPOSER_PILL_TEXT_SP.sp,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.testTag("model_pill_name"),
+        )
         if (effort.isNotEmpty()) {
             Spacer(Modifier.width(5.dp))
-            Text(effort, color = Dim, fontSize = 13.8.sp, maxLines = 1)
+            Text(
+                effort, color = PillEffort, fontSize = COMPOSER_PILL_TEXT_SP.sp, maxLines = 1,
+                modifier = Modifier.testTag("model_pill_effort"),
+            )
         }
     }
 }

@@ -295,4 +295,19 @@ class ComposerHeightRuleTest {
         // The bars inside the white disc carry their own colour; the send arrow keeps #1F1F1F.
         assertEquals(androidx.compose.ui.graphics.Color(0xFF181818), com.gratis.app.ui.DiscBar)
     }
+
+    @Test
+    fun item11ThePillKeepsItsHeightAndReducesItsText() {
+        // 99 px of pill height is the same 36 dp as the circles beside it.
+        assertEquals(99f, com.gratis.app.ui.COMPOSER_PILL_HEIGHT_PX, 0.01f)
+        assertEquals(36f, com.gratis.app.ui.composerDpFromPx(99f), 0.01f)
+        // 0.93 of the old 13.8 sp: that is the change that takes the glyph height from 29 px to 27 px.
+        assertEquals(12.834f, com.gratis.app.ui.COMPOSER_PILL_TEXT_SP, 0.01f)
+        assertEquals(13.8f * 0.93f, com.gratis.app.ui.COMPOSER_PILL_TEXT_SP, 0.0001f)
+        // The two measured tones and the two measured paddings, in the owner's own px.
+        assertEquals(androidx.compose.ui.graphics.Color(0xFFF1F1F1), com.gratis.app.ui.PillText)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFFC2C2C2), com.gratis.app.ui.PillEffort)
+        assertEquals(16.727f, com.gratis.app.ui.composerDpFromPx(com.gratis.app.ui.COMPOSER_PILL_PAD_START_PX), 0.01f)
+        assertEquals(16f, com.gratis.app.ui.composerDpFromPx(com.gratis.app.ui.COMPOSER_PILL_PAD_END_PX), 0.01f)
+    }
 }

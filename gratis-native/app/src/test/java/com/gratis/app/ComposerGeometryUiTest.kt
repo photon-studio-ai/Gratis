@@ -145,4 +145,21 @@ class ComposerGeometryUiTest {
         org.junit.Assert.assertEquals("mic ink width px", 50f, (mic[2] - mic[0] + 1).toFloat(), 2f)
         org.junit.Assert.assertEquals("mic ink height px", 56f, (mic[3] - mic[1] + 1).toFloat(), 2f)
     }
+
+    // ITEM 11. The pill's height and its two text paddings, measured on the real nodes. The pill is at
+    // alpha 0 in the resting bar but it is always composed and laid out (it must be, or it could not fade
+    // in without a new layout), so its geometry is readable here.
+    @Test
+    fun item11ThePillIs99PxTallWithA46PxAndA44PxTextPad() {
+        openChatWithOneReply()
+
+        val pill = boundsDp("model_picker")
+        assertNear(99f / pxPerDp, pill.height, "pill height dp (99 px)")
+        assertNear(36f, pill.height, "pill height dp")
+
+        val name = boundsDp("model_pill_name")
+        val effort = boundsDp("model_pill_effort")
+        assertNear(46f / pxPerDp, name.left - pill.left, "text pad start dp (46 px)")
+        assertNear(44f / pxPerDp, pill.right - effort.right, "text pad end dp (44 px)")
+    }
 }
