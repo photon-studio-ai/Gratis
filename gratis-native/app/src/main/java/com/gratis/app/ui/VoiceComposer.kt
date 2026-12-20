@@ -257,7 +257,36 @@ internal val Placeholder = Color(0xFFA3A3A3)
 private enum class Mode { Idle, Recording, Transcribing }
 
 /** The composer's four states. Only keyboard events move them (see VoiceComposer). */
-private enum class ComposerState { COLLAPSED, EXPANDING, EXPANDED, COLLAPSING }
+internal enum class ComposerState { COLLAPSED, EXPANDING, EXPANDED, COLLAPSING }
+
+/**
+ * ITEM 4: the ONE place a keyboard event may change the state. A keyboard SHOW always wins: it cancels a
+ * running collapse and starts an expansion, which is what makes a tap during a close land on the full card
+ * instead of being swallowed. A keyboard HIDE only folds an open card. Pure, so a test walks every state.
+ */
+internal fun composerNextState(current: ComposerState, keyboardVisible: Boolean): ComposerState =
+    if (keyboardVisible) {
+        when (current) {
+            ComposerState.COLLAPSED, ComposerState.COLLAPSING -> ComposerState.EXPANDING
+            ComposerState.EXPANDING, ComposerState.EXPANDED -> current
+        }
+    } else {
+        when (current) {
+            ComposerState.EXPANDING, ComposerState.EXPANDED -> ComposerState.COLLAPSING
+            ComposerState.COLLAPSED, ComposerState.COLLAPSING -> current
+        }
+    }
+
+/**
+ * ITEM 4: the one-way progress clamp, as a pure function. While the card opens p may only rise and while
+ * it closes p may only fall, so a late inset event cannot snap it backwards - and when a collapse is
+ * cancelled, the expansion starts from the height that is on screen THIS frame (the value is never reset).
+ */
+internal fun composerClampedProgress(previous: Float, raw: Float, rising: Boolean): Float =
+    if (rising) maxOf(previous, raw) else minOf(previous, raw)
+
+/** ITEM 3/4: the open motion is 250 ms from wherever the card is now, so a reverse always ends under 300 ms. */
+internal const val COMPOSER_OPEN_MS = 250
 
 /** M1: the input grows one line at a time up to six lines and then stops and scrolls. */
 internal const val COMPOSER_MAX_LINES = 6
@@ -631,7 +660,7 @@ fun VoiceComposer(
     val openSpec = remember {
         keyframes<Float> {
             // C3: the owner's measured open height growth, one sample per 41.7 ms frame.
-            durationMillis = 250
+            durationMillis = COMPOSER_OPEN_MS
             0f at 0
             0.20f at 42
             0.45f at 83
@@ -694,15 +723,15 @@ fun VoiceComposer(
     val composerState = remember { mutableStateOf(ComposerState.COLLAPSED) }
     LaunchedEffect(keyboardVisible) {
         val now = composerState.value
-        if (keyboardVisible) {
-            if (now == ComposerState.COLLAPSED) composerState.value = ComposerState.EXPANDING
-        } else {
-            if (now == ComposerState.EXPANDED || now == ComposerState.EXPANDING) {
-                // D: drop the focus in the SAME event, so the cursor cannot re-trigger an expand.
-                if (fieldFocused) focus.clearFocus(force = true)
-                composerState.value = ComposerState.COLLAPSING
-            }
+        val next = composerNextState(now, keyboardVisible)
+        // D: a hide drops the focus in the SAME event, so the cursor cannot re-trigger an expand.
+        if (next == ComposerState.COLLAPSING && fieldFocused) focus.clearFocus(force = true)
+        if (next == ComposerState.EXPANDING && now == ComposerState.COLLAPSING) {
+            // ITEM 4: a tap arrived while the card was closing. Say so, because a cancel that does not
+            // reverse the running clock is exactly the dead tap the owner filmed.
+            android.util.Log.d("GratisMotionState", "REVERSE collapse cancelled, expanding from the live height")
         }
+        if (next != now) composerState.value = next
     }
     val state = composerState.value
     // B1: NOTHING but the keyboard chooses the state. Empty text, line count and focus are not in
@@ -804,7 +833,7 @@ fun VoiceComposer(
     // exactly the re-expand the owner recorded on every close.
     var clampedP by remember { mutableStateOf(0f) }
     val rising = expanded
-    val p = if (rising) maxOf(clampedP, rawProgress.value) else minOf(clampedP, rawProgress.value)
+    val p = composerClampedProgress(clampedP, rawProgress.value, rising)
     if (p != clampedP) {
         if (!rising && p > clampedP) {
             android.util.Log.e("GratisMotionState", "ILLEGAL RE-EXPAND p ${clampedP} -> ${p}", Throwable())

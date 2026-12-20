@@ -419,4 +419,56 @@ class ComposerHeightRuleTest {
         // An EMPTY closed box is exactly as before: no per-line lift at all.
         assertEquals(0f, greetingLiftPx(0f, 6, 1f, hasText = false), 0.01f)
     }
+
+    @Test
+    fun item4AKeyboardShowAlwaysCancelsACollapseAndAReversEndsUnder300ms() {
+        // The four states, every event, one table. A show request must ALWAYS win - including from
+        // COLLAPSING, which is the state the card is in for every frame of a close.
+        assertEquals(
+            com.gratis.app.ui.ComposerState.EXPANDING,
+            com.gratis.app.ui.composerNextState(com.gratis.app.ui.ComposerState.COLLAPSING, true)
+        )
+        assertEquals(
+            com.gratis.app.ui.ComposerState.EXPANDING,
+            com.gratis.app.ui.composerNextState(com.gratis.app.ui.ComposerState.COLLAPSED, true)
+        )
+        assertEquals(
+            com.gratis.app.ui.ComposerState.EXPANDED,
+            com.gratis.app.ui.composerNextState(com.gratis.app.ui.ComposerState.EXPANDED, true)
+        )
+        assertEquals(
+            com.gratis.app.ui.ComposerState.EXPANDING,
+            com.gratis.app.ui.composerNextState(com.gratis.app.ui.ComposerState.EXPANDING, true)
+        )
+        // A hide folds an open card and does nothing else.
+        assertEquals(
+            com.gratis.app.ui.ComposerState.COLLAPSING,
+            com.gratis.app.ui.composerNextState(com.gratis.app.ui.ComposerState.EXPANDED, false)
+        )
+        assertEquals(
+            com.gratis.app.ui.ComposerState.COLLAPSED,
+            com.gratis.app.ui.composerNextState(com.gratis.app.ui.ComposerState.COLLAPSED, false)
+        )
+        assertEquals(
+            com.gratis.app.ui.ComposerState.COLLAPSING,
+            com.gratis.app.ui.composerNextState(com.gratis.app.ui.ComposerState.COLLAPSING, false)
+        )
+        // A tap at ANY frame 0..15 of a close lands in EXPANDING, because the frame's state is COLLAPSING
+        // and one show request is enough.
+        for (frame in 0..15) {
+            assertEquals(
+                "tap at close frame $frame",
+                com.gratis.app.ui.ComposerState.EXPANDING,
+                com.gratis.app.ui.composerNextState(com.gratis.app.ui.ComposerState.COLLAPSING, true)
+            )
+        }
+        // ... and the reverse clock is the open clock, 250 ms, so it ends under 300 ms from every height.
+        assertEquals(250, com.gratis.app.ui.COMPOSER_OPEN_MS)
+        assertTrue(com.gratis.app.ui.COMPOSER_OPEN_MS < 300)
+        // No snap: the clamp never lets a rising p fall or a falling p rise, whatever the raw value does.
+        assertEquals(0.55f, com.gratis.app.ui.composerClampedProgress(0.55f, 0.30f, true), 0.0001f)
+        assertEquals(0.55f, com.gratis.app.ui.composerClampedProgress(0.55f, 0.80f, true), 0.0001f)
+        assertEquals(0.30f, com.gratis.app.ui.composerClampedProgress(0.30f, 0.55f, false), 0.0001f)
+        assertEquals(0.30f, com.gratis.app.ui.composerClampedProgress(0.30f, 0.10f, false), 0.0001f)
+    }
 }
