@@ -24,7 +24,7 @@ Status: OPEN / DONE <commit> (CI <run id> green).
   the caret's line is fully visible at the bottom and the first line scrolls out of the top. Ours drew the
   caret ~215 px BELOW the visible text (y 1340-1390, on top of the "+") with 3 lines showing, and it vanished
   at 6 lines.
-- [ ] **B4. Taps move nothing.** A tap anywhere on the card (text, empty area, edges, between the circles)
+- [x] **B4. Taps move nothing.** DONE `abae3d9` (CI 50616091833 green; B5's toolbar code landed in this commit by mistake and its own test follows) A tap anywhere on the card (text, empty area, edges, between the circles)
   must not scroll or shift the contents; the only allowed movement is the minimal scroll that brings the
   caret into view. Ours jumped the first line 51 -> 71 -> 292 -> 42 -> 219 px within 4 frames (his 531-535).
 - [ ] **B5. Dismiss the toolbar and the handles.** The "Paste | Select all" toolbar and the selection handles

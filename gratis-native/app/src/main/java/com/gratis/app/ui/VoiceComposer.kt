@@ -438,14 +438,16 @@ internal const val GREETING_IDLE_LOGO_DP = 844f / 2.7f
 internal const val GREETING_IDLE_LOGO_PX = 844f
 internal const val GREETING_LOWEST_LOGO_PX = 330f
 /**
- * Item 1 (the owner's newest numbers): the phone renders the greeting 64 px lower than the layout target
- * (idle logo top 908 px against 844). The first pass trimmed 23.704 dp and still measured 908, so the pad
- * needs that PLUS the 64 px: 23.704 + 64 / 2.75 = 46.97 dp, written as 47 dp.
- * The check is arithmetic, not a runtime self-measurement: measured block offset above the content area
- * is 113.56 px (= 908 - (312.593 - 23.704) x 2.75), so
- *     (312.593 - 47) x 2.75 + 113.56 = 843.9 px, the owner's 844.
+ * B6: THE OWNER'S NEWEST NUMBERS, and they are one instruction - "I am 66 px too high everywhere, so add
+ * 66 px to the base constant and change nothing else". Measured on his recording: idle logo top 778 against
+ * 844, open one line 494 against 560, and 448 against 514 at six lines. Every one of those is 66 px high.
+ *
+ * The greeting is PLACED by this trim, so adding 66 px to the base means trimming 66 px less:
+ *     47 dp - 66 px / 2.75 px per dp = 23 dp exactly.
+ * The first pass's 23.704 dp is where the 47 came from, so 23 dp sits the block 66 px lower than it sat.
+ * Travel (284 px) and the per-line steps are untouched, exactly as he asked.
  */
-internal const val GREETING_TOP_TRIM_DP = 47f
+internal const val GREETING_TOP_TRIM_DP = 23f
 /**
  * Item 1: the travel target is 285 px (the phone measured 290), so the open one-line logo top is
  * 844 - 285 = 559 px, one px from the owner's 560. Converted with the phone's real 2.75 px per dp - the
