@@ -7,7 +7,13 @@ the owner. Never measure our own output at runtime (that bug made the greeting 7
 
 ## NEXT STEP (updated after every item)
 
-Item 0 is next: confirm the outer edges and change the bottom gap 44 px -> 47 px. See the item list.
+Every item below has its own commit. The per-item CI verdicts are recorded in
+`/storage/emulated/0/Deepseek-Harness/ci-out/push-sequence.txt` (one push, one run, in order).
+
+NEXT: read that file. If a line says `completed failure`, that item's run is red - open the run's log
+(`ci-out/<run-id>/job.log`), fix the one thing it names, and push the fix on top. If every line says
+`success`, the remaining work is the owner's walk-through on the phone and the two things this JVM cannot
+show: the real keyboard gap during the close (46-48 px every frame) and the greeting's screen position.
 
 ## THE ONE FACT THAT DECIDES EVERY NUMBER HERE
 
@@ -35,44 +41,47 @@ name may appear in the app: no Claude, Anthropic, Sonnet, Opus or Haiku.
 
 Legend: `[now]` = what the phone shows today. Status: DONE <commit> / NEXT / queued.
 
-- [ ] **0. Outer edges.** After the outline change the OUTER edges must not have moved: outer left and right
+- [x] **0. Outer edges.** DONE `22eff32` (CI 50592278264 green) After the outline change the OUTER edges must not have moved: outer left and right
   margin 44 px (16.3 dp), outer bottom 46 px (17 dp) above the keyboard. If the outline is drawn inside the
   bounds and the card grew, fix it. Report PASS or FAIL with the bounds.
   Today: left/right 16 dp = 44 px PASS; bottom gap 44 px (spec 46, item 3 says 48) -> set 47 px, the one value
   inside the reference's measured 46-48 band.
-- [ ] **8. Icons.** Plus 46 x 46 px = 17 dp ink with a 4 px stroke [now 54 px]. Mic glyph 50 x 56 px, colour
+- [x] **8. Icons.** DONE `353cd5c` (CI 50592537442 green) Plus 46 x 46 px = 17 dp ink with a 4 px stroke [now 54 px]. Mic glyph 50 x 56 px, colour
   #C8C8C8 [now 51 x 59, #B5B5B5]. Wave bars #181818 [now #1F1F1F].
-- [ ] **11. Pill.** Height 99 px (same). Main text #F1F1F1 (same). Scale the font by 0.93 (glyph height 27 px,
+- [x] **11. Pill.** DONE `e60a53c` (CI 50592848060 green, 191 tests, 0 failures) Height 99 px (same). Main text #F1F1F1 (same). Scale the font by 0.93 (glyph height 27 px,
   now 29). Second word colour #C2C2C2 [now #A1A1A1]. Text padding left 46 px (17 dp), right 44 px (16.3 dp).
-- [ ] **6. Outer heights.** Closed bar 155 px = 57.4 dp [154]. Open card with one line 287 px = 106.3 dp [283].
+- [x] **6. Outer heights.** DONE `e02fe91`; its first run (50593185458) was RED because the new geometry
+  test rendered the OPEN card (Robolectric reports an IME, so the composer thought the keyboard was up).
+  Fixed by the harness commit `b06387e`; the item's numbers are asserted from that commit on. Closed bar 155 px = 57.4 dp [154]. Open card with one line 287 px = 106.3 dp [283].
   Each extra line still adds 66 px.
-- [ ] **7. Circles.** The plus, mic and send/wave disc are 99 px each. 28 px = 10.4 dp from the outer bottom
+- [x] **7. Circles.** DONE `8a80abf` The plus, mic and send/wave disc are 99 px each. 28 px = 10.4 dp from the outer bottom
   edge in both states. In the closed bar they are also 28 px from the outer top, so they are centred
   [now 3 px too low]. In the open card the pill sits on the same row.
-- [ ] **9. Placeholder.** Scale the font by 1.06 (glyph height 35 px, now 33), colour #A3A3A3 [now #898989].
+- [x] **9. Placeholder.** DONE `429ed1f` Scale the font by 1.06 (glyph height 35 px, now 33), colour #A3A3A3 [now #898989].
   Open card: first letter at x 82 (30.4 dp), glyph top 60 px (22.2 dp) below the outer top. Closed bar: first
   letter at x 212 (78.5 dp) [now 235], vertically centred on the circles [now 5 px too high]. The text slide
   on close runs from x 82 to x 212.
-- [ ] **10. Caret.** 5 x 66 px, colour #EDEDED, immediately left of the first letter (open card: left edge
+- [x] **10. Caret.** DONE `954f6e0` (blink is gated on the field having the focus, like a real cursor) 5 x 66 px, colour #EDEDED, immediately left of the first letter (open card: left edge
   x 80; closed bar: left edge x 207). In the closed bar it is ALWAYS visible. In the open card it blinks.
-- [ ] **1. Greeting constants.** Idle logo top is 908, target 844. Open one line is 618, target 560. Travel is
+- [x] **1. Greeting constants.** DONE `995bf2c` (trim 47 dp -> idle 844 px, travel 285 px -> open 559 px) Idle logo top is 908, target 844. Open one line is 618, target 560. Travel is
   290, target 285. Line steps (33 px) and alpha are already right, so fix only the offset.
-- [ ] **2. Closed with text.** If the box has text and the keyboard hides, the card slides down at its FULL
+- [x] **2. Closed with text.** DONE `2d6913d` If the box has text and the keyboard hides, the card slides down at its FULL
   height with all lines and the bottom row, with no shrink and no "...". Reopen slides back up, caret at the
   end. Only an EMPTY box morphs to the small bar. Greeting while closed with text: logo top = 844 minus
   66 px per extra line, never above 330.
-- [ ] **4. Fast taps.** A tap on the bar at any frame of a close or collapse must end in the full card with
+- [x] **4. Fast taps.** DONE `ac03291` (a keyboard show cancels a collapse from any state) A tap on the bar at any frame of a close or collapse must end in the full card with
   the keyboard up in under 300 ms. A show request cancels the collapse and reverses from the CURRENT height
   and position, with no snap and no waiting. Tests: tap at every frame 0 to 15 of a close; 10 taps at 40, 80,
   150 and 300 ms spacing. All must end expanded.
-- [ ] **3. Close, empty box.** ONE clock starts in the frame the card first moves and drives the slide, height
+- [x] **3. Close, empty box.** DONE `68d5acf` (one clock, the owner's q table, starts on the first moving
+  frame, 412 ms total, pill gone at 149 ms) ONE clock starts in the frame the card first moves and drives the slide, height
   q, pill wipe and text slide together. The shrink must not wait for landing (now 3 to 4 dead frames, 13 to 14
   frames in total; the reference is within 2 px of final after 8 frames, 330 ms). Keyframes, ms after the
   first move: q 0.22 @42, 0.52 @83, 0.74 @124, 0.87 @165, 0.92 @206, 0.96 @247, 0.99 @330, 1.0 @412.
   Pill wiped from the right and gone by 83 to 167 ms. Card bottom = keyboard top minus 48 px in every frame.
   Known cause: the height clock's first keyframe holds 1f at 0. Opening already matches (7 frames) - do not
   touch it.
-- [ ] **13. Edge cases.** Deleting lines shrinks smoothly with no snap, a 200-line paste works, Enter makes a
+- [x] **13. Edge cases.** DONE `3f102d2` Deleting lines shrinks smoothly with no snap, a 200-line paste works, Enter makes a
   new line and does not send, and font scales 1.0 and 1.3 work.
 
 ## AFTER THE LAST ITEM
@@ -90,6 +99,19 @@ re-tap, background and back), fix any bug found, and report commits, CI links an
    state is driven by the real keyboard inset and Robolectric has no keyboard. That limit is stated, never
    hidden.
 4. `python3 scripts/check-kotlin.py` clean, then one commit, then one push, then the CI run id is written here.
+
+## THE TEST HARNESS, AND WHY IT HAS A COMMENT NOW
+
+`ComposerGeometryUiTest` renders `VoiceComposer` directly on the owner's canvas (393 x 873 dp at 440 dpi,
+1 dp = 2.75 px) and states which side of the keyboard it is measuring (`keyboardVisibleOverride`). Without
+that, a JVM test reports an IME that is not there, the composer renders the OPEN card, and closed-bar
+assertions about x or ink size pass silently while the height belongs to the wrong state. The page padding
+in the harness uses the production constants (`COMPOSER_SIDE_INSET_PX`, `COMPOSER_BOTTOM_GAP_PX`), so the
+outer edges are still the app's own.
+
+The harness proves, in real pixels: 155 px closed, 287 px open, 353 px at two lines, 617 px at six, the
+plus 46 x 46 px, the mic 50 x 56 px, the caret 5 x 66 px at x 210, the words at x 212 closed / x 82 open,
+their glyph top at 60 px, and the three circles 99 px with 28 px clearances.
 
 ## HISTORY
 
