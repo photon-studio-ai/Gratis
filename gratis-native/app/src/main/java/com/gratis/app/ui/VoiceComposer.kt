@@ -136,19 +136,6 @@ import kotlin.math.pow
 private val Pill = Color(0xFF1F1F1F)        // composer card
 internal val PillBorderColour = Color(0xFF3B3B3B)  // item 5: the reference outline, measured #3B3B3B
 
-/**
- * D4: the outline is 2 px on the owner's screen, converted with the phone's REAL density.
- *
- * It used to be written as `2f / 2.7f` = 0.741 dp, and that is the bug he measured: 0.741 dp at 2.75 px
- * per dp is 2.037 px, so the border straddled a pixel boundary and the renderer painted three rows of
- * #3B3B3B (he saw three pixel values, 59 59 59). Two rows of border also means the fill underneath is two
- * px shorter at each edge: 155 - 6 = 149 and 287 - 6 = 281, which is exactly his "now 149 and 281".
- *
- * `composerDpFromPx(2f)` is 0.7273 dp = 2.0 px exactly, so the border is two rows and the fills become
- * 155 - 4 = 151 and 287 - 4 = 283 - his two targets, from the same one constant.
- */
-internal const val COMPOSER_OUTLINE_DP = 2f / COMPOSER_PX_PER_DP
-
 // ---- THE PX RULE: every number the owner gives is a screen px on his 1080 x 2400 px phone. ----------
 // The phone reports 440 dpi, so Android renders 1 dp = 2.75 px (440 / 160), not the 2.7 the owner uses
 // when he writes "dp = px / 2.7". Two of his own measurements settle it: a 56 dp closed bar measures
@@ -159,6 +146,23 @@ internal const val COMPOSER_PX_PER_DP = 2.75f
 
 /** Turn one of the owner's px targets into the dp value this phone renders at exactly that many px. */
 internal fun composerDpFromPx(px: Float): Float = px / COMPOSER_PX_PER_DP
+
+/**
+ * D4: the outline is 2 px on the owner's screen, converted with the phone's REAL density.
+ *
+ * It used to be written as `2f / 2.7f` = 0.741 dp, and that is the bug he measured: 0.741 dp at 2.75 px
+ * per dp is 2.037 px, so the border straddled a pixel boundary and the renderer painted three rows of
+ * #3B3B3B (he saw three pixel values, 59 59 59). Three rows of border also means the fill underneath is
+ * three px short at each edge: 155 - 6 = 149 and 287 - 6 = 281, which is exactly his "now 149 and 281".
+ *
+ * Dividing by [COMPOSER_PX_PER_DP] gives 0.7273 dp = exactly 2.0 px, so the border is two rows and the
+ * fills become 155 - 4 = 151 and 287 - 4 = 283 - his two targets, from the same one constant.
+ *
+ * DECLARED AFTER [COMPOSER_PX_PER_DP] ON PURPOSE: a const val is compiled at its declaration, so reading a
+ * later const here is "Variable 'COMPOSER_PX_PER_DP' must be initialized" - the exact error CI 50631184112
+ * reported at line 150. Order is part of the contract, not house style.
+ */
+internal const val COMPOSER_OUTLINE_DP = 2f / COMPOSER_PX_PER_DP
 
 // ---- ITEM 7: the three circles, 99 px each, 28 px from the card's outer bottom in both states -------
 /** The circles (plus, mic, send / wave disc) and the pill beside them are 99 px tall. */
