@@ -398,16 +398,19 @@ class ComposerSoakUiTest {
             "D3: the caret is drawn on the text's last line, not the empty line after it",
             lastLineTopPx, caretTop, 0.5f
         )
-        // ... and the caret's COLUMN is the end of the text: one Backspace moves it onto the line the text
-        // now ends on, which is the sixth. The line the caret belongs to is the number of newlines.
+        // ... and the caret's COLUMN is the end of the text: one Backspace removes the last character, so
+        // the text ends on an earlier line and the caret moves up onto it. The line the caret belongs to is
+        // the number of newlines in the text, and this is read from the layout, not assumed.
+        val newlinesBefore = layout().layoutInput.text.text.count { it == '\n' }
         compose.onNodeWithTag("chat_composer").performKeyInput { pressKey(Key.Backspace) }
         compose.waitForIdle()
         val after = layout()
         val textNow = after.layoutInput.text.text
-        assertEquals("D3: the Backspace removed one newline", 6, textNow.count { it == '\n' })
+        val newlinesNow = textNow.count { it == '\n' }
+        assertEquals("D3: the Backspace removed exactly one character", newlinesBefore - 1, newlinesNow)
         assertEquals(
             "D3: the caret is on the line where the text ends",
-            textNow.count { it == '\n' },
+            newlinesNow,
             after.getLineForOffset(textNow.length)
         )
     }

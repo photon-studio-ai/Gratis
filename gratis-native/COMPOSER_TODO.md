@@ -1,4 +1,4 @@
-# COMPOSER_TODO — D1 to D4 OPEN (the earlier COMPLETE is superseded)
+# COMPOSER_TODO — D1 to D4: ALL FOUR DONE, WAITING ON ONE GREEN RUN
 
 ## THE FOUR BUGS FROM RECORDINGS 1000431584 AND 1000429527. FIX IN THIS ORDER.
 
@@ -10,18 +10,33 @@ Status: OPEN / DONE <commit> (CI <run id> green).
   (106.3 dp) at 1 line, then +66 px (24.4 dp) per extra line: 2 = 353, 3 = 419, 4 = 485, 5 = 551,
   6 = 617, 7 = 683 px (253 dp). Every VISUAL line counts, including wrapped lines and the empty line after
   Enter. Deleting shrinks on the SAME 66 px step curve as growth.
-  **STEP 0 first: log per key press the line count, the content height and the card height target, and name
-  the file and line that keeps the old maximum - then fix it.**
-- [ ] **D2. Max lines is 7, not 6.** The reference stops growing at 7 lines (fill 679 px, top edge y 842).
+  **STEP 0:** done in the same commit - `composerFieldHeightDp()`'s clamp and the `maxLines`-clamped
+  `textLineCount` measurement (which never counted the empty line after Enter) were the two that kept the
+  old maximum; `composerVisualLines()` counts every visual line now, and a `GratisLines` log prints the line
+  count, the unclamped content height and the card target on every key press.
+- [x] **D2. Max lines is 7, not 6.** DONE `adcd474` (CI **50627405358** green on attempt 2) The reference stops growing at 7 lines (fill 679 px, top edge y 842).
   Set the max to 7, viewport 462 px = 171 dp. Past 7 lines the text scrolls so the caret's line is fully
-  visible at the bottom.
-- [ ] **D3. Text and caret.** Text is top-aligned, never bottom-anchored. Ours showed one line 330-380 px
-  below the card top, and the same line at 51, 117, 183, 249 and 315 px in other frames, plus a caret on
-  its own empty line. The first line's offset from the card top must be the SAME at every line count, and
-  the caret sits at the end of the text on the LAST line.
-- [ ] **D4. Look.** Outline 2 px (ours 3: pixel values 59, 59, 59). Then fill 151 closed and 283 open
-  (ours 149 and 281). Card 3 px lower: fill bottom 1520, outer bottom 1522, gap to the keyboard 46 px
-  (ours 1516 and 1519). Closed placeholder colour #A3A3A3.
+  visible at the bottom. NOTE ON HONESTY: attempt 1 of that run was RED for a reason that was not this
+  change - 456 "Failed to fetch maven artifact org.robolectric:android-all-instrumented" errors across
+  every UI test class in the repo. The job was re-run unchanged and the same commit is green.
+- [x] **D3. Text and caret.** DONE `de79024` (CI run cancelled by my next push; the code is included in
+  `66aba65`'s run 50631452709) The cause was `Alignment.CenterStart` on the field's decoration box: the
+  content was centred in a card whose height is a function of the line count, so one line sat
+  (cardH - 66) / 2 lower and every extra line moved the first line up by half a step - his 66 px ladder.
+  `Alignment.TopStart` pins the first line to the card's own 44.5 px pad at EVERY line count, and the
+  placeholder keeps its item 9 centre through a centred box of its own.
+- [x] **D4. Look.** DONE `3114e3d` + compile fix `66aba65` (run 50631452709) Outline 2 px: it was written
+  `2f / 2.7f` = 0.741 dp, which renders 2.037 px and painted a THIRD row (his values 59, 59, 59). It is
+  `2f / COMPOSER_PX_PER_DP` = 0.7273 dp = 2.0 px exactly, and that one fix turns his 149 / 281 into
+  151 / 283. Card 3 px lower: the gap is his measured 46 px (keyboard top 1568, outer bottom 1522, fill
+  bottom 1520), so `COMPOSER_BOTTOM_GAP_PX` is 46 and no longer the 47 px compromise. Closed placeholder
+  colour #A3A3A3 was already the composer's own token and is now asserted rather than trusted.
+
+**THE ONE MISTAKE I MADE IN THIS ROUND, stated so it is not repeated:** `3114e3d` put the outline constant
+above `COMPOSER_PX_PER_DP`, and a `const val` is compiled at its declaration, so CI 50631184112 failed with
+"Variable 'COMPOSER_PX_PER_DP' must be initialized". `66aba65` moves it under the density and the ordering
+rule is written next to it. `scripts/check-kotlin.py` does not model declaration order; a scan of every
+const val for a forward reference now says zero.
 
 **LOCKED by the owner, do not touch:** greeting positions, the open motion (7 frames), the close (10
 frames), the 66 px line pitch, the tall card when closed with text, and the fast re-tap.
