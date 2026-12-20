@@ -11,6 +11,8 @@ import com.gratis.app.ui.oneLineGreetingAlpha
 import com.gratis.app.ui.GREETING_IDLE_LOGO_DP
 import com.gratis.app.ui.GREETING_OPEN_TRAVEL_DP
 import com.gratis.app.ui.GREETING_PER_LINE_DP
+import com.gratis.app.ui.GREETING_OPEN_TRAVEL_DP
+import com.gratis.app.ui.GREETING_TOP_TRIM_DP
 import com.gratis.app.ui.greetingTopPadDp
 import com.gratis.app.ui.greetingLiftPx
 import com.gratis.app.ui.greetingSafetyAlpha
@@ -177,17 +179,20 @@ class ComposerHeightRuleTest {
         for (d in listOf(2.625f, 2.7f, 2.75f)) {
             // The content area starts below the top bar; the pad puts the logo on its screen target.
             val contentTopDp = 100f                       // ~270 px at 2.7
+            // The phone rendered 64 px low, so the pad carries that trim: the target is 844 px.
             assertEquals(
                 "logo top at density $d",
                 844f / 2.7f, contentTopDp + greetingTopPadDp(contentTopDp), 0.01f
             )
             // Travel is the owner's 285 px in dp, independent of density.
-            assertEquals("one-line travel at density $d", -285f / 2.7f, greetingLiftPx(1f, 1, d) / d, 0.05f)
+            // The phone measured 290 px of travel for a 285 px constant (+5 px bias), so the constant
+            // is 279 px to land the open logo on its 560 px target.
+            assertEquals("one-line travel at density $d", -279f / 2.7f, greetingLiftPx(1f, 1, d) / d, 0.05f)
             assertEquals("per line at density $d", -33f / 2.7f, (greetingLiftPx(1f, 2, d) - greetingLiftPx(1f, 1, d)) / d, 0.05f)
             // Six lines: five extra line steps past the one-line position.
             assertEquals(
                 "six lines at density $d",
-                -(285f + 165f) / 2.7f, greetingLiftPx(1f, 6, d) / d, 0.1f
+                -(279f + 165f) / 2.7f, greetingLiftPx(1f, 6, d) / d, 0.1f
             )
         }
     }
@@ -209,5 +214,16 @@ class ComposerHeightRuleTest {
             val logoTopDp = 312.6f - (285f + 33f * (i - 1)) / 2.7f
             assertEquals("alpha at $i lines", 1f, greetingSafetyAlpha(logoTopDp), 0.001f)
         }
+    }
+
+    @Test
+    fun item1TheGreetingConstantsCarryTheMeasuredTrimAndTravel() {
+        // Idle: pad target 844 px after the 64 px trim the phone showed. Open: 560 px.
+        assertEquals(64f / 2.7f, GREETING_TOP_TRIM_DP, 0.001f)
+        assertEquals(279f / 2.7f, GREETING_OPEN_TRAVEL_DP, 0.001f)
+        // Idle lands on its 844 px screen target; the open logo is that target minus the travel, and
+        // the two together are the owner's 560 px.
+        assertEquals(844f / 2.7f, 100f + greetingTopPadDp(100f), 0.5f)
+        assertEquals(560f / 2.7f, 844f / 2.7f - GREETING_OPEN_TRAVEL_DP, 3f)
     }
 }

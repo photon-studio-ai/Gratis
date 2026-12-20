@@ -202,8 +202,14 @@ internal fun greetingTravelPx(positionFraction: Float, pxPerDp: Float = 2.7f): F
 // ---- F1: the greeting, in dp constants converted with the real density ------------------------
 /** Idle logo top: 844 px on the owner's 1080 px screen = 844 / 2.7 dp. */
 internal const val GREETING_IDLE_LOGO_DP = 844f / 2.7f
+/**
+ * Item 1: the phone rendered the greeting 64 px lower than the layout target (idle logo top 908 px
+ * against 844), so the same amount is trimmed from the pad. It is a constant measured once from the
+ * owner's recording, never a runtime self-measurement.
+ */
+internal const val GREETING_TOP_TRIM_DP = 64f / 2.7f
 /** One-line open logo top: 560 px = 207.4 dp, i.e. 285 px = 105.6 dp of travel up from idle. */
-internal const val GREETING_OPEN_TRAVEL_DP = 285f / 2.7f
+internal const val GREETING_OPEN_TRAVEL_DP = 279f / 2.7f
 /** Each extra line lifts the greeting a further 33 px = 12.2 dp. */
 internal const val GREETING_PER_LINE_DP = 33f / 2.7f
 /** Safety fade: fully gone at 270 px = 100 dp, fully solid at 330 px = 122.2 dp. */
@@ -220,7 +226,7 @@ internal fun greetingLiftPx(position: Float, lines: Int, density: Float): Float 
  * screen coordinate, so the top padding inside the content area is (target - content top).
  */
 internal fun greetingTopPadDp(contentTopDp: Float): Float =
-    (GREETING_IDLE_LOGO_DP - contentTopDp).coerceAtLeast(0f)
+    (GREETING_IDLE_LOGO_DP - GREETING_TOP_TRIM_DP - contentTopDp).coerceAtLeast(0f)
 
 /**
  * The only fade: a safety net on the logo's own SCREEN position. It takes dp - never px - so a unit
