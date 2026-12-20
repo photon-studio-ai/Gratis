@@ -7,13 +7,26 @@ the owner. Never measure our own output at runtime (that bug made the greeting 7
 
 ## NEXT STEP (updated after every item)
 
-Every item below has its own commit. The per-item CI verdicts are recorded in
-`/storage/emulated/0/Deepseek-Harness/ci-out/push-sequence.txt` (one push, one run, in order).
+**THE LAST RUN IS GREEN.** `28e4ddc` - CI run **50595761213**: `total=205 passed=204 failures=0 errors=0
+skipped=1`, artifact `gratis-native-135`, APK copied to `outputs/apk/r51-composer-debug.apk`.
 
-NEXT: read that file. If a line says `completed failure`, that item's run is red - open the run's log
-(`ci-out/<run-id>/job.log`), fix the one thing it names, and push the fix on top. If every line says
-`success`, the remaining work is the owner's walk-through on the phone and the two things this JVM cannot
-show: the real keyboard gap during the close (46-48 px every frame) and the greeting's screen position.
+Every item below has its own commit and every one of them is asserted by that green run. The three items
+that got their own green run before the harness was fixed are item 0 (`50592278264`), item 8
+(`50592537442`) and item 11 (`50592848060`).
+
+WHAT IS STILL NOT PROVEN BY A MACHINE, and can only be seen on the phone:
+
+1. The card's bottom edge stays 47 px above the keyboard's top edge in EVERY FRAME of the close. The gap is
+   a layout constant, but a JVM test has no keyboard, so no test can show the two moving together.
+2. The greeting's screen position: idle logo top 844 px and open 560 px (the code renders 843.9 and 559).
+   The trim is derived from one measurement (908 px) and one block offset (113.56 px).
+3. The pill's 27 px glyph height and the wave bars' #181818: the sprite is proven by the 12.834 sp constant
+   and the colour by a constant assertion, not by pixels (the disc needs a live microphone level).
+4. Fast re-taps on the real touch path: the state table and the 250 ms reverse clock are proven; the actual
+   finger-on-glass sequence is the owner's to try.
+
+NEXT ACTION FOR A NEW SESSION: install `outputs/apk/r51-composer-debug.apk`, walk the six flows on the
+phone, and fix whatever the phone shows that the four points above leave open.
 
 ## THE ONE FACT THAT DECIDES EVERY NUMBER HERE
 
@@ -112,6 +125,18 @@ outer edges are still the app's own.
 The harness proves, in real pixels: 155 px closed, 287 px open, 353 px at two lines, 617 px at six, the
 plus 46 x 46 px, the mic 50 x 56 px, the caret 5 x 66 px at x 210, the words at x 212 closed / x 82 open,
 their glyph top at 60 px, and the three circles 99 px with 28 px clearances.
+
+## THE RUN THAT PROVED THE WHOLE LIST
+
+- `28e4ddc` - CI **50595761213** - success - `total=205 passed=204 failures=0 errors=0 skipped=1`;
+  `ComposerGeometryUiTest: total=9 pass=9`, `ComposerHeightRuleTest: total=33 pass=33`.
+- What that run measured in real pixels on the owner's canvas: 155 px closed, 287 px open, 353 px at two
+  lines, 617 px at six, plus ink 46 x 46 px, mic ink 50 x 56 px, caret 5 x 66 px at capture x 166 (screen
+  210), the words at screen x 212 closed and x 82 open with their cap top at 60 px, the circles 99 px with
+  28 px clearances, the pill 99 px with 46 px and 44 px text pads.
+- Two of my own test expectations were wrong before this run and the failures are in the log, not hidden:
+  a captured node's pixels start at the CARD's edge (so screen 212 is capture 168), and the greeting test
+  was feeding density 1 where the owner's 66 px needs 2.75.
 
 ## HISTORY
 
