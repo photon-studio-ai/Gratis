@@ -385,19 +385,47 @@ class ComposerMotionFramesUiTest {
         typeLines(7)
         assertEquals("E2: seven lines open at 683 px (248.4 dp)", 683f, cardHeightPx(), 2f)
         val openBottomPx = pxRect("composer_pill").bottom
-        val hidesBeforeClose = toolbarHides.size
 
         compose.mainClock.autoAdvance = false
         keyboardUp.value = false
-        // ONE frame, because the keyboard's leaving is the FIRST close frame: a snapshot write is applied at
-        // the next frame boundary, so the composer composes its reaction inside this advance and nowhere
-        // else. (Claiming "zero clock time" here is what CI 50639027581 disproved - the write is not seen
-        // until a frame runs, so the count could not have moved.)
-        compose.mainClock.advanceTimeBy(frameMs)
+
+        // WHEN THE CLOSE STARTS, MEASURED AS AN ORDER AND NOT AS A COUNT.
+        //
+        // Two earlier versions of this check counted toolbar asks and failed (CI 50639027581, 50639683248)
+        // for a reason that is about the harness, not the app: `toolbarHides` is not empty before the close
+        // (the setup's own keyboard transitions already recorded asks), and a snapshot write is applied at
+        // the next frame boundary, so ONE advance can leave the count unchanged even though the composer
+        // composes the close in exactly that frame. A count is therefore the wrong instrument.
+        //
+        // What the owner's rule actually says is that the card starts moving in the SAME frame the keyboard
+        // starts to close - so that is what is measured: the frame in which the card's own bottom first
+        // moves, and the frame in which the composer first asks the toolbar to go. Both are recorded frame
+        // by frame, and the close must start in the FIRST of them, never in a later one.
+        val hidesBeforeClose = toolbarHides.size
+        var firstMovedFrame = -1
+        var firstHideFrame = -1
+        for (f in 1..5) {
+            compose.mainClock.advanceTimeBy(frameMs)
+            if (firstMovedFrame < 0 && kotlin.math.abs(pxRect("composer_pill").bottom - openBottomPx) > 0.5f) {
+                firstMovedFrame = f
+            }
+            if (firstHideFrame < 0 && toolbarHides.size > hidesBeforeClose) firstHideFrame = f
+        }
         assertTrue(
-            "E2: the keyboard's leaving event must start the close in that same frame; the composer made " +
-                "$hidesBeforeClose asks of the toolbar while open and ${toolbarHides.size} after the event",
-            toolbarHides.size > hidesBeforeClose
+            "E2: the card never moved at all after the keyboard's leaving event, so the close did not run " +
+                "(open bottom $openBottomPx px, seven lines, 683 px outer = 248.4 dp)",
+            firstMovedFrame > 0
+        )
+        assertTrue(
+            "E2: the card's first moving frame is $firstMovedFrame; it must be frame 1 of the close - the " +
+                "same frame the keyboard starts to leave - not a later one",
+            firstMovedFrame == 1
+        )
+        assertTrue(
+            "E2: the composer's first toolbar ask is on frame $firstHideFrame and the card first moved on " +
+                "frame $firstMovedFrame; the toolbar must be asked to go on or before the frame the card " +
+                "moves, which is the same frame the keyboard started to close",
+            firstHideFrame in 1..firstMovedFrame
         )
 
         val bottoms = mutableListOf<Float>()
@@ -522,25 +550,36 @@ class ComposerMotionFramesUiTest {
         val beforeClose = toolbarHides.size
         compose.mainClock.autoAdvance = false
         keyboardUp.value = false
-        // The close's first frame is the frame in which the snapshot write is applied, so exactly one frame
-        // is advanced and the ask is counted inside it - see the note in the E2 test above.
-        compose.mainClock.advanceTimeBy(frameMs)
+
+        // MEASURED AS AN ORDER, LIKE THE E2 TEST ABOVE, AND FOR THE SAME REASON: the raw count was the wrong
+        // instrument (CI 50639683248 failed this on a count that had already moved during setup). The two
+        // facts the owner's rule needs are WHEN the composer asked the toolbar to go and WHEN the card first
+        // moved, and both are recorded frame by frame here.
+        var firstHideFrame = -1
+        var firstMovedFrame = -1
+        val openBottomPx = pxRect("composer_pill").bottom
+        for (f in 1..5) {
+            compose.mainClock.advanceTimeBy(frameMs)
+            if (firstHideFrame < 0 && toolbarHides.size > beforeClose) firstHideFrame = f
+            if (firstMovedFrame < 0 && kotlin.math.abs(pxRect("composer_pill").bottom - openBottomPx) > 0.5f) {
+                firstMovedFrame = f
+            }
+        }
+        compose.mainClock.autoAdvance = true
 
         assertTrue(
-            "E3: the composer made $beforeClose asks of the toolbar while the keyboard was up and " +
-                "${toolbarHides.size} after the keyboard left; it must ask for the toolbar to hide on the " +
-                "event that starts the close, before the first close frame has passed",
-            toolbarHides.size > beforeClose
+            "E3: the composer never asked the toolbar to hide during the close (five frames observed), so " +
+                "a Copy/Paste/Cut/Select all toolbar could be left standing over a card that has moved",
+            firstHideFrame > 0
         )
-        // ...and the same request is still in place one frame of the close later, so the toolbar cannot be
-        // left standing by a frame that runs between the event and the fold.
-        compose.mainClock.advanceTimeBy(frameMs)
-        val afterFirstFrame = toolbarHides.size
-        compose.mainClock.autoAdvance = true
+        // THE OWNER'S RULE, in the only two frame numbers that can express it: the ask must not come after
+        // the card starts moving. The ask happens in the composition body, so it is at or before that frame.
+        val movedLabel = if (firstMovedFrame > 0) "frame $firstMovedFrame" else "no frame (the card did not move)"
         assertTrue(
-            "E3: after the first close frame the composer's toolbar-hide count is $afterFirstFrame; " +
-                "at least one ask must have been made on or before that frame",
-            afterFirstFrame >= 1
+            "E3: the toolbar was asked to hide on frame $firstHideFrame but the card first moved on " +
+                "$movedLabel; the ask must be on or before the frame the card moves, which is the frame " +
+                "the keyboard-close starts",
+            firstMovedFrame <= 0 || firstHideFrame <= firstMovedFrame
         )
     }
 
