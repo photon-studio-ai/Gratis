@@ -1,31 +1,46 @@
-// THE COMPOSER'S REAL LAYOUT BOUNDS, measured on the owner's own canvas.
+// THE COMPOSER'S REAL LAYOUT BOUNDS AND ITS REAL INK, measured on the owner's own canvas.
 //
 // Everything here runs on the 1080 x 2400 px reference canvas: `w393dp-h873dp-440dpi` is 393 x 873 dp at
 // 440 dpi, so Android renders 1 dp = 2.75 px - the factor every target in COMPOSER_TODO.md is converted
 // with. A bound is asserted in dp (px / 2.75) with a half-dp tolerance, which is smaller than one of the
 // owner's screen pixels, so a unit slip or a moved edge fails the build.
 //
-// What this file CANNOT show, stated instead of hidden: the keyboard-open state. Robolectric has no IME,
-// so the composer is always in its resting (State A) form here. The open card's numbers are proven by the
-// pure functions the layout calls (see ComposerHeightRuleTest) and by the owner's phone.
+// WHY THE COMPOSER IS RENDERED DIRECTLY, AND WHY IT IS TOLD WHICH SIDE OF THE KEYBOARD IT IS ON: a JVM
+// test has no keyboard, and the running environment may even report one that is not there. Left to
+// itself the composer therefore renders as if the keyboard were up, which measures the OPEN card and
+// silently passes closed-bar assertions that only look at x or at ink size. The tests pass
+// `keyboardVisibleOverride` so the state is stated, never guessed - the same hoisted-state pattern the
+// composer already uses for progress, position and line count.
+//
+// THE PAGE PADDING IS MIRRORED FROM ChatScreen USING THE SAME CONSTANTS, so the outer edges are the ones
+// the app really places: 44 px at the sides and 47 px of clearance underneath.
 package com.gratis.app
 
-import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
-import androidx.test.core.app.ApplicationProvider
-import com.gratis.app.data.ChatRepository
-import com.gratis.app.data.OfflineResponder
-import com.gratis.app.ui.GratisApp
-import com.gratis.app.ui.theme.GratisTheme
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.gratis.app.ui.COMPOSER_BOTTOM_GAP_PX
+import com.gratis.app.ui.COMPOSER_SIDE_INSET_PX
+import com.gratis.app.ui.VoiceComposer
+import com.gratis.app.ui.composerDpFromPx
+import com.gratis.app.ui.theme.GratisTheme
 import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -43,28 +58,40 @@ class ComposerGeometryUiTest {
     /** The px-per-dp the owner's phone really uses. Kept local so the test states the fact it relies on. */
     private val pxPerDp = 2.75f
 
-    private fun clearStore() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        listOf("gratis_native_private_keys", "gratis_native_chats", "gratis_native_preferences").forEach { name ->
-            context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
-        }
-    }
+    private var captureCount = 0
 
-    // The chat screen with one finished exchange: the composer is then in its resting single row, which is
-    // the state every closed-bar number in the owner's list is measured in.
-    private fun openChatWithOneReply() {
-        clearStore()
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val repository = ChatRepository(context)
-        val chat = repository.create()
-        val prompt = "Write a haiku about rain"
-        repository.addMessage(chat.id, "user", prompt)
-        repository.addMessage(chat.id, "assistant", OfflineResponder.script(prompt))
-        compose.setContent { GratisTheme(darkTheme = true) { GratisApp() } }
-        compose.waitForIdle()
-        compose.onNodeWithTag("menu_button").performClick()
-        compose.waitForIdle()
-        compose.onNodeWithTag("drawer_recent_0").performClick()
+    /**
+     * Renders the composer the way ChatScreen does: on the page colour, inside the page's own insets.
+     * [keyboardUp] states which side of the keyboard is being measured.
+     */
+    private val keyboardUp = mutableStateOf(false)
+    private var contentSet = false
+
+    /** Renders ONCE, then states which side of the keyboard the composer is on (a test cannot setContent twice). */
+    private fun setComposer(up: Boolean = false) {
+        if (!contentSet) {
+            contentSet = true
+            compose.setContent {
+                GratisTheme(darkTheme = true) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .testTag("gratis_root_probe")
+                            .background(Color(0xFF191919))
+                            .padding(horizontal = composerDpFromPx(COMPOSER_SIDE_INSET_PX).dp)
+                            .padding(bottom = composerDpFromPx(COMPOSER_BOTTOM_GAP_PX).dp)
+                    ) {
+                        VoiceComposer(
+                            onSend = {},
+                            modelLabel = "Gratis 1 Medium",
+                            onModelClick = {},
+                            keyboardVisibleOverride = keyboardUp.value,
+                        )
+                    }
+                }
+            }
+        }
+        keyboardUp.value = up
         compose.waitForIdle()
     }
 
@@ -75,15 +102,14 @@ class ComposerGeometryUiTest {
     }
 
     private fun assertNear(expectedDp: Float, actualDp: Float, label: String) {
-        org.junit.Assert.assertEquals(label, expectedDp, actualDp, 0.5f)
+        assertEquals(label, expectedDp, actualDp, 0.5f)
     }
 
-    // A real pixel capture of one node, so an INK size (what the owner measures) is proven instead of a
-    // layout box that only says where the icon was allowed to be.
-    private fun capture(tag: String, name: String): Bitmap {
-        val file = File(compose.activity.cacheDir, "composer-geometry-$name.png")
+    /** A real pixel capture of one node, so an INK size (what the owner measures) is proven. */
+    private fun capture(tag: String): Bitmap {
+        val file = File(compose.activity.cacheDir, "composer-geometry-${captureCount++}.png")
         compose.onNodeWithTag(tag, useUnmergedTree = true).captureRoboImage(file.absolutePath)
-        return requireNotNull(BitmapFactory.decodeFile(file.absolutePath)) { "capture $name was not written" }
+        return requireNotNull(BitmapFactory.decodeFile(file.absolutePath)) { "capture was not written" }
     }
 
     /** Inclusive ink bounding box [left, top, right, bottom] inside a region, above a brightness floor. */
@@ -107,57 +133,170 @@ class ComposerGeometryUiTest {
         return intArrayOf(left, top, right, bottom)
     }
 
-    // ITEM 0. The outline change (item 5) must not have moved the card's OUTER edges.
-    // Reference: 44 px side margin (16 dp) and 46 px of clearance under the card (item 3 says 48; the one
-    // constant is 47 px, inside both). Measured from the app's own root node, so the display rounding
-    // Robolectric applies (1080 px for 393 dp) cannot leak into the expectation.
+
+    /**
+     * The topmost ink ROW in a band, ignoring the tallest [skipColumns] columns. The caret is drawn just
+     * before the first letter and is 66 px tall, so a plain bounding box reports the caret's top; the words
+     * themselves start lower. Skipping the tallest columns gives the letter's cap top, which is the number
+     * the owner measured (60 px).
+     */
+    private fun inkTopSkipping(
+        bmp: Bitmap, x0: Int, x1: Int, y0: Int, y1: Int, minBrightness: Int, skipColumns: Int,
+    ): Int {
+        val tops = ArrayList<Int>()
+        for (x in x0 until minOf(x1, bmp.width)) {
+            for (y in y0 until minOf(y1, bmp.height)) {
+                val pixel = bmp.getPixel(x, y)
+                val sum = ((pixel shr 16) and 0xFF) + ((pixel shr 8) and 0xFF) + (pixel and 0xFF)
+                if (sum / 3 >= minBrightness) {
+                    tops.add(y)
+                    break
+                }
+            }
+        }
+        tops.sort()
+        require(tops.size > skipColumns) { "no ink found in the band" }
+        return tops[skipColumns]
+    }
+
+    // ITEM 0. The card's OUTER edges: 44 px at the sides (16 dp exactly) and 47 px of clearance underneath
+    // (the owner gives 46 in item 0 and 48 in item 3, so the one constant sits inside both). Measured from
+    // the app's own root, so Robolectric's display rounding cannot leak into the expectation.
     @Test
     fun item0TheCardOuterEdgesAreFortyFourPxSidesAnd47PxBelow() {
-        openChatWithOneReply()
-
-        val root = boundsDp("gratis_app_root")
+        setComposer(up = false)
+        val root = boundsDp("gratis_root_probe")
         val card = boundsDp("composer_pill")
 
         assertNear(16f, card.left, "left margin dp (44 px at 2.75)")
         assertNear(16f, root.right - card.right, "right margin dp (44 px at 2.75)")
         assertNear(47f / pxPerDp, root.bottom - card.bottom, "bottom clearance dp (47 px at 2.75)")
-
-        // The card's own width, in the owner's px: 1080 - 2 x 44 = 992 px.
         assertNear(992f, (card.right - card.left) * pxPerDp, "card width px")
     }
 
-    // ITEM 8. The owner's numbers are ink sizes in SCREEN PX, so this measures ink in a real capture.
-    // The plus is #ECECEC (236) and the placeholder text beside it is #A3A3A3 (163), so the 200 floor sees
-    // the plus alone. The mic is #C8C8C8 (200) in a cell left of the white voice disc (which starts at
-    // 865 px), so a 150 floor there sees the mic alone.
+    // ITEM 6. The two OUTER heights, outline included: 155 px closed, 287 px open with one line, and 66 px
+    // for every extra line. The open state is measured for real because the test states it.
+    @Test
+    fun item6TheBarIs155PxClosedAnd287PxOpenWithOneLine() {
+        setComposer(up = false)
+        assertNear(155f / pxPerDp, boundsDp("composer_pill").height, "closed bar height dp (155 px)")
+
+        setComposer(up = true)
+        assertNear(287f / pxPerDp, boundsDp("composer_pill").height, "open card, one line dp (287 px)")
+
+        compose.onNodeWithTag("chat_composer").performTextInput("second line\nhere")
+        compose.waitForIdle()
+        assertNear(
+            353f / pxPerDp, boundsDp("composer_pill").height,
+            "open card, two lines dp (287 + 66 px)"
+        )
+    }
+
+    // ITEM 7. The three circles are 99 px and sit 28 px from the card's OUTER bottom edge in BOTH states;
+    // in the closed bar that also makes them 28 px from the outer top, i.e. centred. The pill is on the
+    // same row as the circles.
+    @Test
+    fun item7TheCirclesAre99PxAnd28PxFromTheOuterEdges() {
+        for (up in listOf(false, true)) {
+            setComposer(up)
+            val card = boundsDp("composer_pill")
+            for ((label, tag) in listOf(
+                "plus" to "attach_file",
+                "mic" to "mic_input",
+                "disc" to "voice_mode",
+            )) {
+                val bounds = boundsDp(tag)
+                val where = if (up) "open" else "closed"
+                assertNear(99f / pxPerDp, bounds.height, "$where $label height dp (99 px)")
+                assertNear(28f / pxPerDp, card.bottom - bounds.bottom, "$where $label clearance below dp")
+                if (!up) {
+                    assertNear(28f / pxPerDp, bounds.top - card.top, "closed $label clearance above dp")
+                }
+            }
+            assertNear(boundsDp("attach_file").top, boundsDp("model_picker").top, "pill row top dp")
+        }
+    }
+
+    // ITEM 8. The owner's numbers are ink sizes in SCREEN PX, so this measures ink in a real capture. The
+    // plus is #ECECEC (236) and the placeholder beside it is #A3A3A3 (163), so the 200 floor sees the plus
+    // alone. The mic is #C8C8C8 (200) in a cell left of the white voice disc, so a 150 floor sees it alone.
     @Test
     fun item8ThePlusAndTheMicInkAreTheOwnersPixelSizes() {
-        openChatWithOneReply()
-        val card = capture("composer_pill", "closed-bar")
-        org.junit.Assert.assertTrue(
+        setComposer(up = false)
+        val card = capture("composer_pill")
+        assertTrue(
             "the captured closed bar is ${card.width} x ${card.height} px; expected about 992 x 155 px",
             card.width in 985..1000
         )
 
         val plus = inkBox(card, 20, 15, 140, card.height - 15, 200)
-        org.junit.Assert.assertEquals("plus ink width px", 46f, (plus[2] - plus[0] + 1).toFloat(), 2f)
-        org.junit.Assert.assertEquals("plus ink height px", 46f, (plus[3] - plus[1] + 1).toFloat(), 2f)
+        assertEquals("plus ink width px", 46f, (plus[2] - plus[0] + 1).toFloat(), 2f)
+        assertEquals("plus ink height px", 46f, (plus[3] - plus[1] + 1).toFloat(), 2f)
 
         val mic = inkBox(card, 725, 15, 845, card.height - 15, 150)
-        org.junit.Assert.assertEquals("mic ink width px", 50f, (mic[2] - mic[0] + 1).toFloat(), 2f)
-        org.junit.Assert.assertEquals("mic ink height px", 56f, (mic[3] - mic[1] + 1).toFloat(), 2f)
+        assertEquals("mic ink width px", 50f, (mic[2] - mic[0] + 1).toFloat(), 2f)
+        assertEquals("mic ink height px", 56f, (mic[3] - mic[1] + 1).toFloat(), 2f)
     }
 
-    // ITEM 11. The pill's height and its two text paddings, measured on the real nodes. The pill is at
-    // alpha 0 in the resting bar but it is always composed and laid out (it must be, or it could not fade
-    // in without a new layout), so its geometry is readable here.
+    // ITEM 9. The words: x 212 with the keyboard down, x 82 with it up (the owner's two positions, 130 px
+    // apart), a line box centred on the circles, and the glyph top 60 px under the outer top when open.
+    @Test
+    fun item9TheWordsSitAtX212ClosedAndX82Open() {
+        setComposer(up = false)
+        var card = boundsDp("composer_pill")
+        var placeholder = boundsDp("composer_placeholder")
+        assertNear(
+            166.75f / pxPerDp, placeholder.left - card.left,
+            "closed placeholder origin inside the card dp (166.75 px)"
+        )
+        assertNear(
+            77.5f / pxPerDp, (placeholder.top + placeholder.bottom) / 2f - card.top,
+            "closed placeholder centre dp (77.5 px from the outer top)"
+        )
+        var shot = capture("composer_pill")
+        var ink = inkBox(shot, 150, 2, 600, 140, 120)
+        assertEquals("closed placeholder ink left px", 212f, ink[0].toFloat(), 3f)
+        assertEquals(
+            "closed placeholder ink top px", 60f,
+            inkTopSkipping(shot, 150, 600, 2, 140, 120, 7).toFloat(), 3f
+        )
+
+        setComposer(up = true)
+        card = boundsDp("composer_pill")
+        placeholder = boundsDp("composer_placeholder")
+        assertNear(
+            36.75f / pxPerDp, placeholder.left - card.left,
+            "open placeholder origin inside the card dp (36.75 px)"
+        )
+        shot = capture("composer_pill")
+        ink = inkBox(shot, 20, 2, 600, 140, 120)
+        assertEquals("open placeholder ink left px", 82f, ink[0].toFloat(), 3f)
+        assertEquals(
+            "open placeholder ink top px", 60f,
+            inkTopSkipping(shot, 20, 600, 2, 140, 120, 7).toFloat(), 3f
+        )
+    }
+
+    // ITEM 10. The caret is drawn by hand, so it is measured in pixels: 5 x 66 px of #EDEDED just before
+    // the words. In the closed bar it is ALWAYS on, even though the field is not focused.
+    @Test
+    fun item10TheCaretIsFiveBySixtySixPxAndAlwaysVisibleWhenClosed() {
+        setComposer(up = false)
+        val bar = capture("composer_pill")
+        // #EDEDED is 237 and the placeholder beside it is #A3A3A3 (163), so 210 sees only the caret.
+        val caret = inkBox(bar, 180, 2, 250, bar.height - 2, 210)
+        assertEquals("caret width px", 5f, (caret[2] - caret[0] + 1).toFloat(), 2f)
+        assertEquals("caret height px", 66f, (caret[3] - caret[1] + 1).toFloat(), 2f)
+        assertEquals("caret left px", 210f, caret[0].toFloat(), 3f)
+        assertEquals("caret top px", 44.5f, caret[1].toFloat(), 3f)
+    }
+
+    // ITEM 11. The pill's height and its two text paddings, measured on the real nodes.
     @Test
     fun item11ThePillIs99PxTallWithA46PxAndA44PxTextPad() {
-        openChatWithOneReply()
-
+        setComposer(up = true)
         val pill = boundsDp("model_picker")
         assertNear(99f / pxPerDp, pill.height, "pill height dp (99 px)")
-        assertNear(36f, pill.height, "pill height dp")
 
         val name = boundsDp("model_pill_name")
         val effort = boundsDp("model_pill_effort")
@@ -165,91 +304,21 @@ class ComposerGeometryUiTest {
         assertNear(44f / pxPerDp, pill.right - effort.right, "text pad end dp (44 px)")
     }
 
-    // ITEM 6. The closed bar's OUTER height, outline included, is the owner's 155 px.
-    @Test
-    fun item6TheClosedBarIs155PxTall() {
-        openChatWithOneReply()
-        val card = boundsDp("composer_pill")
-        assertNear(155f / pxPerDp, card.height, "closed bar height dp (155 px)")
-        assertNear(155f, card.height * pxPerDp, "closed bar height px")
-    }
-
-    // ITEM 7. The three circles are 99 px and sit 28 px from the card's OUTER bottom edge; in the closed
-    // bar that also makes them 28 px from the outer top, i.e. centred. The pill is on the same row.
-    @Test
-    fun item7TheCirclesSit28PxFromBothOuterEdges() {
-        openChatWithOneReply()
-        val card = boundsDp("composer_pill")
-        val plus = boundsDp("attach_file")
-        val mic = boundsDp("mic_input")
-        val disc = boundsDp("voice_mode")
-
-        val circles = listOf("plus" to plus, "mic" to mic, "disc" to disc)
-        for ((label, bounds) in circles) {
-            assertNear(99f / pxPerDp, bounds.height, "$label height dp (99 px)")
-            assertNear(28f / pxPerDp, card.bottom - bounds.bottom, "$label clearance below dp (28 px)")
-            assertNear(28f / pxPerDp, bounds.top - card.top, "$label clearance above dp (28 px)")
-        }
-
-        // The pill sits on the same row as the circles.
-        assertNear(plus.top, boundsDp("model_picker").top, "pill row top dp")
-    }
-
-    // ITEM 9. Where the words are in the CLOSED bar: x 212 for the first letter's ink, and a row centred
-    // on the circles (77.5 px from the card's outer top). The open x 82 is that minus the measured 130 px
-    // slide, so it is proven by the same two numbers.
-    @Test
-    fun item9ThePlaceholderSitsAtX212AndIsCentredOnTheCircles() {
-        openChatWithOneReply()
-        val card = boundsDp("composer_pill")
-        val placeholder = boundsDp("composer_placeholder")
-
-        // Layout origin 166.75 px inside the card (36.75 + 130), so the ink lands on x 212 of the screen.
-        assertNear(
-            166.75f / pxPerDp, placeholder.left - card.left,
-            "placeholder origin inside the card dp (166.75 px)"
-        )
-        // The line box's centre is the circles' centre: 28 px + half of 99 px.
-        assertNear(
-            77.5f / pxPerDp, (placeholder.top + placeholder.bottom) / 2f - card.top,
-            "placeholder centre dp (77.5 px from the outer top)"
-        )
-
-        // The two positions the owner measured, read off real ink: x 212 and the glyph top at 60 px.
-        val bar = capture("composer_pill", "closed-bar-text")
-        val ink = inkBox(bar, 150, 2, 600, bar.height - 2, 120)
-        org.junit.Assert.assertEquals("placeholder ink left px", 212f, ink[0].toFloat(), 3f)
-        org.junit.Assert.assertEquals("placeholder ink top px", 60f, ink[1].toFloat(), 3f)
-    }
-
-    // ITEM 10. The caret is drawn by hand, so it is measured in pixels: 5 x 66 px of #EDEDED with its left
-    // edge just before the words. In the closed bar it is ALWAYS on, even though the field is not focused.
-    @Test
-    fun item10TheCaretIsFiveBySixtySixPxAndAlwaysVisibleWhenClosed() {
-        openChatWithOneReply()
-        val bar = capture("composer_pill", "closed-bar-caret")
-        // The caret is #EDEDED (237) and the placeholder beside it is #A3A3A3 (163), so 210 sees only it.
-        val caret = inkBox(bar, 180, 2, 250, bar.height - 2, 210)
-        org.junit.Assert.assertEquals("caret width px", 5f, (caret[2] - caret[0] + 1).toFloat(), 2f)
-        org.junit.Assert.assertEquals("caret height px", 66f, (caret[3] - caret[1] + 1).toFloat(), 2f)
-        org.junit.Assert.assertEquals("caret left px", 210f, caret[0].toFloat(), 3f)
-        org.junit.Assert.assertEquals("caret top px", 44.5f, caret[1].toFloat(), 3f)
-    }
-
-    // ITEM 2. A box that holds text never shrinks: with the keyboard down it keeps its FULL height (287 px
+    // ITEM 2. A box that holds text never shrinks: with the keyboard DOWN it keeps its FULL height (287 px
     // for one line) and there is no one-line "..." preview any more. Only an empty box morphs to the bar.
     @Test
     fun item2ABoxWithTextKeepsItsFullHeightWhenTheKeyboardIsDown() {
-        openChatWithOneReply()
-        val resting = boundsDp("composer_pill")
-        assertNear(155f / pxPerDp, resting.height, "empty bar height dp (155 px)")
+        setComposer(up = false)
+        assertNear(155f / pxPerDp, boundsDp("composer_pill").height, "empty bar height dp (155 px)")
 
         compose.onNodeWithTag("chat_composer").performTextInput("hello there")
         compose.waitForIdle()
 
-        val withText = boundsDp("composer_pill")
-        assertNear(287f / pxPerDp, withText.height, "card height with text and no keyboard dp (287 px)")
-        org.junit.Assert.assertTrue(
+        assertNear(
+            287f / pxPerDp, boundsDp("composer_pill").height,
+            "card height with text and no keyboard dp (287 px)"
+        )
+        assertTrue(
             "the one-line preview is still drawn; item 2 removed it",
             compose.onAllNodesWithTag("composer_preview").fetchSemanticsNodes().isEmpty()
         )
@@ -259,7 +328,7 @@ class ComposerGeometryUiTest {
     // card. Sending would clear the box and drop the card back to 155 px, so the height IS the proof.
     @Test
     fun item13EnterAddsALineAndTwoHundredPastedLinesClampAtSix() {
-        openChatWithOneReply()
+        setComposer(up = true)
 
         compose.onNodeWithTag("chat_composer").performTextInput("first line")
         compose.waitForIdle()

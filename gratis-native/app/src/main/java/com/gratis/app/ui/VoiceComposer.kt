@@ -595,6 +595,11 @@ fun VoiceComposer(
     // ITEM 2: a box that holds text keeps its full height when the keyboard hides, so the caller must know
     // whether it is empty - that is the only thing that decides which of the two closes runs.
     onHasText: (Boolean) -> Unit = {},
+    // THE ONE HOISTED STATE, and the only reason it exists: a device test has no keyboard, and the
+    // environment may even report one that is not there, so the geometry tests must SAY which side of the
+    // keyboard they are measuring. Null - the default everywhere in the app - means the live keyboard
+    // decides, exactly as before. It is not a control and it draws nothing.
+    keyboardVisibleOverride: Boolean? = null,
 ) {
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -738,7 +743,7 @@ fun VoiceComposer(
     // ITEM 3: THE CARD STARTS FOLDING ON THE FIRST FRAME THE KEYBOARD MOVES DOWN. Waiting for
     // `isImeVisible` to go false cost 3-4 dead frames (it only flips after the IME has finished sliding),
     // which is why the shrink looked late and the whole close took 13-14 frames. The live inset decides.
-    val keyboardVisible = composerKeyboardVisible(imeHeightPx, hideStarted)
+    val keyboardVisible = keyboardVisibleOverride ?: composerKeyboardVisible(imeHeightPx, hideStarted)
     // FOUR STATES, DISCRETE EVENTS ONLY. The card used to derive "expanded" from the live keyboard
     // height, so a late inset event during the close flipped it back to expanded for two frames - the
     // double toggle the owner filmed. Now only a keyboard-show start and a keyboard-hide start move it,
@@ -772,8 +777,11 @@ fun VoiceComposer(
     // ITEM 10: the caret's blink. It runs ONLY while the card is open; the closed bar keeps a solid caret,
     // because there the box is unfocused and a blinking bar would look like a bug.
     var caretOn by remember { mutableStateOf(true) }
-    LaunchedEffect(expanded) {
-        if (expanded) {
+    // ITEM 10: it blinks while the card is open AND the field has the focus - a cursor blink is a focus
+    // cue, and an unfocused box that blinks is a defect. With the keyboard down the caret is solid.
+    val caretBlinking = expanded && fieldFocused
+    LaunchedEffect(caretBlinking) {
+        if (caretBlinking) {
             while (true) {
                 delay(500)
                 caretOn = !caretOn
