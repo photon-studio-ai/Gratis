@@ -107,6 +107,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -356,6 +357,25 @@ internal fun composerCardHeightDp(
     lines: Int,
     lineHeightDp: Float = COMPOSER_LINE_HEIGHT_DP,
 ): Float = COMPOSER_CARD_CHROME_DP + composerFieldHeightDp(lines, lineHeightDp)
+
+/**
+ * B3: where the caret is DRAWN inside the six-line viewport. The text layout reports every line in its own
+ * unscrolled coordinates, so with more than six lines the caret's line would be drawn below everything that
+ * is visible - that is the bar the owner saw 215 px under his words, on top of the plus. Subtracting the
+ * lines that have scrolled out of the window puts it back on the caret's own line, and the clamp keeps it
+ * inside the viewport and above the bottom row whatever the layout reports.
+ */
+internal fun composerCaretTopPx(
+    caretLineTopPx: Float,
+    caretLine: Int,
+    lineHeightPx: Float,
+    viewportPx: Float,
+    caretPx: Float,
+): Float {
+    val scrolledOut = (caretLine + 1 - COMPOSER_MAX_LINES).coerceAtLeast(0)
+    val raw = caretLineTopPx - scrolledOut * lineHeightPx
+    return raw.coerceIn(0f, (viewportPx - caretPx).coerceAtLeast(0f))
+}
 
 /**
  * B4: the text the closed bar shows. The first line only, with "..." at the end when the text
@@ -1118,7 +1138,15 @@ fun VoiceComposer(
                             }
                         }
                 ) {
-                    BasicTextField(
+                    // B3: THE VIEWPORT. Six lines tall at most (396 px) and clipped, so the text inside
+                    // scrolls in its own window and a seventh line can never be drawn over the circles.
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .clipToBounds()
+                            .testTag("composer_text_viewport"),
+                    ) {
+                        BasicTextField(
                         value = fieldValue,
                         onValueChange = { changed -> fieldValue = changed; text = changed.text },
                         // B1: ONE style in both states - the same size AND the same 66 px line - so the
@@ -1187,8 +1215,22 @@ fun VoiceComposer(
                                     val layout = textLayout
                                     val caretIndex = fieldValue.selection.end.coerceIn(0, fieldValue.text.length)
                                     val cursor = layout?.getCursorRect(caretIndex)
+                                    // B3: the caret's own LINE and that line's top, so the bar follows the
+                                    // line where the text ends instead of the field's scroll position.
+                                    val caretLine = layout?.getLineForOffset(caretIndex) ?: 0
+                                    val lineStepPx = with(density) { COMPOSER_LINE_HEIGHT_DP.sp.toPx() }
                                     val left = (if (inBCard && cursor != null) cursor.left else 0f) + shift
-                                    val top = if (inBCard && cursor != null) cursor.top else 0f
+                                    val top = if (inBCard && cursor != null && layout != null) {
+                                        composerCaretTopPx(
+                                            caretLineTopPx = layout.getLineTop(caretLine).toFloat(),
+                                            caretLine = caretLine,
+                                            lineHeightPx = lineStepPx,
+                                            viewportPx = size.height,
+                                            caretPx = barH,
+                                        )
+                                    } else {
+                                        0f
+                                    }
                                     drawRect(
                                         color = if (caretOn || !inBCard) Caret else Color.Transparent,
                                         topLeft = Offset(left, top),
@@ -1197,7 +1239,8 @@ fun VoiceComposer(
                                 }
                             }
                         },
-                    )
+                        )
+                    }
                 }
 
                 Row(

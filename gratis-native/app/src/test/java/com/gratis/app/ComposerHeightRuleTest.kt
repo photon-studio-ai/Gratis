@@ -285,6 +285,35 @@ class ComposerHeightRuleTest {
         assertEquals(155f, com.gratis.app.ui.COMPOSER_BOTTOM_ROW_DP * com.gratis.app.ui.COMPOSER_PX_PER_DP, 0.5f)
     }
 
+
+    @Test
+    fun b3TheCaretIsDrawnOnItsOwnLineInsideTheSixLineViewport() {
+        // B3: the layout reports every line in UNSCROLLED coordinates, so with more than six lines the
+        // caret's line would be drawn below everything visible - the owner's bar sat 215 px under his words
+        // on top of the plus. The helper subtracts the lines that scrolled out and clamps to the viewport.
+        val line = 66f
+        val viewport = com.gratis.app.ui.COMPOSER_VIEWPORT_PX
+        val caret = 66f
+        assertEquals(396f, viewport, 0.01f)
+
+        // Six lines or fewer: nothing has scrolled, so the caret keeps its own line's top.
+        for (caretLine in 0..5) {
+            assertEquals(
+                "caret on line $caretLine", caretLine * line,
+                com.gratis.app.ui.composerCaretTopPx(caretLine * line, caretLine, line, viewport, caret), 0.01f
+            )
+        }
+        // Seven or more: the caret's line is the LAST visible one, so it sits at the bottom of the viewport
+        // and never leaves it - never on top of the plus, never below the words.
+        for (caretLine in 6..40) {
+            val top = com.gratis.app.ui.composerCaretTopPx(caretLine * line, caretLine, line, viewport, caret)
+            assertEquals("caret on line $caretLine sits at the viewport bottom", viewport - caret, top, 0.01f)
+            assertTrue("caret on line $caretLine escaped the viewport: $top", top in 0f..(viewport - caret))
+        }
+        // A caret bar is exactly one line tall, so the bottom of the viewport is where it belongs.
+        assertEquals("the caret is one line tall", line, caret, 0.01f)
+    }
+
     @Test
     fun item5TheOutlineIsTwoPixelsAndItsOwnGrey() {
         // 2 px on a 2.7 px/dp screen is 0.75 dp; the reference grey is #3B3B3B.

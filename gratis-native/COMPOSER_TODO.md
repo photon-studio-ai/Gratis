@@ -15,7 +15,7 @@ Status: OPEN / DONE <commit> (CI <run id> green).
   line count. Ours: **56 px** apart closed and **54 px** open, so the gap grows 10 px per line and the text
   drifts 4 px after every keyboard open. Fix: ONE line height of 66 px in BOTH states, and the text style
   must not change between the open and the closed card.
-- [ ] **B2. Height equals content, both directions.** Outer height = 287 px for one line + 66 px per extra
+- [x] **B2. Height equals content, both directions.** DONE `f8dd783` (CI 50615272821 green) Outer height = 287 px for one line + 66 px per extra
   line, max 6 (617 px). Deleting lines shrinks with the SAME 66 px step curve as growth. Ours stayed at the
   6-line height (610 px of fill) with 0-3 lines inside for 140+ frames (his frames 365-503). Text is
   top-aligned, never bottom-anchored.
