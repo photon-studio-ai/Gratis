@@ -162,4 +162,13 @@ class ComposerGeometryUiTest {
         assertNear(46f / pxPerDp, name.left - pill.left, "text pad start dp (46 px)")
         assertNear(44f / pxPerDp, pill.right - effort.right, "text pad end dp (44 px)")
     }
+
+    // ITEM 6. The closed bar's OUTER height, outline included, is the owner's 155 px.
+    @Test
+    fun item6TheClosedBarIs155PxTall() {
+        openChatWithOneReply()
+        val card = boundsDp("composer_pill")
+        assertNear(155f / pxPerDp, card.height, "closed bar height dp (155 px)")
+        assertNear(155f, card.height * pxPerDp, "closed bar height px")
+    }
 }

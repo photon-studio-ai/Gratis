@@ -142,6 +142,16 @@ internal const val COMPOSER_PX_PER_DP = 2.75f
 /** Turn one of the owner's px targets into the dp value this phone renders at exactly that many px. */
 internal fun composerDpFromPx(px: Float): Float = px / COMPOSER_PX_PER_DP
 
+// ---- ITEM 6: the card's two outer heights, in the owner's px, and the line step that is already locked.
+/** The closed bar, outline included, is 155 px tall on the owner's screen. */
+internal const val COMPOSER_CLOSED_HEIGHT_PX = 155f
+/** The open card holding ONE line is 287 px; every extra line adds 66 px on top of that. */
+internal const val COMPOSER_OPEN_ONE_LINE_PX = 287f
+/** The locked line step: 66 px per extra line (24 dp at 2.75). */
+internal const val COMPOSER_LINE_STEP_PX = 66f
+/** The open card's chrome: 287 - 66 = 221 px = 80.364 dp. The field is exactly one line tall at 1 line. */
+internal const val COMPOSER_CARD_CHROME_DP = (COMPOSER_OPEN_ONE_LINE_PX - COMPOSER_LINE_STEP_PX) / COMPOSER_PX_PER_DP
+
 /** Item 11: the pill's own height, and the 0.93 scale on the text that sets the 27 px glyph height. */
 internal const val COMPOSER_PILL_HEIGHT_PX = 99f
 internal const val COMPOSER_PILL_TEXT_SP = 13.8f * 0.93f
@@ -231,9 +241,12 @@ internal fun composerFieldHeightDp(lines: Int, lineHeightDp: Float = 24f): Float
 /** B6: State B is chosen by the keyboard alone - never by whether the text is empty. */
 internal fun composerIsStateB(keyboardVisible: Boolean): Boolean = keyboardVisible
 
-/** The card's height for a line count: the locked chrome (79 dp) plus the field's height. */
+/**
+ * The card's height for a line count: the open card's own chrome plus the field's height. Item 6 pins the
+ * whole thing to the owner's numbers: one line is 287 px (104.364 dp) and each extra line adds 66 px.
+ */
 internal fun composerCardHeightDp(lines: Int, lineHeightDp: Float = 24f): Float =
-    79f + composerFieldHeightDp(lines, lineHeightDp)
+    COMPOSER_CARD_CHROME_DP + composerFieldHeightDp(lines, lineHeightDp)
 
 /**
  * B4: the text the closed bar shows. The first line only, with "..." at the end when the text
@@ -711,8 +724,9 @@ fun VoiceComposer(
         android.util.Log.d("GratisMotionState", "state=" + state)
     }
 
-    // Measured on the owner's screenshots: 55.5 dp at rest, 103.4 dp open. Integers keep it exact.
-    val restHeightDp = 56f
+    // ITEM 6: the closed bar is 155 px on the owner's screen (56.364 dp at 2.75), not the 56 dp that
+    // measured 154 px. It is the owner's px converted once, so it cannot drift by rounding again.
+    val restHeightDp = composerDpFromPx(COMPOSER_CLOSED_HEIGHT_PX)
     // M2: a separate, slower-to-settle height for added or removed lines. It never runs during the
     // keyboard morph because the morph uses progress, not this value.
     var textLineCount by remember { mutableStateOf(1) }

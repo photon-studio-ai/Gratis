@@ -310,4 +310,25 @@ class ComposerHeightRuleTest {
         assertEquals(16.727f, com.gratis.app.ui.composerDpFromPx(com.gratis.app.ui.COMPOSER_PILL_PAD_START_PX), 0.01f)
         assertEquals(16f, com.gratis.app.ui.composerDpFromPx(com.gratis.app.ui.COMPOSER_PILL_PAD_END_PX), 0.01f)
     }
+
+    @Test
+    fun item6TheClosedBarIs155PxAndTheOpenOneLineCard287Px() {
+        // The owner's two outer heights, outline included: 155 px closed, 287 px open with one line.
+        assertEquals(155f, com.gratis.app.ui.COMPOSER_CLOSED_HEIGHT_PX, 0.01f)
+        assertEquals(56.364f, com.gratis.app.ui.composerDpFromPx(155f), 0.01f)
+        assertEquals(287f, com.gratis.app.ui.COMPOSER_OPEN_ONE_LINE_PX, 0.01f)
+        // The open card, in the owner's px: 287 at one line and exactly 66 px more for every extra line.
+        assertEquals(287f, composerCardHeightDp(1) * com.gratis.app.ui.COMPOSER_PX_PER_DP, 0.5f)
+        for (lines in 2..COMPOSER_MAX_LINES) {
+            assertEquals(
+                "open card at $lines lines",
+                287f + 66f * (lines - 1),
+                composerCardHeightDp(lines) * com.gratis.app.ui.COMPOSER_PX_PER_DP,
+                0.5f
+            )
+        }
+        // The chrome the open card adds over one line's field: 287 - 66 = 221 px.
+        assertEquals(80.364f, com.gratis.app.ui.COMPOSER_CARD_CHROME_DP, 0.01f)
+        assertEquals(66f, com.gratis.app.ui.COMPOSER_LINE_STEP_PX, 0.01f)
+    }
 }
