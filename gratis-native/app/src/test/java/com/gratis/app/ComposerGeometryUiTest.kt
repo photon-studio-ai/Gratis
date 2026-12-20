@@ -261,11 +261,12 @@ class ComposerGeometryUiTest {
         // A capture of the card starts at the card's OWN left edge, so the screen's 44 px margin is not in
         // it: x 212 of the screen is x 168 of the capture.
         var shot = capture("composer_pill")
-        var ink = inkBox(shot, 100, 2, 560, 140, 120)
+        // The plus's own ink reaches x 100 of the capture, so the band starts to the right of it.
+        var ink = inkBox(shot, 130, 2, 560, 140, 120)
         assertEquals("closed placeholder ink left px", 168f, ink[0].toFloat(), 3f)
         assertEquals(
             "closed placeholder ink top px", 60f,
-            inkTopSkipping(shot, 100, 560, 2, 140, 120, 8).toFloat(), 3f
+            inkTopSkipping(shot, 150, 210, 2, 140, 120, 8).toFloat(), 3f
         )
 
         setComposer(up = true)
@@ -276,11 +277,13 @@ class ComposerGeometryUiTest {
             "open placeholder origin inside the card dp (36.75 px)"
         )
         shot = capture("composer_pill")
-        ink = inkBox(shot, 10, 2, 560, 140, 120)
+        // With the keyboard up the words start LEFT of the plus, so both bands stop before the plus's ink
+        // at x 54 and the letter's apex (about x 48) is still inside them.
+        ink = inkBox(shot, 10, 2, 52, 140, 120)
         assertEquals("open placeholder ink left px", 38f, ink[0].toFloat(), 3f)
         assertEquals(
             "open placeholder ink top px", 60f,
-            inkTopSkipping(shot, 10, 560, 2, 140, 120, 8).toFloat(), 3f
+            inkTopSkipping(shot, 10, 52, 2, 140, 120, 8).toFloat(), 3f
         )
     }
 

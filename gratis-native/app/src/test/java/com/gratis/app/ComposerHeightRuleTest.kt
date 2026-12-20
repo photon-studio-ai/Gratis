@@ -428,8 +428,14 @@ class ComposerHeightRuleTest {
             (greetingLiftPx(1f, 2, 2.75f, hasText = true) - greetingLiftPx(1f, 1, 2.75f, hasText = true)),
             0.2f
         )
-        // An EMPTY closed box is exactly as before: no per-line lift at all.
-        assertEquals(0f, greetingLiftPx(0f, 6, 1f, hasText = false), 0.01f)
+        // An EMPTY box reports one line, so there is no per-line lift at all - and with hasText = false the
+        // step stays the locked 33 px whatever the line count.
+        assertEquals(0f, greetingLiftPx(0f, 1, 1f, hasText = false), 0.01f)
+        assertEquals(
+            33f / 2.7f,
+            -(greetingLiftPx(0f, 2, 1f, hasText = false) - greetingLiftPx(0f, 1, 1f, hasText = false)),
+            0.01f
+        )
     }
 
     @Test
