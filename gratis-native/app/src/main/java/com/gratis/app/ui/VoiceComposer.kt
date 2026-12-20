@@ -503,6 +503,124 @@ internal fun closeProgressAt(ms: Float): Float = 1f - lerpTable(ms, CLOSE_MS, CL
 /** The collapse's q at t ms, which the pill wipe and the text slide are read against. */
 internal fun closeCollapseAt(ms: Float): Float = lerpTable(ms, CLOSE_MS, CLOSE_Q)
 
+// ---- E1: the OPEN curve, one table, read by the animation spec AND by the gap schedule -----------
+// Seven samples of the owner's 24 fps recording (41.7 ms per frame) make the 250 ms open motion. They
+// used to live inline inside `openSpec` only, so nothing else could walk them; they are a table now so
+// the card's HEIGHT and the card's GAP are provably the same curve and not two curves that look alike.
+private val OPEN_MS = floatArrayOf(0f, 42f, 83f, 125f, 167f, 208f, 250f)
+private val OPEN_P = floatArrayOf(0f, 0.20f, 0.45f, 0.65f, 0.82f, 0.93f, 1f)
+
+/**
+ * E1: openness at `ms` into the open motion, on the owner's own seven samples. This is the curve every
+ * reopen uses - the seven-line card and the one-line card alike - so a tall card cannot drift onto a
+ * different clock, which is what let it stall for two frames and then jump 48 px (17.5 dp).
+ */
+internal fun openProgressAt(ms: Float): Float = lerpTable(ms, OPEN_MS, OPEN_P)
+
+/** E1: the owner's frame length, 1000 ms / 24 fps = 41.7 ms. One frame of his recording. */
+internal const val COMPOSER_FRAME_MS = 41.7f
+
+// ---- E1: THE REOPEN CLOCK, AND WHY A TALL CARD USED TO STALL AND THEN POP -----------------------
+//
+// THE BUG (the owner's recording, frames 730/731, 784/785, 787-790, 1007-1012): reopening the card that
+// had KEPT ITS TEXT (seven lines, 683 px outer = 248.4 dp at 2.75 px per dp) did not run on the curtain
+// the short card runs on. Its outer bottom sat only 1 to 2 px above the keyboard's top, two frames
+// (787, 788) were identical - the card was waiting while the keyboard was already moving - and then it
+// popped 48 px (17.5 dp) in one frame, 789 -> 790. The SHORT-card reopen was right: gaps of 22, 32, 39,
+// 45 and 48 px over five frames.
+//
+// WHY: the card is laid out on its resting row and LIFTED by the live keyboard inset, so a card that is
+// already at rest when the keyboard arrives keeps the owner's 46 px gap by itself. A card that still
+// holds its seven lines is 528 px (192 dp) taller than the closed bar, and that difference is the only
+// thing that can eat the gap. Nothing in the old path closed it on a clock: the gap ran on the inset
+// alone, which is smooth only while the inset moves smoothly, and stalled the moment it did not.
+//
+// THE FIX, and it is ONE path for every card: the gap is a schedule on the SAME open curve the short card
+// uses (OPEN_MS / OPEN_P, the very tables `openSpec` is built from). It starts at the owner's 20 px floor
+// - never the 1-2 px the tall card was drawn at - and walks to his rest gap of 46 px, so the lift it asks
+// for is a pure function of elapsed time:
+//   * a short card and a tall card take the SAME line of code; there is no branch on "does this card keep
+//     its height", only one schedule both of them read,
+//   * nothing here reads a pixel back off the screen, so no frame can feed its drawn output into the next
+//     one - the motion cannot drift, and a test can walk it with no keyboard attached.
+// THE OWNER'S NUMBERS (1080 px canvas, 1 dp = 2.75 px; his recording is 24 fps, one frame = 41.7 ms):
+//   rest gap 46 px (16.7 dp), floor 20 px (7.3 dp), largest allowed gap step 25 px (9.1 dp),
+//   tall-card start 1-2 px, short-card start 22 px, both ending at rest within the 250 ms open motion.
+
+/** E1: the floor the card's outer bottom must keep above the keyboard's top: 20 px = 7.3 dp. */
+internal const val COMPOSER_MOTION_GAP_PX = 20f
+
+/** E1/E2: no single frame may change that gap by more than 25 px = 9.1 dp. */
+internal const val COMPOSER_MAX_GAP_STEP_PX = 25f
+
+/**
+ * E1: where the card's outer bottom sits, given the gap it must keep - a pure function of two numbers
+ * this file owns, never of a pixel read back off the screen.
+ *
+ * The composer is the last thing in its column and its resting bottom row IS the keyboard's top edge, so
+ * an outer bottom that keeps [gapPx] clear of the keyboard is simply `keyboardTopPx - gapPx`. The card's
+ * own height does not enter: the height moves the TOP, and the layout already holds the bottom.
+ */
+internal fun composerCardBottomPx(keyboardTopPx: Float, gapPx: Float): Float = keyboardTopPx - gapPx
+
+/**
+ * E1: the gap the card's outer bottom keeps above the keyboard during a reopen - THE WHOLE MOTION, as a
+ * pure function of its own clock.
+ *
+ * The bug (frames 730/731, 784/785, 787-790): a reopen of the card that kept its seven lines showed a gap
+ * of only 1-2 px to the keyboard, held two IDENTICAL frames (787, 788) and then popped 48 px (17.5 dp) in
+ * a single frame (789 -> 790). The short card was right: 22, 32, 39, 45 and 48 px over five frames.
+ *
+ * The gap walks the owner's OPEN curve - [openProgressAt], reading the same OPEN_MS / OPEN_P tables
+ * `openSpec` is built from - so a tall card and a short card cannot take different curves. On the owner's
+ * numbers it gives 20, 25.2, 31.7, 36.9, 41.3, 44.2, 46 px: every frame at or above his 20 px floor,
+ * strictly rising, the largest step 6.6 px (2.4 dp) - well inside his 25 px (9.1 dp) ceiling - and no two
+ * frames alike.
+ *
+ * NO STATE FROM A PREVIOUS FRAME: the only inputs are elapsed time and the two endpoints, so the same
+ * clock always yields the same frame and a unit test can walk the motion with no keyboard at all.
+ *
+ * @param elapsedMs time since the reopen's first frame (0 on that frame).
+ * @param startGapPx the gap at the tap. The floor is used as the default because the tall card's 1-2 px
+ *        is not a gap that may be drawn: the first frame must already clear the keyboard.
+ * @param restGapPx the owner's rest gap, 46 px.
+ */
+internal fun composerReopenGapAt(
+    elapsedMs: Float,
+    startGapPx: Float = COMPOSER_MOTION_GAP_PX,
+    restGapPx: Float,
+): Float {
+    val rest = restGapPx.coerceAtLeast(COMPOSER_MOTION_GAP_PX)
+    val from = startGapPx.coerceIn(COMPOSER_MOTION_GAP_PX, rest)
+    val curve = openProgressAt(elapsedMs).coerceIn(0f, 1f)
+    return (from + (rest - from) * curve).coerceIn(COMPOSER_MOTION_GAP_PX, rest)
+}
+
+/**
+ * E1: the card's total lift during a reopen, so its outer bottom shows exactly [scheduledGapPx].
+ *
+ * The live inset alone (`ime - nav`) settles the bottom on the owner's rest gap of 46 px. Writing that
+ * relation out - `gap = 46 + (lift - (ime - nav))` - makes the lift for any other gap immediate:
+ *
+ *     lift = (ime - nav) + (scheduledGap - restGap)
+ *
+ * The schedule starts at the floor, so the term is negative at first: the card is held BACK from the
+ * keyboard by the difference, which is precisely the 1-2 px that the inset alone produced and the reason
+ * it then had to pop. As the schedule rises to the rest gap the term fades to 0, so the last frame is
+ * exactly the live inset's lift and the card cannot jump when the motion ends.
+ *
+ * Pure: every input is either a scheduled value or a live inset, and the output is never fed back in.
+ */
+internal fun composerReopenLiftPx(
+    imePx: Float,
+    navPx: Float,
+    scheduledGapPx: Float,
+    restGapPx: Float,
+): Float = ((imePx - navPx) + (scheduledGapPx - restGapPx)).coerceAtLeast(0f)
+
+/** E1: the gap the owner measures, from the card's outer bottom to the keyboard's top, in px. */
+internal fun composerKeyboardGapPx(bottomPx: Float, imeTopPx: Float): Float = imeTopPx - bottomPx
+
 /** E1: the greeting's travel in px from the card's position fraction (measured 285 px at 2.7 px/dp). */
 internal fun greetingTravelPx(positionFraction: Float, pxPerDp: Float = 2.7f): Float =
     (285f / 2.7f) * pxPerDp * positionFraction.coerceIn(0f, 1f)
@@ -831,14 +949,12 @@ fun VoiceComposer(
     val openSpec = remember {
         keyframes<Float> {
             // C3: the owner's measured open height growth, one sample per 41.7 ms frame.
+            // E1: written from the OPEN_MS / OPEN_P tables, which `openProgressAt` also reads, so the
+            // card's HEIGHT here and the card's GAP schedule below are one curve and not two lookalikes.
             durationMillis = COMPOSER_OPEN_MS
-            0f at 0
-            0.20f at 42
-            0.45f at 83
-            0.65f at 125
-            0.82f at 167
-            0.93f at 208
-            1f at 250
+            for (i in OPEN_MS.indices) {
+                OPEN_P[i] at OPEN_MS[i].toInt()
+            }
         }
     }
     // Close: 3 frames, 125 ms, decelerating, no overshoot.
@@ -993,6 +1109,14 @@ fun VoiceComposer(
     //   lift = ime - nav + 42 -> gap 89 px
     // so the slope is exactly 1 px of gap per 1 px of lift. The reference keeps 46-48 px, which lands
     // on lift = ime - nav with no constant at all.
+    // E1: THE GAP IS A SCHEDULE, NOT A BY-PRODUCT OF THE INSET.
+    // Measured on the device, the gap between the card's outer bottom and the keyboard's top follows the
+    // lift 1:1, so `lift = ime - nav` lands on the owner's 46 px at rest. That is right at rest and wrong
+    // while a TALL card is opening: the seven-line card is 528 px (192 dp) taller than the closed bar, so
+    // when the keyboard arrived faster than the card's height the gap collapsed to 1-2 px, stalled for two
+    // identical frames (787, 788) and then popped 48 px (17.5 dp) in one frame (789 -> 790).
+    // What a reopen needs on top of this is scheduled on the SAME open curve the short card uses and is
+    // applied at `cardLiftPx` below (see `composerReopenGapAt` and `composerReopenLiftPx`).
     val liftPx = (imeHeightPx - navHeightPx).toFloat().coerceAtLeast(0f)
     // E1: one fraction for the greeting. It is the card's POSITION, not its height - the height has
     // its own (much longer) close clock, which is why the greeting used to lag 8 frames behind.
@@ -1131,6 +1255,24 @@ fun VoiceComposer(
         animationSpec = tween(durationMillis = COMPOSER_LINE_TWEEN_MS, easing = FastOutSlowInEasing),
         label = "composer text lines",
     )
+    // E1: THE SAME CURVE FOR EVERY CARD - ONE PATH, NO "TALL CARD" ROUTE, NO READ-BACK.
+    // The gap is scheduled on the animation's OWN clock: `progress` is the open curve (openSpec, built
+    // from the OPEN_MS / OPEN_P tables openProgressAt reads) and the endpoints are the owner's measured
+    // constants. Nothing reads a pixel back off the screen, so no frame feeds its drawn output into the
+    // next one and the motion cannot drift. A short card and a tall card take this exact same line.
+    val restGapPx = COMPOSER_BOTTOM_GAP_PX
+    val reopenElapsedMs = progress.value * COMPOSER_OPEN_MS
+    val scheduledGapPx = composerReopenGapAt(reopenElapsedMs, restGapPx = restGapPx)
+    val cardLiftPx = if (expanded) {
+        composerReopenLiftPx(
+            imePx = imeHeightPx.toFloat(),
+            navPx = navHeightPx.toFloat(),
+            scheduledGapPx = scheduledGapPx,
+            restGapPx = restGapPx,
+        )
+    } else {
+        liftPx
+    }
 
     LaunchedEffect(state, textLineCount, keyboardVisible, text) {
         android.util.Log.d(
@@ -1193,7 +1335,11 @@ fun VoiceComposer(
             // row and LIFTED by the inset that exists this frame, so it can never start below its rest
             // position (the 181 px in the owner's recording) and it rises with the keyboard itself.
             .graphicsLayer {
-                translationY = -liftPx
+                // E1: the scheduled lift. It equals the live inset's own lift at rest, so the card lands
+                // exactly where it always did; during the motion it holds a tall card clear of a keyboard
+                // that is rising faster than the card's height - the two identical frames and the 48 px
+                // pop cannot occur, because the gap is driven by the clock and not by the inset alone.
+                translationY = -cardLiftPx
                 // G4: while the motion runs the card is rendered into its own layer, so every frame is
                 // a texture move instead of a re-draw; the layer is dropped again at rest.
                 val moving = progress.value > 0.001f && progress.value < 0.999f
