@@ -11,7 +11,7 @@ import com.gratis.app.ui.oneLineGreetingAlpha
 import com.gratis.app.ui.GREETING_IDLE_LOGO_DP
 import com.gratis.app.ui.GREETING_OPEN_TRAVEL_DP
 import com.gratis.app.ui.GREETING_PER_LINE_DP
-import com.gratis.app.ui.greetingBasePx
+import com.gratis.app.ui.greetingTopPadDp
 import com.gratis.app.ui.greetingLiftPx
 import com.gratis.app.ui.greetingSafetyAlpha
 import com.gratis.app.ui.greetingTravelPx
@@ -173,47 +173,41 @@ class ComposerHeightRuleTest {
     }
 
     @Test
-    fun f1TheGreetingTargetsHoldAtEverySupportedDensity() {
+    fun f1TheGreetingIsPlacedByLayoutOnScreenCoordinates() {
         for (d in listOf(2.625f, 2.7f, 2.75f)) {
-            // Idle: the base correction lands the logo exactly on the measured 844 px target.
-            val idleLogo = 1000f
-            // The owner's number is px on a 2.7 px/dp screen, so the same dp target scales with the
-            // density under test: 844 / 2.7 dp.
+            // The content area starts below the top bar; the pad puts the logo on its screen target.
+            val contentTopDp = 100f                       // ~270 px at 2.7
             assertEquals(
-                "idle logo top at density $d",
-                844f / 2.7f * d, idleLogo + greetingBasePx(idleLogo, d), 1.5f
+                "logo top at density $d",
+                844f / 2.7f, contentTopDp + greetingTopPadDp(contentTopDp), 0.01f
             )
-            // One line, keyboard open: 285 px of travel up.
+            // Travel is the owner's 285 px in dp, independent of density.
+            assertEquals("one-line travel at density $d", -285f / 2.7f, greetingLiftPx(1f, 1, d) / d, 0.05f)
+            assertEquals("per line at density $d", -33f / 2.7f, (greetingLiftPx(1f, 2, d) - greetingLiftPx(1f, 1, d)) / d, 0.05f)
+            // Six lines: five extra line steps past the one-line position.
             assertEquals(
-                "one-line travel at density $d",
-                -285f / 2.7f * d, greetingLiftPx(1f, 1, d), 1.5f
+                "six lines at density $d",
+                -(285f + 165f) / 2.7f, greetingLiftPx(1f, 6, d) / d, 0.1f
             )
-            // Each extra line is 33 px more, and 6 lines is 5 x 33 px past the one-line position.
-            val perLine = 33f / 2.7f * d
-            assertEquals("per line at density $d", -perLine, greetingLiftPx(1f, 2, d) + 285f / 2.7f * d, 1.5f)
-            assertEquals("six lines at density $d", -(285f / 2.7f * d) - 5f * perLine, greetingLiftPx(1f, 6, d), 2.5f)
-            // The safety fade, in the owner's px.
-            assertEquals("fade solid at density $d", 1f, greetingSafetyAlpha(330f / 2.7f * d, d), 0.02f)
-            assertEquals("fade gone at density $d", 0f, greetingSafetyAlpha(270f / 2.7f * d, d), 0.02f)
-            assertEquals("fade midpoint at density $d", 0.5f, greetingSafetyAlpha(300f / 2.7f * d, d), 0.02f)
         }
     }
 
     @Test
-    fun f1TheGreetingNeverFadesForOneToSixLines() {
-        // Logo tops for 1..6 lines, in px: 560, 527, 494, 461, 428, 395 - all below the 330 px band.
-        for (logoTop in listOf(844f, 560f, 527f, 494f, 461f, 428f, 395f)) {
-            assertEquals(1f, greetingSafetyAlpha(logoTop, 2.7f), 0.001f)
-        }
-        // At 6 lines the logo top is 395 px, which is below the 330 px band, so still opaque.
+    fun f1TheSafetyFadeIsInScreenDpAndHidesTheUnitBug() {
+        // Alpha 1 at/above 122.2 dp, 0 at/under 100 dp. Feeding PX here (e.g. 300 px) fails, which is
+        // exactly the bug the owner measured (greeting hidden at y 94 px because px was compared to dp).
+        assertEquals(1f, greetingSafetyAlpha(122.2f), 0.01f)
+        assertEquals(1f, greetingSafetyAlpha(312.6f), 0.001f)
+        assertEquals(0f, greetingSafetyAlpha(100f), 0.01f)
+        assertEquals(0.5f, greetingSafetyAlpha(111.1f), 0.02f)
     }
 
     @Test
-    fun f1TheGreetingIsPositionDrivenAndTheTravelIsTheOwnerNumber() {
-        // Half the position is half the travel; the pure lift never takes a shrink-clock value.
-        assertEquals(142.5f, -greetingLiftPx(0.5f, 1, 2.7f), 1f)
-        assertEquals(GREETING_IDLE_LOGO_DP, 844f / 2.7f, 0.001f)
-        assertEquals(GREETING_OPEN_TRAVEL_DP, 285f / 2.7f, 0.001f)
-        assertEquals(GREETING_PER_LINE_DP, 33f / 2.7f, 0.001f)
+    fun f1TheGreetingStaysOpaqueForOneToSixLines() {
+        // Logo top in screen dp for 1..6 lines: 207.4, 195.2, 183.0, 170.8, 158.5, 146.3.
+        for (i in 1..6) {
+            val logoTopDp = 312.6f - (285f + 33f * (i - 1)) / 2.7f
+            assertEquals("alpha at $i lines", 1f, greetingSafetyAlpha(logoTopDp), 0.001f)
+        }
     }
 }

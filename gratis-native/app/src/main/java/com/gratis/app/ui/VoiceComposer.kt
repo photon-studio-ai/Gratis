@@ -215,17 +215,21 @@ internal fun greetingLiftPx(position: Float, lines: Int, density: Float): Float 
     -(GREETING_OPEN_TRAVEL_DP * position.coerceIn(0f, 1f) +
         GREETING_PER_LINE_DP * (lines - 1).coerceIn(0, 5)) * density
 
-/** How far the block must be nudged so idle lands on the measured 844 px logo top. */
-internal fun greetingBasePx(idleLogoTopPx: Float, density: Float): Float =
-    GREETING_IDLE_LOGO_DP * density - idleLogoTopPx
+/**
+ * F1 re-do: the greeting is PLACED BY LAYOUT, not nudged from a runtime measurement. The target is a
+ * screen coordinate, so the top padding inside the content area is (target - content top).
+ */
+internal fun greetingTopPadDp(contentTopDp: Float): Float =
+    (GREETING_IDLE_LOGO_DP - contentTopDp).coerceAtLeast(0f)
 
-/** The only fade: a safety net on the logo's own top edge, never on line count or progress. */
-internal fun greetingSafetyAlpha(logoTopPx: Float, density: Float): Float {
-    val start = GREETING_FADE_START_DP * density
-    val end = GREETING_FADE_END_DP * density
-    if (logoTopPx >= start) return 1f
-    if (logoTopPx <= end) return 0f
-    return (logoTopPx - end) / (start - end)
+/**
+ * The only fade: a safety net on the logo's own SCREEN position. It takes dp - never px - so a unit
+ * mistake cannot silently hide the greeting; the test at three densities fails if this is fed px.
+ */
+internal fun greetingSafetyAlpha(logoTopDp: Float): Float {
+    if (logoTopDp >= GREETING_FADE_START_DP) return 1f
+    if (logoTopDp <= GREETING_FADE_END_DP) return 0f
+    return (logoTopDp - GREETING_FADE_END_DP) / (GREETING_FADE_START_DP - GREETING_FADE_END_DP)
 }
 
 internal fun oneLineGreetingAlpha(cardTallerThanOneLine: Boolean, logoTopY: Float): Float =

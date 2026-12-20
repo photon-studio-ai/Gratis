@@ -143,7 +143,6 @@ fun ChatScreen(
         var oneLineOpenCardTopPx by remember { mutableStateOf(0f) }
         // F1: the greeting is placed against the owner's measured target, so the idle logo top is
         // learned once and every later frame is a pure offset from it.
-        var idleLogoTopPx by remember { mutableStateOf(0f) }
         var textLines by remember { mutableStateOf(1) }
     val context = LocalContext.current
     // The ACTIVITY's real lifecycle, so "is the owner looking at this screen" is answered by Android
@@ -500,24 +499,18 @@ fun ChatScreen(
             // POSITION fraction - the same number that moves the card's bottom edge - so idle is
             // exactly the locked logo top and every open/close frame matches the card.
             val travelDp = 285f / 2.7f
-            // F1: position only. pPosition is the same value that places the card's bottom edge, so the
-            // greeting reaches its rest in the same frame the card does; q (the shrink clock) is never
-            // read here and there is no animator of its own.
-            LaunchedEffect(cardPosition, greetingTopPx, textLines) {
-                if (idleLogoTopPx == 0f && textLines == 1 && cardPosition <= 0.001f &&
-                    greetingTopPx > 0f
-                ) {
-                    idleLogoTopPx = greetingTopPx
-                }
-            }
-            val basePx = com.gratis.app.ui.greetingBasePx(idleLogoTopPx, densityPx)
-            val liftPx = com.gratis.app.ui.greetingLiftPx(cardPosition, textLines, densityPx)
-            val greetingOffsetPx = basePx + liftPx
-            val logoTopAfterMove = if (greetingTopPx > 0f) {
-                greetingTopPx + greetingOffsetPx
-            } else 10000f
-            // F1: no line-count fade at all - only the safety net on the logo's own y.
-            val greetingAlpha = com.gratis.app.ui.greetingSafetyAlpha(logoTopAfterMove, densityPx)
+            // F1 re-do: PLACED BY LAYOUT with fixed screen constants. 844 px idle logo top and the
+            // 285 px travel are dp constants (844/2.7, 285/2.7) converted with the real density; the
+            // only runtime input is where the content area itself starts.
+            val contentTopDp = if (contentTopPx > 0f) contentTopPx / densityPx else 0f
+            val greetingTopPadDp = com.gratis.app.ui.greetingTopPadDp(contentTopDp)
+            val traveledPx = com.gratis.app.ui.greetingLiftPx(cardPosition, textLines, densityPx)
+            val greetingOffsetPx = traveledPx
+            // Screen position of the logo after the layout pad AND the travel, expressed in dp so the
+            // safety net can never compare the wrong unit.
+            // The pad already puts the logo on its 844 px target, so the travel is the only offset.
+            val logoTopScreenDp = com.gratis.app.ui.GREETING_IDLE_LOGO_DP + greetingOffsetPx / densityPx
+            val greetingAlpha = com.gratis.app.ui.greetingSafetyAlpha(logoTopScreenDp)
             LaunchedEffect(greetingAlpha, greetingOffsetPx, cardTopPx) {
                 android.util.Log.d(
                     "GratisGreeting",
@@ -530,13 +523,13 @@ fun ChatScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(top = 64.dp)
+                    .padding(top = greetingTopPadDp.dp)
                     .onGloballyPositioned { coords ->
                         val b = coords.boundsInRoot()
                         greetingCentrePx = (b.top + b.bottom) / 2f
                     }
                     .graphicsLayer { translationY = greetingOffsetPx; alpha = greetingAlpha },
-                verticalArrangement = Arrangement.Center,
+                verticalArrangement = Arrangement.Top,
                 horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
             ) {
                 // ---- v2 HOME, measured on v2-01-home-dark.jpg -----------------------------------
