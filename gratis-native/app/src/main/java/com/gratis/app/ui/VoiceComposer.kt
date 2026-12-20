@@ -1324,7 +1324,7 @@ fun VoiceComposer(
     // 140+ frames (the owner's frames 365-503). Top alignment is stated here too: the glyph sits at the top
     // of its 66 px line box, so the first line never slides as the card shrinks.
     val textMeasurer = rememberTextMeasurer()
-    val textLineCount = remember(text, fieldWidthPx, lineHeightDp) {
+    val measuredLineCount = remember(text, fieldWidthPx, lineHeightDp) {
         when {
             text.isEmpty() -> 1
             fieldWidthPx <= 0 -> text.count { it == '\n' } + 1
@@ -1338,6 +1338,31 @@ fun VoiceComposer(
                 text = text,
             )
         }
+    }
+    // F3: THE LINE COUNT NEVER DROPS WHILE THE TEXT IS UNCHANGED - it keeps the last measured count.
+    //
+    // THE WOBBLE (owner's recording 1000433162): a tall-card reopen showed an outer height of 580..646 px
+    // instead of 679 for about 7 frames (624-628: 580, 670, 678, 667, 678; 755-761: 593, 595, 616, 611,
+    // 637, 643, 646) and then popped to 679. The card's target height is a pure function of the line count,
+    // and the count above is measured at `fieldWidthPx`. While the keyboard animates, the field is
+    // re-measured with a width that is momentarily different (`fieldWidthPx <= 0` falls back to counting
+    // newlines; a narrower width wraps differently), so the count dipped to a smaller number for a frame or
+    // two - and `openHeightDp`'s 140 ms tween then chased that dip and came back. The dip in the COUNT is
+    // the whole wobble; the tween only made it visible.
+    //
+    // THE RULE: while the text is byte-identical, the count may only be what we have ALREADY seen - a
+    // smaller measurement of the same text is a transient, never a real shrink. A real shrink comes from a
+    // real edit, which changes the text, so deletion keeps its smooth 66 px step (locked, D1).
+    var lastLineCount by remember { mutableStateOf(1) }
+    var lastCountedText by remember { mutableStateOf("") }
+    val textLineCount = if (text == lastCountedText) {
+        maxOf(measuredLineCount, lastLineCount)
+    } else {
+        measuredLineCount
+    }
+    if (textLineCount != lastLineCount || text != lastCountedText) {
+        lastLineCount = textLineCount
+        lastCountedText = text
     }
     LaunchedEffect(textLineCount) { onTextLines(textLineCount) }
     // D1 STEP 0: the per-key log the owner asked for. It prints the line count, the CONTENT height (the
