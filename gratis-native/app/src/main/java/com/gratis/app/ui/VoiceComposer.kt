@@ -44,6 +44,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
@@ -111,6 +113,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -1444,6 +1447,11 @@ fun VoiceComposer(
     // driven by the keyboard itself (its close button or the back gesture), never by a selection popup.
     // Nothing else in this file reads imeVisible except a log line.
 
+    // F1: the two system-gesture exclusion strips on the card's side edges. 32 dp = 88 px wide, 200 dp =
+    // 550 px tall, pinned to the card's BOTTOM because the card can be 253 dp (683 px) tall and the
+    // system only honours at most 200 dp. Declared in px once, converted from the owner's dp.
+    val gestureStripPx = with(density) { 32.dp.toPx() }
+    val gestureStripTallPx = with(density) { 200.dp.toPx() }
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -1469,6 +1477,21 @@ fun VoiceComposer(
                 onPosition(positionFraction)
                 cardTopPx = it.boundsInRoot().top
             }
+            // F1(a): exclude a 32 dp (88 px) strip along the LEFT edge, the bottom 200 dp (550 px) of the
+            // card, from the system back gesture. Two exclusion modifiers are stacked because the Compose
+            // API takes ONE rect per call and the platform accepts a list - each adds its own rect.
+            .systemGestureExclusion { coords ->
+                val h = coords.size.height.toFloat()
+                val tall = minOf(gestureStripTallPx, h)
+                Rect(0f, h - tall, gestureStripPx, h)
+            }
+            .systemGestureExclusion { coords ->
+                val w = coords.size.width.toFloat()
+                val h = coords.size.height.toFloat()
+                val strip = gestureStripPx
+                val tall = minOf(gestureStripTallPx, h)
+                Rect(w - strip, h - tall, w, h)
+            }
             .padding(bottom = navBarOnlyDp)
             .testTag("composer_pill"),
         shape = RoundedCornerShape(composerRadiusDp(visualOpen).dp),
@@ -1490,7 +1513,31 @@ fun VoiceComposer(
                         )
                         layout(placeable.width, heightPx) { placeable.place(0, 0) }
                     }
-                    .gratisTap { openComposer() }
+                    // F1(b/c): ONE touch target for the whole card body, with NO press state - no ripple,
+                    // no scale, no colour change. A tap that the field itself did not consume (i.e. below
+                    // or beside the text) focuses the field, keeps the keyboard open, and puts the caret at
+                    // the END. `detectTapGestures` draws nothing; the old `gratisTap` applied a 0.96 scale
+                    // and an alpha fade, which is the press state the owner forbade on the card.
+                    .pointerInput(Unit) {
+                        detectTapGestures(onTap = { pos ->
+                            // The three circles (+ chip, mic, send) keep their own click handlers; their
+                            // zones are also checked here so a press on them can never fall through. The
+                            // row is the card's bottom 155 px (56.4 dp): + at the left 46 dp, mic and disc
+                            // at the right 94 dp, both measured from the card's own edge.
+                            val controlsTop = size.height - COMPOSER_BOTTOM_ROW_DP.dp.toPx()
+                            val onPlus = pos.y >= controlsTop && pos.x <= 46.dp.toPx()
+                            val onRight = pos.y >= controlsTop && pos.x >= size.width - 94.dp.toPx()
+                            if (!onPlus && !onRight) {
+                                // F1(b): a tap below or beside the text keeps the keyboard up and puts the
+                                // caret at the end. A tap ON the text never reaches here: the field itself
+                                // consumed it and placed the caret at the tapped character.
+                                if (text.isNotEmpty() && fieldValue.selection.end != text.length) {
+                                    fieldValue = TextFieldValue(text, selection = TextRange(text.length))
+                                }
+                                openComposer()
+                            }
+                        })
+                    }
             ) {
                 Box(
                     Modifier

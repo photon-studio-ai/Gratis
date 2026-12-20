@@ -35,10 +35,11 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import com.gratis.app.ui.COMPOSER_BOTTOM_GAP_PX
 import com.gratis.app.ui.COMPOSER_SIDE_INSET_PX
@@ -131,8 +132,17 @@ class ComposerF2SelectionGateUiTest {
         recording.requests.clear()
         val focusedBefore = focused()
 
-        // LONG-PRESS A WORD: this is what opens the selection (and, on the phone, the toolbar).
-        compose.onNodeWithTag("chat_composer").performTouchInput { longClick(center) }
+        // THE SELECTION IS MADE THROUGH THE FIELD'S OWN SELECTION API, NOT THROUGH A LONG-PRESS.
+        //
+        // WHY, and this is a harness limit rather than a choice: a long-press under Robolectric drives the
+        // platform's text-selection popup, and that popup reaches a real android.view.Surface which
+        // Robolectric has not created - CI 50661250619 died with
+        //   NullPointerException: Cannot invoke "android.view.Surface.destroy()" because "this.mSurface" is null
+        // inside the gesture, before a single composer line ran. Selecting through the field's selection
+        // API puts the field in exactly the state the owner's gesture produces (text selected, toolbar
+        // asked for) without the platform window, so the assertion below still measures what it claims.
+        // The LONG-PRESS GESTURE ITSELF is therefore NOT VERIFIED here and is reported as a device check.
+        compose.onNodeWithTag("chat_composer").performTextInputSelection(TextRange(0, 5))
         compose.waitForIdle()
 
         // TAP ON THE SELECTED TEXT: the owner's "touching selected text" case.
