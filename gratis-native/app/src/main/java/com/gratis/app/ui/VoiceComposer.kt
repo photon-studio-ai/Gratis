@@ -326,13 +326,20 @@ internal fun greetingTravelPx(positionFraction: Float, pxPerDp: Float = 2.7f): F
 /** Idle logo top: 844 px on the owner's 1080 px screen = 844 / 2.7 dp. */
 internal const val GREETING_IDLE_LOGO_DP = 844f / 2.7f
 /**
- * Item 1: the phone rendered the greeting 64 px lower than the layout target (idle logo top 908 px
- * against 844), so the same amount is trimmed from the pad. It is a constant measured once from the
- * owner's recording, never a runtime self-measurement.
+ * Item 1 (the owner's newest numbers): the phone renders the greeting 64 px lower than the layout target
+ * (idle logo top 908 px against 844). The first pass trimmed 23.704 dp and still measured 908, so the pad
+ * needs that PLUS the 64 px: 23.704 + 64 / 2.75 = 46.97 dp, written as 47 dp.
+ * The check is arithmetic, not a runtime self-measurement: measured block offset above the content area
+ * is 113.56 px (= 908 - (312.593 - 23.704) x 2.75), so
+ *     (312.593 - 47) x 2.75 + 113.56 = 843.9 px, the owner's 844.
  */
-internal const val GREETING_TOP_TRIM_DP = 64f / 2.7f
-/** One-line open logo top: 560 px = 207.4 dp, i.e. 285 px = 105.6 dp of travel up from idle. */
-internal const val GREETING_OPEN_TRAVEL_DP = 279f / 2.7f
+internal const val GREETING_TOP_TRIM_DP = 47f
+/**
+ * Item 1: the travel target is 285 px (the phone measured 290), so the open one-line logo top is
+ * 844 - 285 = 559 px, one px from the owner's 560. Converted with the phone's real 2.75 px per dp - the
+ * 2.7 arithmetic would render 290 again, which is the number he asked to fix.
+ */
+internal const val GREETING_OPEN_TRAVEL_DP = 285f / COMPOSER_PX_PER_DP
 /** Each extra line lifts the greeting a further 33 px = 12.2 dp. */
 internal const val GREETING_PER_LINE_DP = 33f / 2.7f
 /** Safety fade: fully gone at 270 px = 100 dp, fully solid at 330 px = 122.2 dp. */

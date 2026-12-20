@@ -183,19 +183,21 @@ class ComposerHeightRuleTest {
             val contentTopDp = 100f                       // ~270 px at 2.7
             // The pad is the screen target minus the trim the phone showed, minus where the content
             // area starts. This asserts the FORMULA; the rendered y is the instrumented gate's job.
+            // ITEM 1 (the owner's newest numbers): the idle logo top must be 844 px and the phone measured
+            // 908 with the first pass's 23.7 dp of trim, so the pad carries 47 dp of trim now.
             assertEquals(
                 "pad formula at density $d",
-                (844f - 64f) / 2.7f - contentTopDp, greetingTopPadDp(contentTopDp), 0.01f
+                844f / 2.7f - 47f - contentTopDp, greetingTopPadDp(contentTopDp), 0.01f
             )
-            // Travel is the owner's 285 px in dp, independent of density.
-            // The phone measured 290 px of travel for a 285 px constant (+5 px bias), so the constant
-            // is 279 px to land the open logo on its 560 px target.
-            assertEquals("one-line travel at density $d", -279f / 2.7f, greetingLiftPx(1f, 1, d) / d, 0.05f)
+            // The travel target is 285 px, converted with the phone's real 2.75 px per dp so the screen
+            // shows 285 and not 290.
+            assertEquals("one-line travel at density $d", -285f / 2.75f, greetingLiftPx(1f, 1, d) / d, 0.05f)
+            // The 33 px line step is untouched: the owner said it is already correct.
             assertEquals("per line at density $d", -33f / 2.7f, (greetingLiftPx(1f, 2, d) - greetingLiftPx(1f, 1, d)) / d, 0.05f)
             // Six lines: five extra line steps past the one-line position.
             assertEquals(
                 "six lines at density $d",
-                -(279f + 165f) / 2.7f, greetingLiftPx(1f, 6, d) / d, 0.1f
+                -(285f / 2.75f + 5f * (33f / 2.7f)), greetingLiftPx(1f, 6, d) / d, 0.1f
             )
         }
     }
@@ -221,14 +223,21 @@ class ComposerHeightRuleTest {
 
     @Test
     fun item1TheGreetingConstantsCarryTheMeasuredTrimAndTravel() {
-        // Idle: pad target 844 px after the 64 px trim the phone showed. Open: 560 px.
-        assertEquals(64f / 2.7f, GREETING_TOP_TRIM_DP, 0.001f)
-        assertEquals(279f / 2.7f, GREETING_OPEN_TRAVEL_DP, 0.001f)
-        // Idle lands on its 844 px screen target; the open logo is that target minus the travel, and
-        // the two together are the owner's 560 px.
-        assertEquals((844f - 64f) / 2.7f, 100f + greetingTopPadDp(100f), 0.5f)
-        // 844 px idle - 284 px of rendered travel = the 560 px open target.
-        assertEquals(560f / 2.7f, (844f - 284f) / 2.7f, 0.5f)
+        // ITEM 1, the owner's newest numbers replace the first pass: idle logo top 844 px (the phone
+        // measured 908), open one line 560 px, travel 285 px (the phone measured 290).
+        assertEquals(47f, GREETING_TOP_TRIM_DP, 0.001f)
+        assertEquals(285f / 2.75f, GREETING_OPEN_TRAVEL_DP, 0.001f)
+        // The pad formula, restated: the target minus the trim, minus where the content area starts.
+        assertEquals(844f / 2.7f - 47f, 100f + greetingTopPadDp(100f), 0.01f)
+        // THE IDLE TARGET AS THE PHONE WILL RENDER IT. One measurement fixes the block's own offset:
+        // 908 = (312.593 - 23.704) x 2.75 + 113.56, so that offset is 113.56 px and is used here as a
+        // constant - never measured at runtime.
+        val blockOffsetPx = 113.56f
+        assertEquals(908f, (844f / 2.7f - 64f / 2.7f) * 2.75f + blockOffsetPx, 0.2f)
+        assertEquals(844f, (844f / 2.7f - GREETING_TOP_TRIM_DP) * 2.75f + blockOffsetPx, 0.2f)
+        // And the open position: 844 - 285 = 559 px, one px from the owner's 560 px target.
+        assertEquals(559f, (844f / 2.7f - GREETING_TOP_TRIM_DP) * 2.75f + blockOffsetPx -
+            GREETING_OPEN_TRAVEL_DP * 2.75f, 0.2f)
     }
 
     @Test
