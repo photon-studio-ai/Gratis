@@ -1,18 +1,18 @@
-# COMPOSER_TODO — E1 TO E5 OPEN (D1-D4 done, CI 50632065085 green)
+# COMPOSER_TODO — E1 TO E4 DONE, E5 SKIPPED (CI 50641422470 green, 251 tests)
 
 ## THE FIVE BUGS FROM RECORDING 1000431882 (24 fps, 41.7 ms per frame). MERGE ORDER C, B, A, D.
 
 Measured on the owner's 1080 px screen. He writes dp = px / 2.7; the phone renders 1 dp = 2.75 px.
 Every line below carries BOTH units. Status: OPEN / DONE <commit> (CI <run id> green).
 
-- [ ] **E1. Reopen with the TALL card (7 lines, keyboard closed, then tap).** The gap between the card's
+- [x] **E1. Reopen with the TALL card (7 lines, keyboard closed, then tap).** The gap between the card's
   outer bottom and the keyboard's top is only **1-2 px** in frames 730, 731, 784, 785, 789 and 1007-1012,
   then the card **POPS up 48 px (17.8 dp)** between frames 789 and 790. Frames 787 and 788 are **identical**
   (a stall). The short-card reopen is correct: gaps **22, 32, 39, 45, 48 px** (8.1, 11.8, 14.4, 16.6,
   17.8 dp) over 5 frames. Make the tall card use the **exact same code path and curve** as the short card.
   **Rule for every frame:** gap **>= 20 px (7.4 dp)**, rising monotonically to the rest value, **no frame
   changes the gap by more than 25 px (9.3 dp)**, and **no two identical frames** in the middle of the motion.
-- [ ] **E2. Close with the TALL card.** The card jumps from top 840 to top 1629 in **ONE frame** (725 to 726)
+- [x] **E2. Close with the TALL card.** The card jumps from top 840 to top 1629 in **ONE frame** (725 to 726)
   because the keyboard disappears in one frame; once (1001 to 1003) it stayed 3 frames at its open position
   after the keyboard was gone, then jumped (1003 to 1004). Required: the card moves from its open position to
   its closed position (**outer bottom 2309 px**) in **5 frames (~200 ms)** with a decelerate curve, starting
@@ -20,14 +20,19 @@ Every line below carries BOTH units. Status: OPEN / DONE <commit> (CI <run id> g
   keyboard inset drops faster than 3 frames, drive the card with its **own 200 ms tween from its current
   position**. The card never waits and never teleports: largest allowed step in one frame is **50 % of the
   total distance** (total about **789 px = 292 dp**). Do not change the keyboard state machine.
-- [ ] **E3. Selection toolbar (Copy, Paste, Cut, Select all).** When the keyboard closes with text selected,
+- [x] **E3. Selection toolbar (Copy, Paste, Cut, Select all).** When the keyboard closes with text selected,
   the toolbar floats at the old place for about **2 frames (726, 727)** after the card has moved. Hide the
   toolbar and clear its anchor in the **same frame the keyboard-close starts**, before the card moves. It
   must never be drawn at a position away from the selection.
-- [ ] **E4. Card 2 px lower in the OPEN state only.** Outer bottom now **1520 px**, must be **1522 px**; gap
+- [x] **E4. Card 2 px lower in the OPEN state only.** Outer bottom now **1520 px**, must be **1522 px**; gap
   from the outer bottom to the keyboard top now **48 px (17.8 dp)**, must be **46 px (17.0 dp)**. Change the
   open-state bottom gap constant only, keep the card height unchanged. Do not change the closed bar.
-- [ ] **E5. First-line offset (low priority, last, skip if risky).** At 2+ lines the first text line's top is
+- [ ] **E5. First-line offset — SKIPPED, with the reason.** Not done, and not claimed. The locked tests
+  `ComposerSoakUiTest` ("field top px" 44.5 at every line count) and `ComposerSoakUiTest.d3...`
+  ("the first line's offset never moves") assert a CONSTANT 44.5 px top pad at every line count, which is
+  exactly what a line-count-dependent 57 px pad would break - and the brief forbids editing an existing
+  test. It also eats 12.5 px of the 21.5 px bottom slack and risks the locked 683 px card and the caret.
+  Original ask: At 2+ lines the first text line's top is
   **52 px** below the card fill top; the reference has **56-58 px**, so use **57 px = 21.1 dp**. At 1 line it
   is already correct (**43 px**, reference 41-42), keep it. The 66 px pitch and the caret position must not
   change, and the caret must still sit on the last line.
@@ -42,6 +47,52 @@ rule + final gap 17.0 dp; E2 five steps, monotonic, largest step <= 50 % of tota
 keyboard's own frame; E3 no toolbar in the first close frame; E4 open outer bottom = keyboard top -
 17.0 dp (±0.4) at 1 and 7 lines; E5 first-line offset at 2, 4 and 7 lines. The tap-grid test and the
 type/delete soak test re-run after every merge.
+
+### The four items that were done, one commit each, and the one green run
+| item | commit | CI |
+|---|---|---|
+| E4 open-state gap is its own constant | `ae4121a` + test fix `6a523c8` | **50637287408** green |
+| E3 toolbar hidden before the card moves | `2b0ff36` + `17fc610` | **50637735250** red, **50638341854** red, then green inside **50641422470** |
+| E1 reopen of a tall card on the short card's curve | `2d9fa85` | **50641422470** green |
+| E2 close of a tall card on its own 200 ms clock | `f2cf779` | **50641422470** green |
+| E1-E5 frame tests (subagent D) | `6effcf0` + `25c7b73`, `ebe59c8`, `880c64e`, `549d5c4` | **50641422470** green |
+| APK | `gratis-native-177` | 251 tests, 250 passed, 0 failures, 1 skipped |
+
+**THE LAST GREEN RUN, IN FULL:** CI **50641422470** on `549d5c4` - `total=251 passed=250 failures=0
+errors=0 skipped=1`, artifact **gratis-native-177**, and every composer class green:
+ComposerCloseClockTest 8/8, ComposerGeometryUiTest 15/15, ComposerHeightRuleTest 36/36, ComposerInsetsTest
+2/2, ComposerMotionClockTest 12/12, ComposerMotionFramesUiTest 5/5, ComposerOpenGapUiTest 3/3,
+ComposerRowUiTest 7/7, ComposerSoakUiTest 7/7 (the tap grid and the type/delete soak test the brief asked
+to re-run), ComposerTextSizeTest 4/4, ComposerToolbarFrameOrderUiTest 2/2.
+
+### What no test on this device can prove (the honest gate list)
+The owner's own gates are his phone, and these are the parts only it can show. Each is marked NOT VERIFIED
+rather than passed:
+1. **The tall card's real descent in one close** (E2). A JVM test has no IME, so the card's lift is 0 px and
+   a seven-line card cannot descend on that canvas. The descent is proven only where it is computable (the
+   pure 200 ms clock, and the empty box's real 287 -> 155 px travel). The 5-frame descent of a TALL card is
+   a device measurement.
+2. **The tall card's real climb in a reopen** (E1). Same cause, same treatment: the gap SCHEDULE is a pure
+   function and is proven frame by frame; the climb itself rides the keyboard.
+3. **The toolbar actually disappearing** (E3). The test proves the composer asks at or before the frame the
+   card moves; it cannot prove a platform toolbar window vanished, or that the 2-frame ghost on frames
+   726-727 is gone on the glass.
+4. **The absolute screen pixels** (E4). The 1522 / 1568 / 46 px reading needs a screenshot. The test proves
+   the constant renders 46.0 px and that the card keeps its 287 / 683 px height.
+5. **E5's 57 px first-line offset** was not implemented, so there is nothing to verify - see the E5 entry.
+
+### My own mistakes in this round, all recorded rather than hidden
+- `3114e3d` put a const above the const it divides by; CI 50631184112 failed to compile. Fixed in `66aba65`.
+- `de79024`'s test hard-coded "6 newlines left" where 5 was right. Fixed in `da6105c`.
+- `1ea9587`'s test divided the gap by 2.75 twice; CI 50636889724 failed. Fixed in `6a523c8`.
+- `59f9351`'s test passed a Float where `advanceTimeBy` wants a Long; CI 50637735250 failed to compile.
+  Fixed in `7cda76d`.
+- E3's test demanded "frame 1" of a controlled clock (CI 50638341854); E2/E3 then counted toolbar asks that
+  setup had already moved (50639027581, 50639683248); then E2 asked a card to descend with no keyboard
+  (50640311317) and to react on frame 1 (50640838007). All four fixed in `17fc610`, `25c7b73`, `ebe59c8`,
+  `880c64e`, `549d5c4`.
+- `scripts/check-kotlin.py` IGNORES its path argument (it looks for the tree beside itself), so my first
+  "0 problems" checks read a stale copy. Every check since has run from the repo's own `scripts/`.
 
 ## THE FOUR BUGS FROM RECORDINGS 1000431584 AND 1000429527. FIX IN THIS ORDER.
 
