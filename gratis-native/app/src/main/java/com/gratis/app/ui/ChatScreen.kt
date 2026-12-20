@@ -144,6 +144,9 @@ fun ChatScreen(
         // F1: the greeting is placed against the owner's measured target, so the idle logo top is
         // learned once and every later frame is a pure offset from it.
         var textLines by remember { mutableStateOf(1) }
+        // ITEM 2: whether the box holds text. A closed box with text keeps its full height, so the greeting
+        // steps 66 px per extra line instead of 33 px while it is down.
+        var composerHasText by remember { mutableStateOf(false) }
     val context = LocalContext.current
     // The ACTIVITY's real lifecycle, so "is the owner looking at this screen" is answered by Android
     // instead of assumed. A finished reply posts a notification only when this is NOT resumed.
@@ -510,7 +513,8 @@ fun ChatScreen(
             // only runtime input is where the content area itself starts.
             val contentTopDp = if (contentTopPx > 0f) contentTopPx / densityPx else 0f
             val greetingTopPadDp = com.gratis.app.ui.greetingTopPadDp(contentTopDp)
-            val traveledPx = com.gratis.app.ui.greetingLiftPx(cardPosition, textLines, densityPx)
+            val traveledPx =
+                com.gratis.app.ui.greetingLiftPx(cardPosition, textLines, densityPx, composerHasText)
             val greetingOffsetPx = traveledPx
             // Screen position of the logo after the layout pad AND the travel, expressed in dp so the
             // safety net can never compare the wrong unit.
@@ -772,6 +776,7 @@ fun ChatScreen(
             onProgress = { cardProgress = it },
             onPosition = { cardPosition = it },
             onTextLines = { textLines = it },
+            onHasText = { composerHasText = it },
             // THE KEYBOARD MUST LIFT THE BOX. The app draws edge to edge (targetSdk 35), so the window is
             // not resized when the keyboard opens: without this padding the bar stayed behind it.
             // The bar must sit ABOVE the gesture bar (edge-to-edge) and above the keyboard.

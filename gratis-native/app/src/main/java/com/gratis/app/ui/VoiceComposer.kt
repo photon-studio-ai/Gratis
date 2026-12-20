@@ -325,6 +325,9 @@ internal fun greetingTravelPx(positionFraction: Float, pxPerDp: Float = 2.7f): F
 // ---- F1: the greeting, in dp constants converted with the real density ------------------------
 /** Idle logo top: 844 px on the owner's 1080 px screen = 844 / 2.7 dp. */
 internal const val GREETING_IDLE_LOGO_DP = 844f / 2.7f
+/** The same target in the owner's px, for the "never above 330 px" clamp in item 2. */
+internal const val GREETING_IDLE_LOGO_PX = 844f
+internal const val GREETING_LOWEST_LOGO_PX = 330f
 /**
  * Item 1 (the owner's newest numbers): the phone renders the greeting 64 px lower than the layout target
  * (idle logo top 908 px against 844). The first pass trimmed 23.704 dp and still measured 908, so the pad
@@ -346,10 +349,26 @@ internal const val GREETING_PER_LINE_DP = 33f / 2.7f
 internal const val GREETING_FADE_END_DP = 270f / 2.7f
 internal const val GREETING_FADE_START_DP = 330f / 2.7f
 
-/** The lift the greeting needs for the current position and line count, in device px. */
-internal fun greetingLiftPx(position: Float, lines: Int, density: Float): Float =
-    -(GREETING_OPEN_TRAVEL_DP * position.coerceIn(0f, 1f) +
-        GREETING_PER_LINE_DP * (lines - 1).coerceIn(0, 5)) * density
+/**
+ * The lift the greeting needs for the current position and line count, in device px.
+ *
+ * ITEM 2: while the box is CLOSED but still holds text the card keeps its full height, so the greeting
+ * steps 66 px per extra line (the owner's number) instead of the locked 33 px it steps while the card is
+ * OPEN. The two are blended by the card's position, so the step cannot jump the instant the keyboard
+ * starts to move. [hasText] is false for an empty box, which morphs as before.
+ */
+internal fun greetingLiftPx(position: Float, lines: Int, density: Float, hasText: Boolean = false): Float {
+    val p = position.coerceIn(0f, 1f)
+    val extra = (lines - 1).coerceIn(0, 5).toFloat()
+    // Open step 33 px (locked, 33 / 2.7 as before) blends into the closed-with-text step 66 px, which is
+    // 66 / 2.75 so the screen really shows 66.
+    val openStepDp = GREETING_PER_LINE_DP
+    val closedStepDp = COMPOSER_LINE_STEP_PX / COMPOSER_PX_PER_DP
+    val stepDp = if (hasText) closedStepDp + (openStepDp - closedStepDp) * p else openStepDp
+    val liftPx = (GREETING_OPEN_TRAVEL_DP * p + stepDp * extra) * density
+    // The logo may never rise above 330 px of the screen (item 2): 844 - 330 = 514 px is the widest lift.
+    return -minOf(liftPx, GREETING_IDLE_LOGO_PX - GREETING_LOWEST_LOGO_PX)
+}
 
 /**
  * F1 re-do: the greeting is PLACED BY LAYOUT, not nudged from a runtime measurement. The target is a
@@ -520,11 +539,17 @@ fun VoiceComposer(
     onPosition: (Float) -> Unit = {},
     // F1: the greeting rises 33 px per extra line, so the composer reports its line count.
     onTextLines: (Int) -> Unit = {},
+    // ITEM 2: a box that holds text keeps its full height when the keyboard hides, so the caller must know
+    // whether it is empty - that is the only thing that decides which of the two closes runs.
+    onHasText: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
     val currentOnSend by rememberUpdatedState(onSend)
+    // The has-text callback can change identity between recompositions; the effect below must always call
+    // the newest one, or the greeting would be told about the first lambda for ever.
+    val currentOnHasText by rememberUpdatedState(onHasText)
 
     var mode by remember { mutableStateOf(Mode.Idle) }
     var text by remember { mutableStateOf("") }
@@ -537,6 +562,7 @@ fun VoiceComposer(
         if (fieldValue.text != text) {
             fieldValue = TextFieldValue(text, selection = TextRange(text.length))
         }
+        currentOnHasText(text.isNotEmpty())
     }
     // The layout of the last text pass, so the caret can be placed on the cursor's own line.
     var textLayout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
@@ -684,12 +710,18 @@ fun VoiceComposer(
     val expanded = idle && (state == ComposerState.EXPANDING || state == ComposerState.EXPANDED)
     // B2: the B-form visuals stay until p has reached 0, so the card never snaps to the one-row look
     // while it is still tall.
-    val inBCard = idle && state != ComposerState.COLLAPSED
+    // ITEM 2: A BOX WITH TEXT NEVER SHRINKS. When the keyboard hides with text in the box the card slides
+    // down at its FULL height, with every line and the bottom row, and only an EMPTY box morphs back to the
+    // resting bar. `keepsFullHeight` is that switch, and `visualOpen` is the one number every morphing
+    // visual reads: pinned fully open while the card keeps its height, the animated progress otherwise.
+    val keepsFullHeight = idle && text.isNotBlank()
+    val visualOpen = if (keepsFullHeight) 1f else progress.value
+    val inBCard = idle && (state != ComposerState.COLLAPSED || keepsFullHeight)
     // ITEM 10: the caret's blink. It runs ONLY while the card is open; the closed bar keeps a solid caret,
     // because there the box is unfocused and a blinking bar would look like a bug.
     var caretOn by remember { mutableStateOf(true) }
-    LaunchedEffect(inBCard) {
-        if (inBCard) {
+    LaunchedEffect(expanded) {
+        if (expanded) {
             while (true) {
                 delay(500)
                 caretOn = !caretOn
@@ -751,6 +783,12 @@ fun VoiceComposer(
             keyboard?.show()
         } else {
             focusTap++
+        }
+    }
+    // ITEM 2: reopening a box that still holds text puts the caret back at the END, where the user left it.
+    LaunchedEffect(expanded) {
+        if (expanded && text.isNotEmpty() && fieldValue.selection.end != text.length) {
+            fieldValue = TextFieldValue(text, selection = TextRange(text.length))
         }
     }
     // THE KEYBOARD IS THE STATE, not focus. The owner's recording showed a blinking cursor in the
@@ -880,7 +918,7 @@ fun VoiceComposer(
             }
             .padding(bottom = navBarOnlyDp)
             .testTag("composer_pill"),
-        shape = RoundedCornerShape(composerRadiusDp(progress.value).dp),
+        shape = RoundedCornerShape(composerRadiusDp(visualOpen).dp),
         color = Pill,
         border = BorderStroke(COMPOSER_OUTLINE_DP.dp, PillBorder),
     ) {
@@ -892,7 +930,7 @@ fun VoiceComposer(
                     // The ONLY thing the motion relayouts is this one box's height. Reading the animation
                     // inside the layout lambda keeps it out of composition.
                     .layout { measurable, constraints ->
-                        val open = progress.value.coerceIn(0f, 1.05f)
+                        val open = visualOpen.coerceIn(0f, 1.05f)
                         val heightPx = (restHeightDp + (openHeightDp.value - restHeightDp) * open).dp.roundToPx()
                         val placeable = measurable.measure(
                             constraints.copy(minHeight = heightPx, maxHeight = heightPx)
@@ -922,7 +960,8 @@ fun VoiceComposer(
                         // translation, not a width change: changing the field's width every frame would
                         // re-layout the text on every frame, which is the second half of the old stutter.
                         .graphicsLayer {
-                            val open = progress.value.coerceIn(0f, 1f)
+                            // ITEM 2: a box that keeps its height does not slide its words back either.
+                            val open = visualOpen.coerceIn(0f, 1f)
                             // ITEM 9: closing slides the words 130 px to the right, from x 82 to x 212 - the
                             // owner's two measured positions, so the travel is their difference and nothing
                             // else. It is a translation, never a width change.
@@ -992,25 +1031,11 @@ fun VoiceComposer(
                                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.testTag("composer_placeholder"),
                                     )
-                                } else if (!inBCard) {
-                                    // B4: keyboard hidden with text in the box. BasicTextField only
-                                    // clips, so the FIRST line is drawn here in the same style and at
-                                    // the same x as the placeholder, with "..." when there is more.
-                                    Text(
-                                        closedBarPreview(text), color = Fg,
-                                        fontSize = COMPOSER_PLACEHOLDER_SP.sp,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.testTag("composer_preview"),
-                                    )
                                 }
-                                // While the closed preview is shown the live field is invisible (its
-                                // own text would be clipped at the edge), and its caret is hidden with
-                                // it. In State B the live field draws itself exactly as before.
-                                Box(
-                                    Modifier.fillMaxSize().then(
-                                        if (!inBCard && text.isNotEmpty()) Modifier.alpha(0f) else Modifier
-                                    )
-                                ) { inner() }
+                                // ITEM 2: the live field always draws itself now. There is no one-line
+                                // preview and no "..." any more, because a box that holds text no longer
+                                // shrinks: the card keeps its full height until the text is gone.
+                                Box(Modifier.fillMaxSize()) { inner() }
                                 // ITEM 10: THE CARET. 5 x 66 px of #EDEDED, placed on the cursor's own line
                                 // when the card is open and at the words' origin when the bar is closed
                                 // (where the field is not focused and Compose would draw nothing). It
@@ -1074,14 +1099,19 @@ fun VoiceComposer(
                     // re-laid out, so no frame pays for a new layout.
                     Box(
                         Modifier.graphicsLayer {
-                            val pv = progress.value.coerceIn(0f, 1f)
-                            alpha = if (state == ComposerState.COLLAPSING) pillAlphaClose(1f - pv) else pillAlphaOpen(pv)
+                            val pv = visualOpen.coerceIn(0f, 1f)
+                            alpha = if (state == ComposerState.COLLAPSING && !keepsFullHeight) {
+                                pillAlphaClose(1f - pv)
+                            } else {
+                                pillAlphaOpen(pv)
+                            }
                         }.drawWithContent {
-                            val pv = progress.value.coerceIn(0f, 1f)
+                            val pv = visualOpen.coerceIn(0f, 1f)
                             // C3 on the way in: width grows from the LEFT edge on the measured
                             // 0/.42/.63/.85/1 curve. C2 on the way out: q = 1 - p drives
                             // width 100/75/47/25/0 % and alpha 1/.82/.45/.2/0.
-                            val collapsing = state == ComposerState.COLLAPSING
+                            // ITEM 2: a card that keeps its height keeps its pill, so no wipe runs.
+                            val collapsing = state == ComposerState.COLLAPSING && !keepsFullHeight
                             val width = if (collapsing) pillWidthClose(1f - pv) else pillWidthOpen(pv)
                             val alpha = if (collapsing) pillAlphaClose(1f - pv) else pillAlphaOpen(pv)
                             if (width > 0f && alpha > 0f) {

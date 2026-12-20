@@ -15,8 +15,10 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import com.gratis.app.data.ChatRepository
 import com.gratis.app.data.OfflineResponder
@@ -232,5 +234,24 @@ class ComposerGeometryUiTest {
         org.junit.Assert.assertEquals("caret height px", 66f, (caret[3] - caret[1] + 1).toFloat(), 2f)
         org.junit.Assert.assertEquals("caret left px", 210f, caret[0].toFloat(), 3f)
         org.junit.Assert.assertEquals("caret top px", 44.5f, caret[1].toFloat(), 3f)
+    }
+
+    // ITEM 2. A box that holds text never shrinks: with the keyboard down it keeps its FULL height (287 px
+    // for one line) and there is no one-line "..." preview any more. Only an empty box morphs to the bar.
+    @Test
+    fun item2ABoxWithTextKeepsItsFullHeightWhenTheKeyboardIsDown() {
+        openChatWithOneReply()
+        val resting = boundsDp("composer_pill")
+        assertNear(155f / pxPerDp, resting.height, "empty bar height dp (155 px)")
+
+        compose.onNodeWithTag("chat_composer").performTextInput("hello there")
+        compose.waitForIdle()
+
+        val withText = boundsDp("composer_pill")
+        assertNear(287f / pxPerDp, withText.height, "card height with text and no keyboard dp (287 px)")
+        org.junit.Assert.assertTrue(
+            "the one-line preview is still drawn; item 2 removed it",
+            compose.onAllNodesWithTag("composer_preview").fetchSemanticsNodes().isEmpty()
+        )
     }
 }

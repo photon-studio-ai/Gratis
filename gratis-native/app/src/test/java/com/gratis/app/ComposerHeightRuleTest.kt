@@ -399,4 +399,24 @@ class ComposerHeightRuleTest {
         assertEquals(80f, caretOpenPx, 0.2f)
         assertEquals(210f, caretOpenPx + com.gratis.app.ui.COMPOSER_TEXT_SLIDE_PX, 0.2f)
     }
+
+    @Test
+    fun item2AClosedBoxWithTextLiftsTheGreetingSixtySixPxPerLine() {
+        // ITEM 2: while the box is closed but still holds text the greeting steps 66 px per extra line,
+        // and the logo may never rise above 330 px of the screen.
+        for (lines in 1..COMPOSER_MAX_LINES) {
+            val liftPx = -greetingLiftPx(0f, lines, 1f, hasText = true)
+            assertEquals("lift at $lines lines", 66f * (lines - 1), liftPx, 0.5f)
+            val logoTopPx = 844f - liftPx
+            assertTrue("logo top at $lines lines is $logoTopPx, below the 330 px floor", logoTopPx >= 330f)
+        }
+        // The OPEN card keeps the locked 33 px step, whatever the box holds.
+        assertEquals(
+            -33f / 2.7f,
+            (greetingLiftPx(1f, 2, 1f, hasText = true) - greetingLiftPx(1f, 1, 1f, hasText = true)),
+            0.05f
+        )
+        // An EMPTY closed box is exactly as before: no per-line lift at all.
+        assertEquals(0f, greetingLiftPx(0f, 6, 1f, hasText = false), 0.01f)
+    }
 }
