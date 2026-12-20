@@ -219,4 +219,18 @@ class ComposerGeometryUiTest {
         org.junit.Assert.assertEquals("placeholder ink left px", 212f, ink[0].toFloat(), 3f)
         org.junit.Assert.assertEquals("placeholder ink top px", 60f, ink[1].toFloat(), 3f)
     }
+
+    // ITEM 10. The caret is drawn by hand, so it is measured in pixels: 5 x 66 px of #EDEDED with its left
+    // edge just before the words. In the closed bar it is ALWAYS on, even though the field is not focused.
+    @Test
+    fun item10TheCaretIsFiveBySixtySixPxAndAlwaysVisibleWhenClosed() {
+        openChatWithOneReply()
+        val bar = capture("composer_pill", "closed-bar-caret")
+        // The caret is #EDEDED (237) and the placeholder beside it is #A3A3A3 (163), so 210 sees only it.
+        val caret = inkBox(bar, 180, 2, 250, bar.height - 2, 210)
+        org.junit.Assert.assertEquals("caret width px", 5f, (caret[2] - caret[0] + 1).toFloat(), 2f)
+        org.junit.Assert.assertEquals("caret height px", 66f, (caret[3] - caret[1] + 1).toFloat(), 2f)
+        org.junit.Assert.assertEquals("caret left px", 210f, caret[0].toFloat(), 3f)
+        org.junit.Assert.assertEquals("caret top px", 44.5f, caret[1].toFloat(), 3f)
+    }
 }

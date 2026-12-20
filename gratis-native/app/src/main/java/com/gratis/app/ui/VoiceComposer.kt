@@ -98,7 +98,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -150,6 +152,14 @@ internal const val COMPOSER_CIRCLE_MARGIN_PX = 28f
 /** 99 px = 36 dp and 28 px = 10.182 dp, so the row is centred in the 155 px closed bar exactly. */
 internal val COMPOSER_CIRCLE_DP: Float = composerDpFromPx(COMPOSER_CIRCLE_PX)
 internal val COMPOSER_CIRCLE_MARGIN_DP: Float = composerDpFromPx(COMPOSER_CIRCLE_MARGIN_PX)
+
+// ---- ITEM 10: the caret, drawn by us because Compose's own cursor is neither 5 px wide nor 66 px tall
+/** Item 10: the caret is a 5 x 66 px bar in #EDEDED, sitting just left of the first letter. */
+internal const val COMPOSER_CARET_PX = 5f
+internal const val COMPOSER_CARET_HEIGHT_PX = 66f
+/** Its left edge is 0.75 px left of the words' origin, which is x 80 of the screen in the open card. */
+internal const val COMPOSER_CARET_LEFT_OFFSET_PX = -0.75f
+internal val Caret = Color(0xFFEDEDED)
 
 // ---- ITEM 9: the placeholder and where the words start ---------------------------------------------
 /** Item 9: 1.06 x the old 16 sp, which takes the placeholder's glyph height from 33 px to 35 px. */
@@ -511,6 +521,18 @@ fun VoiceComposer(
 
     var mode by remember { mutableStateOf(Mode.Idle) }
     var text by remember { mutableStateOf("") }
+    // ITEM 10: the caret has to be drawn at the CURSOR, not at the first letter, so the field keeps a
+    // TextFieldValue (which knows the selection) while `text` stays the one source of truth for sending,
+    // the closed preview and the line count. A change from outside (send clears it, dictation fills it)
+    // moves the selection to the end, which is where a reopened box must show its caret.
+    var fieldValue by remember { mutableStateOf(TextFieldValue("")) }
+    LaunchedEffect(text) {
+        if (fieldValue.text != text) {
+            fieldValue = TextFieldValue(text, selection = TextRange(text.length))
+        }
+    }
+    // The layout of the last text pass, so the caret can be placed on the cursor's own line.
+    var textLayout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
     var live by remember { mutableStateOf("") }
     var sendAfter by remember { mutableStateOf(false) }
     val level = remember { mutableStateOf(0f) } // only read inside the waveform
@@ -656,6 +678,19 @@ fun VoiceComposer(
     // B2: the B-form visuals stay until p has reached 0, so the card never snaps to the one-row look
     // while it is still tall.
     val inBCard = idle && state != ComposerState.COLLAPSED
+    // ITEM 10: the caret's blink. It runs ONLY while the card is open; the closed bar keeps a solid caret,
+    // because there the box is unfocused and a blinking bar would look like a bug.
+    var caretOn by remember { mutableStateOf(true) }
+    LaunchedEffect(inBCard) {
+        if (inBCard) {
+            while (true) {
+                delay(500)
+                caretOn = !caretOn
+            }
+        } else {
+            caretOn = true
+        }
+    }
     // THE KEYBOARD'S OWN HEIGHT IS THE MOTION. One value rises with the IME and drives the composer's
     // bottom edge, the card's height, the text glide and the pill wipe, so there is no second animation
     // and no frame where the card is somewhere the keyboard is not. imePadding() is gone from the
@@ -909,10 +944,14 @@ fun VoiceComposer(
                         }
                 ) {
                     BasicTextField(
-                        value = text,
-                        onValueChange = { text = it },
+                        value = fieldValue,
+                        onValueChange = { changed -> fieldValue = changed; text = changed.text },
                         textStyle = TextStyle(color = Fg, fontSize = COMPOSER_PLACEHOLDER_SP.sp),
-                        cursorBrush = SolidColor(Fg),
+                        // ITEM 10: the platform cursor is 2 dp wide and only as tall as the line, so it can
+                        // never be the owner's 5 x 66 px. It is made invisible and drawn by hand below, at
+                        // the cursor's real position, which also lets the closed bar show it while the
+                        // keyboard is down and the field is not focused.
+                        cursorBrush = SolidColor(Color.Transparent),
                         // NOT singleLine: that is what turns the keyboard's Enter key into a check
                         // mark. One visible line, sentence capitals, and the ordinary return arrow.
                         singleLine = false,
@@ -928,6 +967,7 @@ fun VoiceComposer(
                             imeAction = ImeAction.Default
                         ),
                         onTextLayout = { result ->
+                            textLayout = result
                             textLineCount = result.lineCount
                             onTextLines(result.lineCount)
                         },
@@ -964,6 +1004,30 @@ fun VoiceComposer(
                                         if (!inBCard && text.isNotEmpty()) Modifier.alpha(0f) else Modifier
                                     )
                                 ) { inner() }
+                                // ITEM 10: THE CARET. 5 x 66 px of #EDEDED, placed on the cursor's own line
+                                // when the card is open and at the words' origin when the bar is closed
+                                // (where the field is not focused and Compose would draw nothing). It
+                                // blinks only while the card is open; in the closed bar it is always on.
+                                Canvas(Modifier.fillMaxSize().testTag("composer_caret")) {
+                                    val barW = composerDpFromPx(COMPOSER_CARET_PX).dp.toPx()
+                                    val barH = composerDpFromPx(COMPOSER_CARET_HEIGHT_PX).dp.toPx()
+                                    val shift = composerDpFromPx(COMPOSER_CARET_LEFT_OFFSET_PX).dp.toPx()
+                                    val layout = textLayout
+                                    val cursor = if (layout != null) {
+                                        layout.getCursorRect(
+                                            fieldValue.selection.end.coerceIn(0, fieldValue.text.length)
+                                        )
+                                    } else {
+                                        null
+                                    }
+                                    val left = (if (inBCard && cursor != null) cursor.left else 0f) + shift
+                                    val top = if (inBCard && cursor != null) cursor.top else 0f
+                                    drawRect(
+                                        color = if (caretOn || !inBCard) Caret else Color.Transparent,
+                                        topLeft = Offset(left, top),
+                                        size = Size(barW, barH),
+                                    )
+                                }
                             }
                         },
                     )

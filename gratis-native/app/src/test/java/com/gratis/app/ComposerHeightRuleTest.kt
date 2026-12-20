@@ -372,4 +372,22 @@ class ComposerHeightRuleTest {
             0.3f
         )
     }
+
+    @Test
+    fun item10TheCaretIsFiveBySixtySixPxAndTravelsWithTheWords() {
+        // 5 px wide and 66 px tall, which is exactly the locked 24 dp line height.
+        assertEquals(5f, com.gratis.app.ui.COMPOSER_CARET_PX, 0.01f)
+        assertEquals(66f, com.gratis.app.ui.COMPOSER_CARET_HEIGHT_PX, 0.01f)
+        assertEquals(24f, com.gratis.app.ui.composerDpFromPx(66f), 0.01f)
+        assertEquals(1.818f, com.gratis.app.ui.composerDpFromPx(5f), 0.01f)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFFEDEDED), com.gratis.app.ui.Caret)
+        // The open card's left edge is x 80 - the words' origin (44 + 36.75 = 80.75) minus 0.75 px - and
+        // the closed bar is that plus the measured 130 px slide, so the caret travels with the words.
+        val originOpenPx = 44f +
+            com.gratis.app.ui.COMPOSER_TEXT_INSET_DP * com.gratis.app.ui.COMPOSER_PX_PER_DP
+        assertEquals(80.75f, originOpenPx, 0.1f)
+        val caretOpenPx = originOpenPx + com.gratis.app.ui.COMPOSER_CARET_LEFT_OFFSET_PX
+        assertEquals(80f, caretOpenPx, 0.2f)
+        assertEquals(210f, caretOpenPx + com.gratis.app.ui.COMPOSER_TEXT_SLIDE_PX, 0.2f)
+    }
 }
