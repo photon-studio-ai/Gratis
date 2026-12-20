@@ -487,7 +487,11 @@ fun ChatScreen(
         modifier = Modifier.fillMaxSize().background(Color(0xFF191919))
             .onGloballyPositioned { contentTopPx = it.boundsInRoot().top }
             .padding(horizontal = composerDpFromPx(COMPOSER_SIDE_INSET_PX).dp)
-            .padding(top = 0.dp, bottom = composerDpFromPx(COMPOSER_BOTTOM_GAP_PX).dp)
+            // E4: the page's bottom gap follows ONE rule - the open card's own constant while the keyboard
+            // is up, and the resting bar's unchanged constant while it is down - so the open card and the
+            // closed bar can never be moved by the same number again. The open value is the owner's 46 px
+            // (16.73 dp, his rounded 17.0 dp); the closed one is untouched.
+            .padding(top = 0.dp, bottom = composerPageBottomGapDp(keyboardOpen).dp)
             .testTag("home_root"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {

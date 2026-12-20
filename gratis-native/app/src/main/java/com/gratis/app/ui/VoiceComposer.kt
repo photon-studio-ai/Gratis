@@ -242,6 +242,36 @@ internal const val COMPOSER_SIDE_INSET_PX = 44f
  */
 internal const val COMPOSER_BOTTOM_GAP_PX = 46f
 
+/**
+ * E4: the OPEN card's gap to the keyboard is its own constant, because the open card and the resting bar
+ * are two different positions and one constant for both is what made a change to either one drag the other.
+ *
+ * THE OWNER'S NUMBERS: the open card's outer bottom is 1522 px and the keyboard's top is 1568 px, so the gap
+ * is 46 px. In dp that is 46 / 2.75 = 16.73 dp, which he rounds to 17.0 dp (his own dp = px / 2.7 gives
+ * 46 / 2.7 = 17.04). The test asserts it as 17.0 dp +/- 0.4, so both his arithmetics pass.
+ *
+ * WHY IT IS 46 AND NOT 48: he also reads 48 px, and that reading is the FILL edge, not the outer edge. The
+ * card's fill sits 2 px inside its outline (outline 2 px, fill 283 of an outer 287), so a fill bottom at
+ * 1520 px and an outer bottom at 1522 px are the same card measured at two edges. 1568 - 1522 = 46 px outer,
+ * 1568 - 1520 = 48 px fill. One constant, his 46 px, produces both readings.
+ *
+ * The value equals [COMPOSER_BOTTOM_GAP_PX] today, and that is not a mistake: E4 asks for the open card to
+ * move 2 px DOWN relative to the fill reading the owner took, and naming the open gap separately is what
+ * makes the next closed-bar change unable to move the open card again.
+ */
+internal const val COMPOSER_OPEN_BOTTOM_GAP_PX = 46f
+
+/** 46 px = 16.727 dp on this phone (his rounded 17.0 dp). Rendered, it is exactly 46.0 px. */
+internal val COMPOSER_OPEN_BOTTOM_GAP_DP: Float = composerDpFromPx(COMPOSER_OPEN_BOTTOM_GAP_PX)
+
+/**
+ * E4: WHICH bottom gap the page uses, as one pure rule so the closed bar and the open card can never be
+ * confused for each other. While the keyboard is up the page uses the open card's 46 px; while it is down
+ * the page keeps exactly the value it has always used, so the resting bar does not move by a single pixel.
+ */
+internal fun composerPageBottomGapDp(open: Boolean): Float =
+    if (open) COMPOSER_OPEN_BOTTOM_GAP_DP else composerDpFromPx(COMPOSER_BOTTOM_GAP_PX)
+
 // ---- ITEM 8: the ICON INK, which is what the owner measures, not the icon's box. -------------------
 // A vector drawable paints its ink inside a 24-unit viewport, and the caller gives it a box in dp. So
 //     ink_px  = ink_units x (box_dp / 24) x 2.75
