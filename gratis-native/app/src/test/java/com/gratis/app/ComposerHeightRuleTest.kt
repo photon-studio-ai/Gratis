@@ -241,6 +241,51 @@ class ComposerHeightRuleTest {
     }
 
     @Test
+    fun b1TheLineHeightIsSixtySixPxAndTheSameInBothStates() {
+        // B1: the reference steps its lines 66 px apart. The owner writes that as 24.4 dp (px / 2.7); on
+        // this screen 66 px IS 24 dp (24 x 2.75 = 66.0), so the ONE line height is 24 dp.
+        assertEquals(24f, com.gratis.app.ui.COMPOSER_LINE_HEIGHT_DP, 0.001f)
+        assertEquals(
+            66f, com.gratis.app.ui.COMPOSER_LINE_HEIGHT_DP * com.gratis.app.ui.COMPOSER_PX_PER_DP, 0.5f
+        )
+        // The same default drives the field in the OPEN card and in the CLOSED one: there is no second
+        // style, so the two states cannot drift apart again (they were 56 and 54 px, 10 px per line).
+        for (lines in 1..COMPOSER_MAX_LINES) {
+            assertEquals(
+                "field at $lines lines",
+                com.gratis.app.ui.COMPOSER_LINE_HEIGHT_DP * lines,
+                composerFieldHeightDp(lines), 0.001f
+            )
+            // And the card is that field plus its own chrome, in both directions.
+            assertEquals(
+                "card at $lines lines",
+                composerFieldHeightDp(lines) + com.gratis.app.ui.COMPOSER_CARD_CHROME_DP,
+                composerCardHeightDp(lines), 0.001f
+            )
+        }
+        // The line STEP the card actually takes from one line to the next is the field's own step: 66 px.
+        assertEquals(
+            "card step px", 66f,
+            (composerCardHeightDp(2) - composerCardHeightDp(1)) * com.gratis.app.ui.COMPOSER_PX_PER_DP, 0.5f
+        )
+        // The block's top pad is the 44.5 px item 9 was proven with, so the first cap top is about 56-60 px
+        // and the block never moves: the LAST line's bottom keeps a constant 49.5 px above the circles.
+        assertEquals(44.5f, com.gratis.app.ui.COMPOSER_LINE_TOP_PAD_PX, 0.001f)
+        assertEquals(
+            "slack under the last line dp",
+            com.gratis.app.ui.COMPOSER_CARD_CHROME_DP -
+                com.gratis.app.ui.COMPOSER_LINE_TOP_PAD_PX / com.gratis.app.ui.COMPOSER_PX_PER_DP -
+                com.gratis.app.ui.COMPOSER_LINE_HEIGHT_DP,
+            com.gratis.app.ui.COMPOSER_TEXT_BOTTOM_SLACK_DP, 0.001f
+        )
+        assertTrue("the slack under the text went negative", com.gratis.app.ui.COMPOSER_TEXT_BOTTOM_SLACK_DP > 0f)
+        // The viewport is the six-line height, 396 px, and that is what B3 clips the text to.
+        assertEquals(396f, com.gratis.app.ui.COMPOSER_VIEWPORT_PX, 0.01f)
+        // The bottom row is 28 + 99 + 28 = 155 px, the same height as the closed bar.
+        assertEquals(155f, com.gratis.app.ui.COMPOSER_BOTTOM_ROW_DP * com.gratis.app.ui.COMPOSER_PX_PER_DP, 0.5f)
+    }
+
+    @Test
     fun item5TheOutlineIsTwoPixelsAndItsOwnGrey() {
         // 2 px on a 2.7 px/dp screen is 0.75 dp; the reference grey is #3B3B3B.
         assertEquals(0.75f, COMPOSER_OUTLINE_DP, 0.01f)

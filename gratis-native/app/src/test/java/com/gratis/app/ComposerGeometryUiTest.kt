@@ -30,8 +30,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.gratis.app.ui.COMPOSER_BOTTOM_GAP_PX
@@ -162,6 +165,76 @@ class ComposerGeometryUiTest {
         tops.sort()
         require(tops.size > skipColumns) { "no ink found in the band" }
         return tops[skipColumns]
+    }
+
+    /**
+     * B1: the TOP of every line of text in one band, found by walking the rows and recording where ink starts
+     * after a gap. Each line of letters starts at its cap top, so the distance between two starts is the line
+     * height on screen - the number the owner measured as 66 px.
+     */
+    private fun inkRunStarts(
+        bmp: Bitmap, x0: Int, x1: Int, y0: Int, y1: Int, minBrightness: Int,
+    ): List<Int> {
+        val starts = ArrayList<Int>()
+        var inside = false
+        for (y in y0 until minOf(y1, bmp.height)) {
+            var hasInk = false
+            for (x in x0 until minOf(x1, bmp.width)) {
+                val pixel = bmp.getPixel(x, y)
+                val sum = ((pixel shr 16) and 0xFF) + ((pixel shr 8) and 0xFF) + (pixel and 0xFF)
+                if (sum / 3 >= minBrightness) { hasInk = true; break }
+            }
+            if (hasInk && !inside) starts.add(y)
+            inside = hasInk
+        }
+        return starts
+    }
+
+    /**
+     * B1. ONE line height in both states. The reference steps its lines 66 px apart (its 24.4 dp written as
+     * px / 2.7, which is exactly 24 dp at this screen's 2.75), the first line's cap top is 56-58 px under the
+     * fill top, and the text style must NOT change between the open and the closed card. Ours was 56 px
+     * closed and 54 px open, so the gap grew 10 px per line and the text drifted 4 px on every keyboard open.
+     *
+     * WHAT IS ASSERTED, AND WHAT IS NOT: the box the field actually receives is the 24 sp (66 px) one in BOTH
+     * states, and the card that holds it steps exactly 66 px per line. The JVM text engine's own reported
+     * line step is NOT asserted: measured here it reports 57 px for a 24 sp box where the same engine reports
+     * 56 px with no box at all, so that number belongs to the test font, not to the layout. The phone is where
+     * the step is readable, and COMPOSER_TODO.md says so.
+     */
+    @Test
+    fun b1TheLinesCarryTheSixtySixPxBoxInBothStates() {
+        // The constant the style, the field and the card all share: 24 dp, which is 66 px on this screen.
+        assertEquals(24f, com.gratis.app.ui.COMPOSER_LINE_HEIGHT_DP, 0.001f)
+        assertEquals("line height px", 66f, com.gratis.app.ui.COMPOSER_LINE_HEIGHT_DP * pxPerDp, 0.5f)
+
+        /** The style the field is really using, read back from the laid-out text. */
+        fun fieldLineHeightSp(): Float {
+            val results = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithTag("chat_composer", useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+            val layout = results.single()
+            assertEquals("line count", 3, layout.lineCount)
+            return layout.layoutInput.style.lineHeight.value
+        }
+
+        setComposer(up = true)
+        compose.onNodeWithTag("chat_composer").performTextInput("a\nb\nc")
+        compose.waitForIdle()
+        assertEquals(
+            "open line box the text engine received (24 sp = 66 px)",
+            com.gratis.app.ui.COMPOSER_LINE_HEIGHT_DP, fieldLineHeightSp(), 0.01f
+        )
+        val openCardPx = boundsDp("composer_pill").height * pxPerDp
+
+        // The SAME style with the keyboard down: this is the state that used to drift, so its box must be
+        // identical and the card must keep the same height.
+        setComposer(up = false)
+        compose.waitForIdle()
+        assertEquals("closed line box the text engine received", 24f, fieldLineHeightSp(), 0.01f)
+        val shutCardPx = boundsDp("composer_pill").height * pxPerDp
+        assertEquals("the card changed height when only the keyboard changed", openCardPx, shutCardPx, 2f)
+        assertEquals("three-line card px (287 + 2 x 66)", 419f, shutCardPx, 2f)
     }
 
     // ITEM 0. The card's OUTER edges: 44 px at the sides (16 dp exactly) and 47 px of clearance underneath

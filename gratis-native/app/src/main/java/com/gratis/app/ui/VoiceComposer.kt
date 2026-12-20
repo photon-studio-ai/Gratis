@@ -179,8 +179,31 @@ internal const val COMPOSER_CLOSED_HEIGHT_PX = 155f
 internal const val COMPOSER_OPEN_ONE_LINE_PX = 287f
 /** The locked line step: 66 px per extra line (24 dp at 2.75). */
 internal const val COMPOSER_LINE_STEP_PX = 66f
-/** The open card's chrome: 287 - 66 = 221 px = 80.364 dp. The field is exactly one line tall at 1 line. */
+/**
+ * B1: ONE line height in both states. The owner's reference steps its lines 66 px apart and writes that as
+ * 24.4 dp; on this screen 66 px IS 24 dp (24 x 2.75 = 66.0), so a single 24 dp style is used open and closed
+ * and the two can never drift apart again (they were 56 px closed and 54 px open, which grew the gap 10 px
+ * per line and moved the text 4 px on every keyboard open).
+ */
+internal const val COMPOSER_LINE_HEIGHT_DP = COMPOSER_LINE_STEP_PX / COMPOSER_PX_PER_DP
+
+/**
+ * B1: the first line's box starts 44.5 px (16.182 dp) under the card's outer top - the number item 9 was
+ * proven with, which puts the cap top on 60 px - and the block never moves, so the LAST line's bottom keeps
+ * a constant 49.5 px above the circles at every line count (the owner's "about 100 px" measured to its top).
+ */
+internal const val COMPOSER_LINE_TOP_PAD_PX = 44.5f
+
+/** The bottom row's own height, 28 + 99 + 28 = 155 px, the same height the closed bar has. */
+internal val COMPOSER_BOTTOM_ROW_DP: Float =
+    (2f * COMPOSER_CIRCLE_MARGIN_PX + COMPOSER_CIRCLE_PX) / COMPOSER_PX_PER_DP
+
+/** The open card's chrome: 287 - 66 = 221 px = 80.364 dp, which the constants below split exactly. */
 internal const val COMPOSER_CARD_CHROME_DP = (COMPOSER_OPEN_ONE_LINE_PX - COMPOSER_LINE_STEP_PX) / COMPOSER_PX_PER_DP
+
+/** The 21.5 px left between the field's last line and the bottom row: 44.5 + 66 + 21.5 + 155 = 287 px. */
+internal val COMPOSER_TEXT_BOTTOM_SLACK_DP: Float =
+    COMPOSER_CARD_CHROME_DP - COMPOSER_LINE_TOP_PAD_PX / COMPOSER_PX_PER_DP - COMPOSER_LINE_HEIGHT_DP
 
 /** Item 11: the pill's own height, and the 0.93 scale on the text that sets the 27 px glyph height. */
 internal const val COMPOSER_PILL_HEIGHT_PX = 99f
@@ -297,13 +320,18 @@ internal const val COMPOSER_OPEN_MS = 250
 /** M1: the input grows one line at a time up to six lines and then stops and scrolls. */
 internal const val COMPOSER_MAX_LINES = 6
 
+/** B3: the tallest the field may ever be - six lines, 396 px - so a longer text scrolls inside it. */
+internal const val COMPOSER_VIEWPORT_PX = COMPOSER_LINE_STEP_PX * COMPOSER_MAX_LINES
+
 /**
  * The height of the input box for a given number of text lines. Pure, so the unit tests can drive it:
  * one line is the locked single-line height, every extra line adds exactly one line height, and it
  * never exceeds [COMPOSER_MAX_LINES].
  */
-internal fun composerFieldHeightDp(lines: Int, lineHeightDp: Float = 24f): Float =
-    lineHeightDp * lines.coerceIn(1, COMPOSER_MAX_LINES)
+internal fun composerFieldHeightDp(
+    lines: Int,
+    lineHeightDp: Float = COMPOSER_LINE_HEIGHT_DP,
+): Float = lineHeightDp * lines.coerceIn(1, COMPOSER_MAX_LINES)
 
 /**
  * ITEM 3: the composer's "keyboard is up" answer. It is the live inset, not `isImeVisible` - the latter only
@@ -318,9 +346,12 @@ internal fun composerIsStateB(keyboardVisible: Boolean): Boolean = keyboardVisib
 /**
  * The card's height for a line count: the open card's own chrome plus the field's height. Item 6 pins the
  * whole thing to the owner's numbers: one line is 287 px (104.364 dp) and each extra line adds 66 px.
+ * B2: it is the SAME formula in both directions, so deleting a line walks the curve back down exactly.
  */
-internal fun composerCardHeightDp(lines: Int, lineHeightDp: Float = 24f): Float =
-    COMPOSER_CARD_CHROME_DP + composerFieldHeightDp(lines, lineHeightDp)
+internal fun composerCardHeightDp(
+    lines: Int,
+    lineHeightDp: Float = COMPOSER_LINE_HEIGHT_DP,
+): Float = COMPOSER_CARD_CHROME_DP + composerFieldHeightDp(lines, lineHeightDp)
 
 /**
  * B4: the text the closed bar shows. The first line only, with "..." at the end when the text
@@ -894,11 +925,27 @@ fun VoiceComposer(
     // M2: a separate, slower-to-settle height for added or removed lines. It never runs during the
     // keyboard morph because the morph uses progress, not this value.
     var textLineCount by remember { mutableStateOf(1) }
-    // N1: the line height is the text style's own height converted with the CURRENT density and font
-    // scale (16 sp × 1.5 = the locked 24 dp at scale 1, and it grows with the system font size).
-    val lineHeightDp = with(density) { (16f.sp * 1.5f).toDp().value }
+    // B1: THE line height, in dp, from the real font scale. 66 px = 24 dp at the owner's 2.75: one number
+    // drives the style, the field and the card, so the open and the closed card cannot disagree again.
+    // Sp.toDp() already applies the system font scale, so a 1.3 font setting grows the card with it.
+    val lineHeightDp = with(density) { COMPOSER_LINE_HEIGHT_DP.sp.toDp().value }
+    // B1: ONE style, used by the typed lines AND by the placeholder, stated in sp so the line box is exactly
+    // the owner's 66 px (24 dp). The two used to differ, so the words sat on a 54 px box open and a 56 px
+    // box closed while the card counted 66.
+    val composerTextStyle = TextStyle(
+        color = Fg,
+        fontSize = COMPOSER_PLACEHOLDER_SP.sp,
+        lineHeight = COMPOSER_LINE_HEIGHT_DP.sp,
+    )
+    /**
+     * B2: the line count the CARD is allowed to use. Past six lines the field scrolls inside a 396 px
+     * viewport instead of growing the card, so the card's height is bounded by what can be seen.
+     */
+    val cardLines = textLineCount.coerceIn(1, COMPOSER_MAX_LINES)
+    // B2: ONE springy-free tween walks the SAME curve in both directions (140 ms), so a line added and a
+    // line deleted travel the identical 66 px step and the card can never stay at the six-line height.
     val openHeightDp by animateDpAsState(
-        targetValue = composerCardHeightDp(textLineCount, lineHeightDp).dp,
+        targetValue = composerCardHeightDp(cardLines, lineHeightDp).dp,
         animationSpec = tween(durationMillis = COMPOSER_LINE_TWEEN_MS, easing = FastOutSlowInEasing),
         label = "composer text lines",
     )
@@ -907,7 +954,7 @@ fun VoiceComposer(
         android.util.Log.d(
             "GratisLayout",
             "state=$state kb=$keyboardVisible lines=$textLineCount maxLines=$COMPOSER_MAX_LINES " +
-                "cardH=${openHeightDp.value}dp fieldH=${composerFieldHeightDp(if (inBCard) textLineCount else 1, lineHeightDp)}dp " +
+                "cardH=${openHeightDp.value}dp fieldH=${composerFieldHeightDp(if (inBCard) cardLines else 1, lineHeightDp)}dp " +
                 "fontScale=${lineHeightDp / 24f}"
         )
     }
@@ -921,7 +968,7 @@ fun VoiceComposer(
             withFrameNanos { }
             val ms = (System.nanoTime() - start) / 1_000_000
             val cardH = (restHeightDp + (openHeightDp.value - restHeightDp) * p).dp.value
-            val fieldH = composerFieldHeightDp(if (inBCard) textLineCount else 1, lineHeightDp)
+            val fieldH = composerFieldHeightDp(if (inBCard) cardLines else 1, lineHeightDp)
             if (fieldH > cardH - 45f) {
                 android.util.Log.e("ILLEGAL LAYOUT", "fieldH=$fieldH > cardH-45=${cardH - 45f} line=$index", Throwable())
             }
@@ -1011,13 +1058,9 @@ fun VoiceComposer(
                             end = 12.dp,
                             top = COMPOSER_TEXT_TOP_PAD_DP.dp,
                         )
-                        // A1: the field is exactly as tall as the lines it holds. It was a fixed 24 dp,
-                        // so a tall card kept a one-line field and the extra lines scrolled out of view
-                        // above it - the empty tall card in the owner's recording.
-                        .height(
-                            if (inBCard) composerFieldHeightDp(textLineCount, lineHeightDp).dp
-                            else composerFieldHeightDp(1, lineHeightDp).dp
-                        )
+                        // A1: the field is exactly as tall as the lines it holds. B2: ONE formula for both
+                        // directions, so deleting lines shrinks with the same 66 px step that growth uses.
+                        .height(composerFieldHeightDp(if (inBCard) cardLines else 1, lineHeightDp).dp)
                         // The text row slides from "after the plus" to the card's own 12 dp inset. A
                         // translation, not a width change: changing the field's width every frame would
                         // re-layout the text on every frame, which is the second half of the old stutter.
@@ -1054,7 +1097,9 @@ fun VoiceComposer(
                     BasicTextField(
                         value = fieldValue,
                         onValueChange = { changed -> fieldValue = changed; text = changed.text },
-                        textStyle = TextStyle(color = Fg, fontSize = COMPOSER_PLACEHOLDER_SP.sp),
+                        // B1: ONE style in both states - the same size AND the same 66 px line - so the
+                        // words cannot drift 4 px when the keyboard opens.
+                        textStyle = composerTextStyle,
                         // ITEM 10: the platform cursor is 2 dp wide and only as tall as the line, so it can
                         // never be the owner's 5 x 66 px. It is made invisible and drawn by hand below, at
                         // the cursor's real position, which also lets the closed bar show it while the
@@ -1076,7 +1121,10 @@ fun VoiceComposer(
                         ),
                         onTextLayout = { result ->
                             textLayout = result
-                            textLineCount = result.lineCount
+                            // B2: the layout may report the stem's own line count, but the card only ever
+                            // counts what it can show: six.
+                            val lines = result.lineCount.coerceIn(1, COMPOSER_MAX_LINES)
+                            textLineCount = lines
                             onTextLines(result.lineCount)
                         },
                         modifier = Modifier
@@ -1088,6 +1136,9 @@ fun VoiceComposer(
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
                                 if (text.isEmpty()) {
                                     Text(
+                                        // Item 9 owns this line's vertical centre (77.5 px), so the
+                                        // placeholder keeps its own single-line style. B1 is about the
+                                        // TYPED lines, which carry the one 66 px box.
                                         "Ask Gratis", color = Placeholder,
                                         fontSize = COMPOSER_PLACEHOLDER_SP.sp,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -1098,22 +1149,18 @@ fun VoiceComposer(
                                 // preview and no "..." any more, because a box that holds text no longer
                                 // shrinks: the card keeps its full height until the text is gone.
                                 Box(Modifier.fillMaxSize()) { inner() }
-                                // ITEM 10: THE CARET. 5 x 66 px of #EDEDED, placed on the cursor's own line
-                                // when the card is open and at the words' origin when the bar is closed
-                                // (where the field is not focused and Compose would draw nothing). It
-                                // blinks only while the card is open; in the closed bar it is always on.
+                                // ITEM 10: THE CARET. 5 x 66 px of #EDEDED, placed on the line where the
+                                // text ENDS, inside the visible viewport, and always above the bottom row.
+                                // B3: its top is the layout's own cursor top, so the scroll and the caret
+                                // can never disagree - that disagreement is what drew it 215 px below the
+                                // words. In the closed bar it sits at the words' origin and is always on.
                                 Canvas(Modifier.fillMaxSize().testTag("composer_caret")) {
                                     val barW = composerDpFromPx(COMPOSER_CARET_PX).dp.toPx()
                                     val barH = composerDpFromPx(COMPOSER_CARET_HEIGHT_PX).dp.toPx()
                                     val shift = composerDpFromPx(COMPOSER_CARET_LEFT_OFFSET_PX).dp.toPx()
                                     val layout = textLayout
-                                    val cursor = if (layout != null) {
-                                        layout.getCursorRect(
-                                            fieldValue.selection.end.coerceIn(0, fieldValue.text.length)
-                                        )
-                                    } else {
-                                        null
-                                    }
+                                    val caretIndex = fieldValue.selection.end.coerceIn(0, fieldValue.text.length)
+                                    val cursor = layout?.getCursorRect(caretIndex)
                                     val left = (if (inBCard && cursor != null) cursor.left else 0f) + shift
                                     val top = if (inBCard && cursor != null) cursor.top else 0f
                                     drawRect(

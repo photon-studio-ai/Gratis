@@ -5,6 +5,39 @@ Work the items in the order below, one commit per item, one green CI run per ite
 its commit hash here, then start the next item. Never edit, weaken or delete a test. Never stop to wait for
 the owner. Never measure our own output at runtime (that bug made the greeting 750 px too high).
 
+## THE SIX BUGS THE OWNER FOUND (his recording 1000430858). FIX THESE FIRST, THEN FINISH 6-11 AND 13.
+
+Measured on his 1080 px screen (he writes dp = px / 2.7; the phone renders px / 2.75 — see below).
+Status: OPEN / DONE <commit> (CI <run id> green).
+
+- [ ] **B1. One line height.** The reference puts lines **66 px (24.4 dp)** apart, with the first line's cap
+  top **56-58 px** under the fill top, and the last line's top about **100 px** above the circles at every
+  line count. Ours: **56 px** apart closed and **54 px** open, so the gap grows 10 px per line and the text
+  drifts 4 px after every keyboard open. Fix: ONE line height of 66 px in BOTH states, and the text style
+  must not change between the open and the closed card.
+- [ ] **B2. Height equals content, both directions.** Outer height = 287 px for one line + 66 px per extra
+  line, max 6 (617 px). Deleting lines shrinks with the SAME 66 px step curve as growth. Ours stayed at the
+  6-line height (610 px of fill) with 0-3 lines inside for 140+ frames (his frames 365-503). Text is
+  top-aligned, never bottom-anchored.
+- [ ] **B3. Caret and scrolling.** The caret is always on the line where the text ends, inside the 6-line
+  viewport (396 px) and above the bottom row. With more than 6 lines the text scrolls inside that viewport so
+  the caret's line is fully visible at the bottom and the first line scrolls out of the top. Ours drew the
+  caret ~215 px BELOW the visible text (y 1340-1390, on top of the "+") with 3 lines showing, and it vanished
+  at 6 lines.
+- [ ] **B4. Taps move nothing.** A tap anywhere on the card (text, empty area, edges, between the circles)
+  must not scroll or shift the contents; the only allowed movement is the minimal scroll that brings the
+  caret into view. Ours jumped the first line 51 -> 71 -> 292 -> 42 -> 219 px within 4 frames (his 531-535).
+- [ ] **B5. Dismiss the toolbar and the handles.** The "Paste | Select all" toolbar and the selection handles
+  must go when the keyboard hides or the card starts moving. Ours stayed at its old screen position while the
+  card slid down over the text (his frames 597-601).
+- [ ] **B6. Greeting constants (screen px).** Idle logo top **844** (ours 778), open one line **560** (ours
+  494), closed with N lines = **844 - 66 per extra line** (ours 448 at 6 lines, target 514). We are 66 px too
+  high everywhere: add 66 px to the base constant and change NOTHING else. Motion and travel (284 px) are
+  correct.
+
+Also, in the same pass: the closed bar fill is still **148 px** and item 6 needs **151** (outer 155); the open
+one-line card is **283** (outer 287).
+
 ## NEXT STEP (updated after every item)
 
 **THE LAST RUN IS GREEN.** `28e4ddc` - CI run **50595761213**: `total=205 passed=204 failures=0 errors=0
