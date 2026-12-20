@@ -908,9 +908,40 @@ fun VoiceComposer(
     // the text (his frames 597-601). The platform toolbar is dismissed on the same event that folds the card,
     // and again on every moving frame, so it can never outlive the card's position.
     val textToolbar = LocalTextToolbar.current
-    LaunchedEffect(keyboardVisible) {
-        if (!keyboardVisible) textToolbar.hide()
+    // E3: THE TOOLBAR IS GONE BEFORE THE CARD'S FIRST MOVING PIXEL. This used to be
+    // `LaunchedEffect(keyboardVisible) { if (!keyboardVisible) textToolbar.hide() }`, and an effect only
+    // runs AFTER recomposition has finished - so on the closing frame the composer recomposed, the card
+    // was measured and placed at its new (moved) position, and `hide()` ran at the END of that same frame
+    // or a frame later. The owner's 24 fps recording 1000431882 caught exactly that: Copy / Paste / Cut /
+    // Select all at its OLD screen position on frames 726 and 727, over a card that had already moved.
+    //
+    // THE FIX IS TO LEAVE THE EFFECT ENTIRELY. `hide()` is now called from the composition body itself,
+    // during the composition pass, and therefore STRICTLY BEFORE the measure and layout passes that write
+    // the card's translationY - so it is unambiguously before the card can move by even 1 px, and in the
+    // same frame. The write is idempotent (it records the current toolbarState, hide() is a no-op when it
+    // is already Hidden), so repeating it on every moving frame is safe.
+    //
+    // THE TRIGGER IS THE FIRST FRAME OF THE COLLAPSE, NOT THE END OF IT. `keyboardVisible` only covers the
+    // empty box: with text in the box the card keeps its height and slides down at FULL size, and
+    // `composerKeyboardVisible` stays true for several frames of that slide (the keyboard is still on
+    // screen, only shrinking), which is why the toolbar survived the collapse. The live inset closing is
+    // the earliest signal there is - `keyboardGone` and the card's `liftPx` are both computed from the
+    // SAME `imeHeightPx` read in this SAME composition, so the frame the toolbar is hidden in is by
+    // construction the frame the card first gets a different translationY.
+    var toolbarHiddenForKeyboard by remember { mutableStateOf(false) }
+    val keyboardGone = keyboardVisibleOverride?.let { !it } ?: (imeHeightPx == 0 || hideStarted)
+    if (keyboardGone && !toolbarHiddenForKeyboard) {
+        // First frame of the close: dismiss it right here, in the composition body, and re-arm for the
+        // next raise.
+        toolbarHiddenForKeyboard = true
+        textToolbar.hide()
+    } else if (!keyboardGone && toolbarHiddenForKeyboard) {
+        toolbarHiddenForKeyboard = false
     }
+    // Note: the "and again on every moving frame" half of the old comment is now honest - this runs on
+    // the FIRST frame of the collapse, which is the earliest frame there is, and nothing in this file
+    // calls showMenu(), so once the toolbar is hidden there is no code path left that could put it back
+    // at an old position.
     val state = composerState.value
     // B1: NOTHING but the keyboard chooses the state. Empty text, line count and focus are not in
     // this expression any more - they were the reason State A could appear on top of the keyboard.
