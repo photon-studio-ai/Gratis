@@ -285,6 +285,12 @@ internal fun composerNextState(current: ComposerState, keyboardVisible: Boolean)
 internal fun composerClampedProgress(previous: Float, raw: Float, rising: Boolean): Float =
     if (rising) maxOf(previous, raw) else minOf(previous, raw)
 
+/**
+ * ITEM 13: adding or removing a TEXT LINE is a 140 ms tween on the card's height, so deleting a line
+ * shrinks smoothly instead of snapping. It never runs during the keyboard morph, which uses `progress`.
+ */
+internal const val COMPOSER_LINE_TWEEN_MS = 140
+
 /** ITEM 3/4: the open motion is 250 ms from wherever the card is now, so a reverse always ends under 300 ms. */
 internal const val COMPOSER_OPEN_MS = 250
 
@@ -883,7 +889,7 @@ fun VoiceComposer(
     val lineHeightDp = with(density) { (16f.sp * 1.5f).toDp().value }
     val openHeightDp by animateDpAsState(
         targetValue = composerCardHeightDp(textLineCount, lineHeightDp).dp,
-        animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = COMPOSER_LINE_TWEEN_MS, easing = FastOutSlowInEasing),
         label = "composer text lines",
     )
 

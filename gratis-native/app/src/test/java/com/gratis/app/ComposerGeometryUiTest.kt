@@ -254,4 +254,29 @@ class ComposerGeometryUiTest {
             compose.onAllNodesWithTag("composer_preview").fetchSemanticsNodes().isEmpty()
         )
     }
+
+    // ITEM 13. Enter makes a NEW LINE and does not send, and a 200-line paste is clamped to the six-line
+    // card. Sending would clear the box and drop the card back to 155 px, so the height IS the proof.
+    @Test
+    fun item13EnterAddsALineAndTwoHundredPastedLinesClampAtSix() {
+        openChatWithOneReply()
+
+        compose.onNodeWithTag("chat_composer").performTextInput("first line")
+        compose.waitForIdle()
+        assertNear(287f / pxPerDp, boundsDp("composer_pill").height, "one line dp (287 px)")
+
+        compose.onNodeWithTag("chat_composer").performTextInput("\nsecond line")
+        compose.waitForIdle()
+        assertNear(
+            353f / pxPerDp, boundsDp("composer_pill").height,
+            "two lines dp (287 + 66 px); a send would have cleared the box instead"
+        )
+
+        compose.onNodeWithTag("chat_composer").performTextInput("\n" + (1..200).joinToString("\n") { "line $it" })
+        compose.waitForIdle()
+        assertNear(
+            617f / pxPerDp, boundsDp("composer_pill").height,
+            "200 pasted lines clamp to the six-line card dp (287 + 5 x 66 px)"
+        )
+    }
 }

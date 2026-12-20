@@ -511,4 +511,30 @@ class ComposerHeightRuleTest {
         assertEquals(1f, com.gratis.app.ui.textSlideClose(1f), 0.001f)
         assertEquals(0.01f, com.gratis.app.ui.closeCollapseAt(330f), 0.005f)
     }
+
+    @Test
+    fun item13ALineChangeIsTweenedAndBothFontScalesFit() {
+        // Deleting a line is a short tween, never a snap: 140 ms, inside the 120-220 ms motion band.
+        assertEquals(140, com.gratis.app.ui.COMPOSER_LINE_TWEEN_MS)
+        assertTrue(com.gratis.app.ui.COMPOSER_LINE_TWEEN_MS in 120..220)
+
+        // Font scale 1.0 and 1.3: the locked 16 sp at 1.5 line spacing grows with the system setting, and
+        // the card grows with it, so no line is ever clipped.
+        for (scale in listOf(1.0f, 1.3f)) {
+            val lineHeightDp = 16f * 1.5f * scale
+            assertEquals("one line at scale $scale", 24f * scale, composerFieldHeightDp(1, lineHeightDp), 0.001f)
+            assertEquals(
+                "six lines at scale $scale",
+                144f * scale, composerFieldHeightDp(6, lineHeightDp), 0.001f
+            )
+            // Every card keeps its chrome on top of the field, so the field is never taller than the card.
+            for (lines in 1..COMPOSER_MAX_LINES) {
+                val card = composerCardHeightDp(lines, lineHeightDp)
+                val field = composerFieldHeightDp(lines, lineHeightDp)
+                assertTrue("card $card < field $field at scale $scale", card > field)
+            }
+        }
+        // A 200-line paste is clamped to six lines by the field's own rule, so it cannot overflow the card.
+        assertEquals(composerFieldHeightDp(6), composerFieldHeightDp(200), 0.001f)
+    }
 }
