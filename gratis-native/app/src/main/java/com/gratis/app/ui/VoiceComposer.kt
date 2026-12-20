@@ -126,7 +126,10 @@ import kotlin.math.pow
 
 // NEUTRAL GREY, measured from the owner's newest correction: no warm or olive tint anywhere.
 private val Pill = Color(0xFF1F1F1F)        // composer card
-private val PillBorder = Color(0xFF2B2B2B)  // its thin, barely-there outline
+private val PillBorder = Color(0xFF3B3B3B)  // item 5: the reference outline, measured #3B3B3B
+
+/** Item 5: the outline is 2 px on the owner's screen = 0.75 dp. */
+internal const val COMPOSER_OUTLINE_DP = 2f / 2.7f
 private val Btn = Color(0xFF313131)         // plus circle, mic circle, model pill
 private val Fg = Color(0xFFF4F3EE)          // bright text
 private val Dim = Color(0xFFA2A29C)         // the effort word in the pill
@@ -726,7 +729,7 @@ fun VoiceComposer(
             .testTag("composer_pill"),
         shape = RoundedCornerShape(26.dp),
         color = Pill,
-        border = BorderStroke(1.dp, PillBorder),
+        border = BorderStroke(COMPOSER_OUTLINE_DP.dp, PillBorder),
     ) {
         if (idle) {
             Box(

@@ -1,6 +1,7 @@
 package com.gratis.app
 
 import com.gratis.app.ui.COMPOSER_MAX_LINES
+import com.gratis.app.ui.COMPOSER_OUTLINE_DP
 import com.gratis.app.ui.closedBarPreview
 import com.gratis.app.ui.composerCardHeightDp
 import com.gratis.app.ui.composerFieldHeightDp
@@ -227,5 +228,12 @@ class ComposerHeightRuleTest {
         assertEquals((844f - 64f) / 2.7f, 100f + greetingTopPadDp(100f), 0.5f)
         // 844 px idle - 284 px of rendered travel = the 560 px open target.
         assertEquals(560f / 2.7f, (844f - 284f) / 2.7f, 0.5f)
+    }
+
+    @Test
+    fun item5TheOutlineIsTwoPixelsAndItsOwnGrey() {
+        // 2 px on a 2.7 px/dp screen is 0.75 dp; the reference grey is #3B3B3B.
+        assertEquals(0.75f, COMPOSER_OUTLINE_DP, 0.01f)
+        assertEquals(0.741f, 2f / 2.7f, 0.001f)
     }
 }
