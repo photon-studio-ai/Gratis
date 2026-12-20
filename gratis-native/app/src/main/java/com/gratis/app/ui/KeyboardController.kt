@@ -18,7 +18,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.SoftwareKeyboardController
 
 /** F2: the single entry point for every keyboard/focus change in the composer. */
-internal interface KeyboardController {
+interface KeyboardController {
     /**
      * @param show true to focus the field and raise the keyboard, false to clear the focus and lower it.
      * @param reason a plain sentence naming the event that asked - carried through so it can be logged.
