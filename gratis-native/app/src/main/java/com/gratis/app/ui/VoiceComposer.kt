@@ -134,10 +134,20 @@ import kotlin.math.pow
 
 // NEUTRAL GREY, measured from the owner's newest correction: no warm or olive tint anywhere.
 private val Pill = Color(0xFF1F1F1F)        // composer card
-private val PillBorder = Color(0xFF3B3B3B)  // item 5: the reference outline, measured #3B3B3B
+internal val PillBorderColour = Color(0xFF3B3B3B)  // item 5: the reference outline, measured #3B3B3B
 
-/** Item 5: the outline is 2 px on the owner's screen = 0.75 dp. */
-internal const val COMPOSER_OUTLINE_DP = 2f / 2.7f
+/**
+ * D4: the outline is 2 px on the owner's screen, converted with the phone's REAL density.
+ *
+ * It used to be written as `2f / 2.7f` = 0.741 dp, and that is the bug he measured: 0.741 dp at 2.75 px
+ * per dp is 2.037 px, so the border straddled a pixel boundary and the renderer painted three rows of
+ * #3B3B3B (he saw three pixel values, 59 59 59). Two rows of border also means the fill underneath is two
+ * px shorter at each edge: 155 - 6 = 149 and 287 - 6 = 281, which is exactly his "now 149 and 281".
+ *
+ * `composerDpFromPx(2f)` is 0.7273 dp = 2.0 px exactly, so the border is two rows and the fills become
+ * 155 - 4 = 151 and 287 - 4 = 283 - his two targets, from the same one constant.
+ */
+internal const val COMPOSER_OUTLINE_DP = 2f / COMPOSER_PX_PER_DP
 
 // ---- THE PX RULE: every number the owner gives is a screen px on his 1080 x 2400 px phone. ----------
 // The phone reports 440 dpi, so Android renders 1 dp = 2.75 px (440 / 160), not the 2.7 the owner uses
@@ -221,12 +231,12 @@ internal const val COMPOSER_PILL_PAD_END_PX = 44f
 /** Item 0: the card's outer left and right margin is 44 px = 16 dp exactly. */
 internal const val COMPOSER_SIDE_INSET_PX = 44f
 /**
- * Item 0: the card's outer bottom edge sits 46 px above the keyboard's top edge, and item 3 asks for
- * 48 px in every frame. One constant has to serve both, so it is 47 px: one px from each of the owner's
- * numbers and inside the 46-48 px band the reference was measured in. Two different constants for one
- * edge would be a second source of truth, which is exactly what made the card float mid-screen before.
+ * D4: the card's outer bottom edge. Item 0 rounded it to 46 px and item 3 to 48 px, and the owner has now
+ * re-stated it in absolute pixels: the card's outer bottom is 1522 and the keyboard's top is 1568, so the
+ * gap is exactly 46 px. The old compromise of 47 px sat outside that reading and left our bottom 3 px high
+ * (his 1516 / 1519 against 1520 / 1522). One constant serves the edge, and it is his measured 46 px.
  */
-internal const val COMPOSER_BOTTOM_GAP_PX = 47f
+internal const val COMPOSER_BOTTOM_GAP_PX = 46f
 
 // ---- ITEM 8: the ICON INK, which is what the owner measures, not the icon's box. -------------------
 // A vector drawable paints its ink inside a 24-unit viewport, and the caller gives it a box in dp. So
@@ -1136,7 +1146,7 @@ fun VoiceComposer(
             .testTag("composer_pill"),
         shape = RoundedCornerShape(composerRadiusDp(visualOpen).dp),
         color = Pill,
-        border = BorderStroke(COMPOSER_OUTLINE_DP.dp, PillBorder),
+        border = BorderStroke(COMPOSER_OUTLINE_DP.dp, PillBorderColour),
     ) {
         if (idle) {
             Box(

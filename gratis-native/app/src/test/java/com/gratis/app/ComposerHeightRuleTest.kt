@@ -375,9 +375,14 @@ class ComposerHeightRuleTest {
 
     @Test
     fun item5TheOutlineIsTwoPixelsAndItsOwnGrey() {
-        // 2 px on a 2.7 px/dp screen is 0.75 dp; the reference grey is #3B3B3B.
-        assertEquals(0.75f, COMPOSER_OUTLINE_DP, 0.01f)
-        assertEquals(0.741f, 2f / 2.7f, 0.001f)
+        // D4: the outline must be TWO PIXELS ON THE SCREEN, and the owner saw three (values 59, 59, 59).
+        // The old constant was 2 / 2.7 = 0.741 dp, which renders 2.037 px and spills onto a third row.
+        // The check is therefore stated in PIXELS through the phone's real density: 0.7273 dp x 2.75 = 2.0.
+        assertEquals(2.0f, COMPOSER_OUTLINE_DP * 2.75f, 0.001f)
+        // ... and it is not the 2.7 arithmetic any more, which was the cause of the third row.
+        assertTrue("the outline may not be the 2.7 dp value again", kotlin.math.abs(COMPOSER_OUTLINE_DP - 2f / 2.7f) > 0.005f)
+        // The reference grey stays #3B3B3B.
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF3B3B3B), com.gratis.app.ui.PillBorderColour)
     }
 
     @Test
@@ -397,13 +402,25 @@ class ComposerHeightRuleTest {
         assertEquals(2.75f, com.gratis.app.ui.COMPOSER_PX_PER_DP, 0.0001f)
         assertEquals(154f, 56f * com.gratis.app.ui.COMPOSER_PX_PER_DP, 0.1f)
         assertEquals(283f, 103f * com.gratis.app.ui.COMPOSER_PX_PER_DP, 0.5f)
-        // The two outer-edge targets: 44 px = 16 dp exactly, and the 47 px clearance = 17.09 dp.
+        // The two outer-edge targets: 44 px = 16 dp exactly, and the D4 clearance of 46 px = 16.727 dp.
         assertEquals(16f, com.gratis.app.ui.composerDpFromPx(com.gratis.app.ui.COMPOSER_SIDE_INSET_PX), 0.01f)
-        assertEquals(17.09f, com.gratis.app.ui.composerDpFromPx(com.gratis.app.ui.COMPOSER_BOTTOM_GAP_PX), 0.01f)
+        assertEquals(16.73f, com.gratis.app.ui.composerDpFromPx(com.gratis.app.ui.COMPOSER_BOTTOM_GAP_PX), 0.01f)
         // The gap may never be written twice: one constant, inside the reference's 46-48 px band.
         assertTrue(
             com.gratis.app.ui.COMPOSER_BOTTOM_GAP_PX >= 46f &&
                 com.gratis.app.ui.COMPOSER_BOTTOM_GAP_PX <= 48f
+        )
+        // D4: THE CARD'S BOTTOM IS ON THE OWNER'S ABSOLUTE PIXELS. He measured the keyboard's top at 1568
+        // and asked for the outer bottom at 1522 (fill bottom 1520 with the card's 2 px outline), i.e. the
+        // 46 px gap above. Ours sat 3 px high (1516 / 1519) on the old 47 px constant, so the two absolute
+        // numbers and the constant are asserted together and cannot drift apart.
+        val keyboardTopPx = 1568f
+        assertEquals("outer bottom px", 1522f, keyboardTopPx - com.gratis.app.ui.COMPOSER_BOTTOM_GAP_PX, 0.001f)
+        assertEquals(
+            "fill bottom px (outer bottom minus the 2 px outline)",
+            1520f,
+            keyboardTopPx - com.gratis.app.ui.COMPOSER_BOTTOM_GAP_PX - 2f,
+            0.001f
         )
     }
 

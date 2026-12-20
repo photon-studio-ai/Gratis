@@ -462,17 +462,43 @@ class ComposerGeometryUiTest {
         return if (top < 0) 0 else bottom - top + 1
     }
 
+    /**
+     * D4 — THE FILL IS THE OUTER HEIGHT MINUS TWO OUTLINES OF TWO PIXELS EACH.
+     *
+     * The owner's numbers: 151 closed and 283 open, where we showed 149 and 281. Both of ours were exactly
+     * 2 px short, and both because the outline was written as `2 / 2.7` = 0.741 dp: at 2.75 px per dp that
+     * renders 2.037 px, so the border spilled onto a THIRD row (he saw the pixel values 59 59 59) and the
+     * #1F1F1F fill lost 3 px at each edge instead of 2. With the outline at exactly 2 px the fills are
+     * 155 - 4 = 151 and 287 - 4 = 283 - his two numbers, from one fix.
+     *
+     * WHAT A ROBOLECTRIC CAPTURE CAN PROVE: the FILL is solid #1F1F1F at a column with no text and no
+     * button, so the rows between the two borders are measurable here and now. The BORDER's own two rows
+     * are asserted in dp arithmetic (ComposerHeightRuleTest.item5): a capture's row count is the renderer's,
+     * not the screen's, and pretending otherwise would be measuring the test, not the phone.
+     */
     @Test
     fun item6TheClosedBarFillIs151PxAndTheOpenOneLineFillIs283Px() {
         setComposer(up = false)
         val bar = capture("composer_pill")
         assertEquals("closed bar outer height px", 155f, bar.height.toFloat(), 1f)
-        assertEquals("closed bar fill height px (outer 155 - 2 x 2 px outline)", 151f, fillHeightPx(bar).toFloat(), 2f)
+        assertEquals(
+            "closed bar fill height px (outer 155 - 2 x 2 px outline)", 151f, fillHeightPx(bar).toFloat(), 2f
+        )
 
         setComposer(up = true)
         val card = capture("composer_pill")
         assertEquals("open one-line outer height px", 287f, card.height.toFloat(), 1f)
-        assertEquals("open one-line fill height px (outer 287 - 2 x 2 px outline)", 283f, fillHeightPx(card).toFloat(), 2f)
+        assertEquals(
+            "open one-line fill height px (outer 287 - 2 x 2 px outline)", 283f, fillHeightPx(card).toFloat(), 2f
+        )
+
+        // The one constant both numbers come from, stated where the fills are: 2 px, not 2.037 px.
+        assertEquals(
+            "the outline is two pixels of the owner's screen",
+            2f,
+            com.gratis.app.ui.COMPOSER_OUTLINE_DP * pxPerDp,
+            0.005f
+        )
     }
 
     // ITEM 7. The three circles are 99 px and sit 28 px from the card's OUTER bottom edge in BOTH states;
