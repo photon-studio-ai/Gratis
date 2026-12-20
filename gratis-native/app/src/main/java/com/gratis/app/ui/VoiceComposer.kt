@@ -142,6 +142,15 @@ internal const val COMPOSER_PX_PER_DP = 2.75f
 /** Turn one of the owner's px targets into the dp value this phone renders at exactly that many px. */
 internal fun composerDpFromPx(px: Float): Float = px / COMPOSER_PX_PER_DP
 
+// ---- ITEM 7: the three circles, 99 px each, 28 px from the card's outer bottom in both states -------
+/** The circles (plus, mic, send / wave disc) and the pill beside them are 99 px tall. */
+internal const val COMPOSER_CIRCLE_PX = 99f
+/** Their clearance from the card's OUTER bottom edge, and - in the closed bar - from its outer top. */
+internal const val COMPOSER_CIRCLE_MARGIN_PX = 28f
+/** 99 px = 36 dp and 28 px = 10.182 dp, so the row is centred in the 155 px closed bar exactly. */
+internal val COMPOSER_CIRCLE_DP: Float = composerDpFromPx(COMPOSER_CIRCLE_PX)
+internal val COMPOSER_CIRCLE_MARGIN_DP: Float = composerDpFromPx(COMPOSER_CIRCLE_MARGIN_PX)
+
 // ---- ITEM 6: the card's two outer heights, in the owner's px, and the line step that is already locked.
 /** The closed bar, outline included, is 155 px tall on the owner's screen. */
 internal const val COMPOSER_CLOSED_HEIGHT_PX = 155f
@@ -941,7 +950,14 @@ fun VoiceComposer(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .padding(start = 10.dp, end = 10.dp, bottom = 9.dp),
+                        // ITEM 7: 28 px above the card's outer bottom edge, which is also 28 px below its
+                        // outer top in the closed bar (155 - 99 - 28), so the row is centred instead of the
+                        // 3 px low it was at 9 dp.
+                        .padding(
+                            start = 10.dp,
+                            end = 10.dp,
+                            bottom = COMPOSER_CIRCLE_MARGIN_DP.dp,
+                        ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     CircleButton(
@@ -1066,7 +1082,8 @@ fun VoiceComposer(
 private fun VoiceModeDisc(onClick: () -> Unit, modifier: Modifier = Modifier) {
     Box(
         modifier
-            .size(36.dp)
+            // ITEM 7: the disc is 99 px, the same circle as the plus and the mic.
+            .size(COMPOSER_CIRCLE_DP.dp)
             .clip(CircleShape)
             .background(DiscWhite)
             .testTag("voice_mode")
@@ -1145,7 +1162,8 @@ private fun ModelChip(label: String, onClick: () -> Unit, enabled: Boolean = tru
 private fun MicCircleButton(onClick: () -> Unit) {
     Box(
         Modifier
-            .size(36.dp)
+            // ITEM 7: 99 px, the same circle as the plus and the disc.
+            .size(COMPOSER_CIRCLE_DP.dp)
             .clip(CircleShape)
             // The reference draws the mic in the same dark circle as the plus, beside the white disc.
             .background(Btn)
@@ -1181,7 +1199,8 @@ private fun CircleButton(
 ) {
     Box(
         Modifier
-            .size(36.dp)
+            // ITEM 7: 99 px, the same circle as the plus, the mic and the disc.
+            .size(COMPOSER_CIRCLE_DP.dp)
             .alpha(if (enabled) 1f else 0.4f)
             .clip(CircleShape)
             .background(if (primary) Fg else if (ghost) Color.Transparent else Btn)

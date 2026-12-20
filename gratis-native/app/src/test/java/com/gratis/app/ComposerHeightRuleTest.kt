@@ -331,4 +331,20 @@ class ComposerHeightRuleTest {
         assertEquals(80.364f, com.gratis.app.ui.COMPOSER_CARD_CHROME_DP, 0.01f)
         assertEquals(66f, com.gratis.app.ui.COMPOSER_LINE_STEP_PX, 0.01f)
     }
+
+    @Test
+    fun item7TheCirclesAre99PxAnd28PxFromBothEdges() {
+        // The owner's circle size and its clearance from the card's outer edges.
+        assertEquals(99f, com.gratis.app.ui.COMPOSER_CIRCLE_PX, 0.01f)
+        assertEquals(36f, com.gratis.app.ui.COMPOSER_CIRCLE_DP, 0.01f)
+        assertEquals(28f, com.gratis.app.ui.COMPOSER_CIRCLE_MARGIN_PX, 0.01f)
+        assertEquals(10.182f, com.gratis.app.ui.COMPOSER_CIRCLE_MARGIN_DP, 0.01f)
+        // THE INVARIANT THAT MAKES THE ROW CENTRED: 28 + 99 + 28 IS the closed bar's 155 px, so the circles
+        // are 28 px from the outer top and 28 px from the outer bottom at the same time.
+        assertEquals(
+            com.gratis.app.ui.COMPOSER_CLOSED_HEIGHT_PX,
+            2f * com.gratis.app.ui.COMPOSER_CIRCLE_MARGIN_PX + com.gratis.app.ui.COMPOSER_CIRCLE_PX,
+            0.01f
+        )
+    }
 }

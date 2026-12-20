@@ -171,4 +171,25 @@ class ComposerGeometryUiTest {
         assertNear(155f / pxPerDp, card.height, "closed bar height dp (155 px)")
         assertNear(155f, card.height * pxPerDp, "closed bar height px")
     }
+
+    // ITEM 7. The three circles are 99 px and sit 28 px from the card's OUTER bottom edge; in the closed
+    // bar that also makes them 28 px from the outer top, i.e. centred. The pill is on the same row.
+    @Test
+    fun item7TheCirclesSit28PxFromBothOuterEdges() {
+        openChatWithOneReply()
+        val card = boundsDp("composer_pill")
+        val plus = boundsDp("attach_file")
+        val mic = boundsDp("mic_input")
+        val disc = boundsDp("voice_mode")
+
+        val circles = listOf("plus" to plus, "mic" to mic, "disc" to disc)
+        for ((label, bounds) in circles) {
+            assertNear(99f / pxPerDp, bounds.height, "$label height dp (99 px)")
+            assertNear(28f / pxPerDp, card.bottom - bounds.bottom, "$label clearance below dp (28 px)")
+            assertNear(28f / pxPerDp, bounds.top - card.top, "$label clearance above dp (28 px)")
+        }
+
+        // The pill sits on the same row as the circles.
+        assertNear(plus.top, boundsDp("model_picker").top, "pill row top dp")
+    }
 }
