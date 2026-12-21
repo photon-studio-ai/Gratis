@@ -1,3 +1,46 @@
+# COMPOSER_DONE — THE COMPOSER IS LOCKED
+
+**This file used to be `COMPOSER_TODO.md`. It is renamed because the list is finished: everything below this
+block is the history of how the composer was built, kept whole and unedited, and the numbers in it are the
+measurements it was built to and proved against.**
+
+The measured constants of the shipped composer, each written as the constant or file that carries it. The
+unit is stated on every line because half of the mistakes in this file's history were unit slips:
+
+| what it is | value (owner's screen px) | where it lives |
+|---|---|---|
+| one line, outer height | **287 px** | `COMPOSER_OPEN_ONE_LINE_PX` (`VoiceComposer.kt`) |
+| each extra line | **+66 px** per extra line | `COMPOSER_LINE_STEP_PX` (`VoiceComposer.kt`) |
+| max lines | **7 lines = 683 px** outer | `COMPOSER_MAX_LINES` (`VoiceComposer.kt`), 287 + 66 x 6 |
+| outline stroke | **2 px** | `COMPOSER_OUTLINE_DP` = `2f / COMPOSER_PX_PER_DP` (`VoiceComposer.kt`) |
+| fill height, closed bar | **151 px** (outer 155) | `COMPOSER_CLOSED_HEIGHT_PX` (`VoiceComposer.kt`) |
+| fill height, open card | **283 px** (outer 287) | `COMPOSER_OPEN_ONE_LINE_PX` (`VoiceComposer.kt`) |
+| greeting logo top, idle / open / closed with text | **844 / 560 / 514 px** | `GREETING_IDLE_LOGO_PX`, `GREETING_OPEN_TRAVEL_DP`, `GREETING_PER_LINE_DP` (`VoiceComposer.kt`, drawn in `ChatScreen.kt`) |
+| open animation | **7 frames at 24 fps** | `COMPOSER_FRAME_MS` = 41.7 (`VoiceComposer.kt`) |
+| caret blink | **12 frames on / 12 frames off at 24 fps = 500 ms on / 500 ms off** | the `delay(500)` toggle in `VoiceComposer.kt` (item 10) |
+
+Every number above is **px on the owner's 1080 x 2400 screen at 440 dpi**, where Android renders
+1 dp = 2.75 px, and each one is reached through `COMPOSER_PX_PER_DP` / `composerDpFromPx()` rather than by
+writing a dp value by hand.
+
+# THE RULE: THE COMPOSER IS LOCKED.
+
+**Do not touch the composer again unless the owner reports a bug WITH A VIDEO.** A written description, a
+single frame, a memory of what it used to look like or an agent's own opinion that something is "off" is not
+a bug report and does not unlock this file. The recording is what proves the cause and what proves the fix.
+
+**Any permitted composer change must pass the type/delete soak test (`ComposerSoakUiTest`) and the tap-grid
+test, and no existing test may be edited, weakened or deleted.** If a test stands in the way of a change, the
+change is wrong or the test is reporting a real defect - in neither case is the test the thing to fix.
+
+**The composer in this build is the "bare composer" — variant B of the four-variant comparison.** Its deleted
+machinery is written down line by line in `REMOVALS.md` (branch `h-b`), and **none of it may be put back
+without the owner's explicit order.**
+
+---
+
+# HISTORY (unchanged, most recent first)
+
 # COMPOSER_TODO — ROUND H DONE: FOUR APKS FROM ONE GREEN RUN (50745119762). E4 STILL OPEN.
 
 ## THE FOUR APKS ARE BUILT — READ THIS FIRST
