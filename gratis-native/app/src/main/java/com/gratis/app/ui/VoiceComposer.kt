@@ -1411,7 +1411,11 @@ fun VoiceComposer(
                         // card and writes it down in dp, and it never consumes the event, so the tap still
                         // reaches the text field underneath and no line of ours touches focus.
                         .pointerInput(Unit) {
-                            val dpPerPx = 1f / density
+                            // `density` HERE IS THE LocalDensity OBJECT, not a number: inside
+                            // pointerInput it did not shadow the composable's local `val density`, so
+                            // `1f / density` was Float divided by a Density and failed to compile (CI
+                            // 50744131467, variant B only). `.density` is the float it needs.
+                            val dpPerPx = 1f / density.density
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                                 DebugLog.add(
