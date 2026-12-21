@@ -14,9 +14,11 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        // VARIANT B (owner's round H, 2026-12-21): the ".b" suffix lets this BARE build install
-        // beside the full app, so the keyboard can be compared side by side on one phone.
-        applicationId = "com.gratis.app.native.b"
+        // LOCK (owner's order 2026-12-21): the bare composer that won the four-APK comparison IS the app now,
+        // so this is the normal id again. The ".b" suffix belonged to the comparison build only; the
+        // experiment branches (h-a, h-b, h-c, h-d) carry their own suffixes and are recorded on the
+        // composer-experiments branch.
+        applicationId = "com.gratis.app.native"
         minSdk = 26
         targetSdk = 35
         versionCode = 1

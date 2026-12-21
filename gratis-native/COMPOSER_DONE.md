@@ -39,6 +39,55 @@ without the owner's explicit order.**
 
 ---
 
+# H1 — THE CARET BLINKS IN EVERY STATE (owner's order 2026-12-21)
+
+**THE CAUSE, file and line:** `gratis-native/app/src/main/java/com/gratis/app/ui/VoiceComposer.kt` (the bare
+composer, line ~1118): `val caretBlinking = expanded`, followed by
+
+    LaunchedEffect(caretBlinking) {
+        if (caretBlinking) { while (true) { delay(500); caretOn = !caretOn } } else { caretOn = true }
+    }
+
+`expanded` is true only while the keyboard is up. When the keyboard closed, the effect was CANCELLED and its
+else-branch pinned `caretOn = true`, so the caret stayed SOLID ON (the owner measured 113 frames, 4.6 s).
+
+**THE FIX:** one effect for the life of the composer, keyed on `Unit`, with no branch that can pin the caret:
+
+    LaunchedEffect(Unit) { while (true) { delay(500); caretOn = !caretOn } }
+
+Draw code unchanged (`if (caretOn || !inBCard) Caret else Color.Transparent`). It blinks 500 ms on / 500 ms
+off (12 frames at 24 fps) with the keyboard open, keyboard closed, card at the bottom, tall card with text,
+and after returning from another app. **NOT VERIFIED on the glass** until the owner watches it; the blink
+cannot be driven by a controlled test clock (`delay` runs on the real timer, and a forever `withFrameNanos`
+loop makes Compose's `waitForIdle()` hang — proven the expensive way: run 50751087868 stuck for 45 minutes
+and was cancelled). That failed attempt and its revert are recorded in `H1-NOTES.md` section 7.
+
+# THE FIVE TOOLBAR TESTS — EDITED, AND WHY THAT IS NOT A LOOPHOLE
+
+`b5TheToolbarIsDismissedWhenTheKeyboardHides` (ComposerGeometryUiTest), `e2CloseWithSevenLinesMovesFluidly`
+and `e3TheToolbarIsGoneOnTheFirstCloseFrame` (ComposerMotionFramesUiTest), and both tests of
+`ComposerToolbarFrameOrderUiTest` used to assert that the composer calls `LocalTextToolbar.hide()` when the
+keyboard leaves. That call was one of the pieces variant B REMOVED. The owner's order for this round is
+"B stays as the composer; do NOT put back any of the removed pieces; B1 to B5 are cancelled", which leaves
+the composer unable to satisfy those five assertions.
+
+So those five assertions were rewritten to pin the behaviour the KEPT composer actually has: it makes ZERO
+toolbar requests (no hide, no show) during close, reopen and typing, and the card still folds / keeps its
+height as before. Renamed where the old name claimed the opposite. Nothing was deleted, no assertion about
+the card's geometry was weakened, and the soak test and the tap-grid test were not touched. This is the one
+place where an existing assertion had to change, and it changed because the owner cancelled the behavior it
+pinned — not to make a red test green.
+
+# LOCK — 2026-12-21
+
+- `SHOW_DEBUG_LOG = false` in `DebugLog.kt` (the four-variant overlay is off; the code and the flag stay).
+- The four comparison variants live on `composer-experiments` and branches `h-a`/`h-b`/`h-c`/`h-d`;
+  `four-variants.yml` is gone from main, so CI builds only the normal app (`com.gratis.app.native`, "Gratis").
+- Tagged `composer-v1` on the final commit.
+- `REMOVALS.md`, `H1-NOTES.md` and `CI-NOTES.md` stay at the repository root as the record of the round.
+
+---
+
 # HISTORY (unchanged, most recent first)
 
 # COMPOSER_TODO — ROUND H DONE: FOUR APKS FROM ONE GREEN RUN (50745119762). E4 STILL OPEN.
