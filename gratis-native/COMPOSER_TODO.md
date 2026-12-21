@@ -1,4 +1,59 @@
-# COMPOSER_TODO — G1 FIXED, G2 E1+E2 FIXED (CI 50727854427 green, APK gratis-native-184). E4 STILL OPEN.
+# COMPOSER_TODO — ROUND H: FOUR TEST APKS FROM ONE CI RUN (50743493353). E4 STILL OPEN.
+
+## ROUND H — STOP GUESSING, COMPARE FOUR BUILDS (owner's order, 2026-12-21)
+
+**THE METHOD:** the owner stopped the guess-fix loop. Instead of another theory about the flicker, four APKs
+are built from ONE CI run so he can find the cause by comparing them on his own phone. Main's default app is
+unchanged — every variant lives on its own branch, in its own worktree, and is never merged into main.
+
+**WHAT CAME FIRST:** `DebugLog` (`6c37fee`), written before any variant started: `object DebugLog` with
+`add(tag, detail)` and a `BoxScope.DebugOverlay()` composable — top-left, 9 sp white on 60 % black, last 10
+lines, ms since first event. It is dead code on main on purpose, so main's app cannot change because of it.
+Two limits are built in and commented: an `align(TopStart)` Column is not a hit target (touches pass through),
+and it overlays rather than measures beside content (no sibling moves).
+
+**THE FIVE BRANCHES, all pushed, none merged into main:**
+
+| variant | branch | what it is | why it is in the comparison |
+|---|---|---|---|
+| **A** lastgood | `h-a` | `ea63a6d` (E3) + overlay only | the last build BEFORE any G1 work. CI **50665381329** on that exact commit produced `gratis-native-182`, so this is the recording-1000433530 build. If A flickers, the flicker is old; if only main flickers, G1/G2 introduced it. |
+| **B** bare-composer | `h-b` | main with every focus/keyboard/gesture/toolbar mechanism deleted, the look kept | if B still flickers with all our machinery gone, our machinery is innocent |
+| **C** minimal | `h-c` | a separate debug screen: dark page, ONE `BasicTextField` in an `imePadding()` box, nothing else | if C flickers, the platform is at fault, not the composer |
+| **D** edittext | `h-d` | same screen as C but an `android.widget.EditText` in `AndroidView` | if D is clean and C is not, Compose's text field is the suspect |
+
+**EVERY VARIANT:** its own `applicationId` suffix (`.a` `.b` `.c` `.d`) and launcher name (`Gratis A`…`D`) so
+all four install side by side; the same five log events (FOCUS gained/lost, KEYBOARD show/hide with reason,
+TEXTFIELD created/disposed, TAP x,y in dp, BACK pressed).
+
+**B'S REMOVALS are written down line by line** in `REMOVALS.md` (21 rows) so it is visible exactly what was
+taken out and what was kept on purpose. The one non-obvious KEEP is `.padding(bottom = navBarOnlyDp)`: it is
+the static gesture-bar height, not keyboard machinery, and without it the card would sit under the gesture bar
+and "the card moved" would have a second unrelated cause.
+
+**THE CI WORKFLOW** (`.github/workflows/four-variants.yml`, manual dispatch only) is a **matrix with
+`fail-fast: false`**, one job per variant, each fetching its own branch into its own worktree, converting the
+gitignored fonts inside it, building `assembleDebug`, and uploading its own artifact `apk-<letter>`. A final
+`collect` job (`needs` + `if: always()`) merges them into one artifact. A loop was rejected on purpose: one
+broken variant would have cost the owner all four APKs, and nothing can be compiled on this phone to check
+first.
+
+**THE WORK: mostly mine, and that is worth recording honestly.** The five parallel subagents were started in
+their own worktrees as ordered. Results: C and D and the CI workflow delivered their commits. **A was
+complete.** **B was cut off mid-edit with nothing committed**, and its share was finished by the main agent:
+the dangling `fieldFocused` reference (a real compile error), six unused imports, the missing
+`awaitEachGesture`/`awaitFirstDown` imports (another real compile error the static checker cannot see), the
+restored navigation-bar padding, the variant id, the launcher name, the overlay wiring, the BACK log and
+`REMOVALS.md`. C and D were both missing the owner's BACK log and D was missing the KEYBOARD log; both were
+fixed by the main agent, using `onBackPressed()` + `super` so the gesture still does exactly what it did.
+
+**PROOF STATUS, STATED PLAINLY:** `check-kotlin.py` reports `0 problems` on all five branches, and that is
+the ONLY proof that exists for these four builds — the phone has no JDK, so **none of the four has ever been
+compiled**. The first honest compile of all four is CI run **50743493353**. If a variant fails to compile,
+its job goes red and the other three still upload — that is exactly what `fail-fast: false` is for.
+
+**E4 remains OPEN and untouched this round**, as ordered: its constant is already the correct 46 px and the
+extra 2–4 px the owner reads is somewhere else in the open-state layout, so subtracting 4 would hide the real
+source.
 
 ## G1 — A TAP IN THE MIDDLE OF THE TEXT RESTARTED THE KEYBOARD. FIXED `9a3b130`.
 
