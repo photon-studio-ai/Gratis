@@ -14,7 +14,9 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.gratis.app.native"
+        // VARIANT B (owner's round H, 2026-12-21): the ".b" suffix lets this BARE build install
+        // beside the full app, so the keyboard can be compared side by side on one phone.
+        applicationId = "com.gratis.app.native.b"
         minSdk = 26
         targetSdk = 35
         versionCode = 1

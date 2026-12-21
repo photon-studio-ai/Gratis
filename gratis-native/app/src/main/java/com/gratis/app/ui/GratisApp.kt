@@ -692,7 +692,10 @@ fun GratisApp(
         val confirmTitle = chats.firstOrNull { it.id == selectedChatId }?.title?.takeIf { it.isNotBlank() }
         // AlertDialog answered the system Back press by dismissing; an in-page overlay has to ask for that
         // itself, or cancelling by Back would silently stop working.
-        BackHandler { confirmDeleteCurrentChat = false }
+        BackHandler {
+            DebugLog.add("BACK pressed")
+            confirmDeleteCurrentChat = false
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
