@@ -24,6 +24,17 @@ import com.gratis.app.ui.theme.GratisTheme
 // unchanged.
 class MainActivity : ComponentActivity() {
 
+    // BACK, LOGGED WITHOUT CHANGING WHAT BACK DOES. This screen registers no BackHandler, so Back finishes
+    // the Activity - and that must stay true, or the log would be measuring itself. Overriding the deprecated
+    // onBackPressed() is the one hook that runs on the same path and then continues to super, so the system
+    // action is byte-for-byte what it was; it only means we can see the moment in the overlay.
+    @Suppress("DEPRECATION")
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        DebugLog.add("BACK pressed")
+        super.onBackPressed()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
