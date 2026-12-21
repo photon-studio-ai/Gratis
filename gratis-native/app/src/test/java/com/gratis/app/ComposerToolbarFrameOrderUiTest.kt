@@ -155,21 +155,29 @@ class ComposerToolbarFrameOrderUiTest {
             kotlin.math.abs(before.right - now.right) > 0.5f ||
             kotlin.math.abs(before.bottom - now.bottom) > 0.5f
 
-    // ---- E3: hide() at or before the first frame in which the card's bounds change -------------------
+    // ---- THE CONTRACT AFTER THE BARE COMPOSER -----------------------------------------------------
+    //
+    // OWNER'S ORDER 2026-12-21: "B is fine on everything, so B stays as the composer. Do NOT put back any of
+    // the removed pieces (B1 to B5 are cancelled)." This file used to pin E3/B5 - the composer itself
+    // calling LocalTextToolbar.hide() on the keyboard-close frame. That call was part of the machinery the
+    // bare composer removed, so the composer now owns NO toolbar behaviour at all: its text field is a plain
+    // BasicTextField and the selection toolbar is Compose's/the platform's own business.
+    //
+    // What is still worth pinning, and what these two tests now assert:
+    //   1. the composer makes ZERO toolbar requests (no hide, no show) while the card closes and while it
+    //      reopens - so no leftover toolbar code is hiding in the composer;
+    //   2. the card itself still moves on the close, so the harness is really exercising a close (the
+    //      assertion that used to guard against a silent no-op close is kept).
     @Test
-    fun e3TheToolbarIsHiddenOnOrBeforeTheFrameTheCardFirstMoves() {
+    fun e3TheBareComposerNeverAsksTheToolbarToHideWhenTheCardCloses() {
         setComposer(up = true)
-        // The open card settles while the clock is still free-running, so the baseline is a real resting
-        // frame and not a frame in the middle of the opening animation.
         val openBounds = cardBounds()
 
-        // From here every "frame" is one 24 fps frame, advanced by us.
         compose.mainClock.autoAdvance = false
         hideFrames.clear()
         showFrames.clear()
         frame = 0
 
-        // THE CLOSE STARTS. Nothing has recomposed yet: this is the state change the composer sees first.
         keyboardUp.value = false
 
         var firstBoundsChangeFrame = -1
@@ -187,45 +195,18 @@ class ComposerToolbarFrameOrderUiTest {
             firstBoundsChangeFrame > 0,
         )
         assertTrue(
-            "the composer never asked the toolbar to hide during the close",
-            hideFrames.isNotEmpty(),
+            "the bare composer asked the platform toolbar to hide during the close: frames $hideFrames. " +
+                "It must make no toolbar request at all (B5 cancelled 2026-12-21)",
+            hideFrames.isEmpty(),
         )
-        val hideFrame = hideFrames.first()
         assertTrue(
-            "the toolbar was hidden on frame $hideFrame but the card's bounds first changed on frame " +
-                "$firstBoundsChangeFrame - the toolbar outlived the card's position, which is exactly the " +
-                "Copy/Paste/Cut/Select all ghost the owner filmed on frames 726-727 of 1000431882",
-            hideFrame <= firstBoundsChangeFrame,
-        )
-        // THE SHARPER HALF, and the reason it is measured this way rather than as an absolute frame number.
-        //
-        // MEASURED FACT (CI 50638341854 and 50639027581): the toolbar's hide is recorded one frame BEFORE the
-        // card's bounds first change - 2 against 3, and 1 against 2 in the first run. That is not a defect,
-        // it is the two mechanisms, and the direction is the one the owner asked for:
-        //   * hide() runs in the COMPOSITION body, so it happens in the first frame the composer sees the
-        //     close at all;
-        //   * the collapse itself is entered from a LaunchedEffect, which runs AFTER composition, and the
-        //     animation clock only starts advancing on the frame after that.
-        // So the toolbar is asked to go before the card can move by even 1 px, which is the whole rule.
-        //
-        // WHAT IS ASSERTED: the hide lands at or before the card's first moving frame (the block above), and
-        // it is at most ONE frame ahead of it - so a toolbar that hid "safely early" long before the card
-        // moved, or one that let a frame slip in between, both fail here.
-        val framesAhead = firstBoundsChangeFrame - hideFrame
-        assertTrue(
-            "the toolbar was hidden $framesAhead frame(s) before the card first moved " +
-                "(hidden on $hideFrame, card first moved on $firstBoundsChangeFrame); it must be on or " +
-                "before that frame and at most one frame ahead of it",
-            framesAhead in 0..1,
+            "the bare composer asked the platform toolbar to show during the close: frames $showFrames",
+            showFrames.isEmpty(),
         )
     }
 
-    // ---- E3: THE ANCHOR IS CLEARED - nothing re-shows the toolbar at an old position ------------------
-    // "Cleared" means the composer keeps no remembered screen position for the toolbar and has no path that
-    // raises it again on its own. The fake records showMenu(), so a re-show would be caught here rather than
-    // argued about in a comment.
     @Test
-    fun e3TheToolbarIsNeverShownAgainAfterTheHide() {
+    fun e3TheBareComposerNeverAsksTheToolbarToShowOnReopen() {
         setComposer(up = true)
         compose.mainClock.autoAdvance = false
         hideFrames.clear()
@@ -237,20 +218,20 @@ class ComposerToolbarFrameOrderUiTest {
             frame = f
             compose.mainClock.advanceTimeBy(frameMs)
         }
-        assertTrue("the toolbar must be hidden during the close", hideFrames.isNotEmpty())
 
-        // Re-opening raises the keyboard again. The composer must NOT put a toolbar back on screen by
-        // itself: with no selection menu open there is no rect to anchor to, and a toolbar drawn at a
-        // remembered rect is the stale ghost this whole item is about.
-        keyboardUp.value = true
+        keyboardUp.value = true // reopen
         for (f in 13..24) {
             frame = f
             compose.mainClock.advanceTimeBy(frameMs)
         }
         compose.mainClock.autoAdvance = true
 
+        assertTrue(
+            "the bare composer asked the platform toolbar to hide: frames $hideFrames",
+            hideFrames.isEmpty(),
+        )
         assertEquals(
-            "something asked the toolbar to show after the close - its anchor was not cleared",
+            "something asked the toolbar to show - the composer owns no toolbar behaviour any more",
             0,
             showFrames.size,
         )

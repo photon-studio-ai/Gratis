@@ -354,8 +354,13 @@ class ComposerGeometryUiTest {
     // screen position while the card slid down underneath it and covered the text (his frames 597-601). The
     // platform toolbar is a CompositionLocal, so a fake one is installed here and the composer's requests are
     // recorded: hiding the keyboard must hide it, and the card must fold on the same event.
+    // OWNER'S ORDER 2026-12-21: "B is fine on everything, so B stays as the composer. Do NOT put back any
+    // of the removed pieces (B1 to B5 are cancelled)." The old B5 behaviour - the composer itself telling
+    // the platform selection toolbar to hide when the keyboard leaves - was part of the machinery the bare
+    // composer removed. This test therefore pins what the KEPT composer does instead: it never touches the
+    // platform toolbar (no hide, no show) and the card still folds to the 155 px bar on that same event.
     @Test
-    fun b5TheToolbarIsDismissedWhenTheKeyboardHides() {
+    fun b5TheComposerLeavesThePlatformToolbarAloneAndTheCardStillFolds() {
         val hides = mutableListOf<Int>()
         if (!contentSet) {
             contentSet = true
@@ -397,11 +402,16 @@ class ComposerGeometryUiTest {
         compose.waitForIdle()
         val before = hides.size
 
-        // The keyboard leaves: the composer must ask the toolbar to hide, on that same event.
+        // The keyboard leaves. The bare composer owns no selection toolbar: it must ask the platform
+        // toolbar for NOTHING, and the card must still fold on the same event.
         keyboardUp.value = false
         compose.waitForIdle()
 
-        assertTrue("the composer never asked the toolbar to hide: $hides", hides.size > before)
+        assertEquals(
+            "the composer must not ask the platform toolbar to hide any more - the selection toolbar is the " +
+                "platform's own business now (B5 cancelled by the owner 2026-12-21): $hides",
+            before, hides.size
+        )
         assertEquals("the card did not fold on the same event", 155f, boundsDp("composer_pill").height * pxPerDp, 2f)
     }
     // ITEM 0. The card's OUTER edges: 44 px at the sides (16 dp exactly) and 47 px of clearance underneath
