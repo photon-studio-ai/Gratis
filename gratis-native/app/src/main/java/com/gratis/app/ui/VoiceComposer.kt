@@ -66,10 +66,12 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowUpward
@@ -117,6 +119,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -180,6 +184,16 @@ internal const val COMPOSER_CARET_HEIGHT_PX = 66f
 /** Its left edge is 0.75 px left of the words' origin, which is x 80 of the screen in the open card. */
 internal const val COMPOSER_CARET_LEFT_OFFSET_PX = -0.75f
 internal val Caret = Color(0xFFEDEDED)
+
+/**
+ * P1: THE CARET'S DRAWN RECT, for the P1 tests only.
+ *
+ * The caret is a `drawRect` inside a `Canvas`, so there is no node whose text or colour a Compose test can
+ * read. This semantics key publishes the rect the bar is actually drawn at, in the field's VIEWPORT
+ * coordinates (the text's own position minus the scroll), so a test can assert that the caret follows the
+ * text, the cursor index and a finger scroll. It draws nothing and takes no space.
+ */
+internal val ComposerCaretRectKey = SemanticsPropertyKey<Rect>("ComposerCaretRect")
 
 // ---- C1: the caret's solid-then-blink rule ---------------------------------------------------------
 /** How long the caret stays SOLID after the last keystroke, Backspace, Enter, paste, tap, cursor move or selection change. */
@@ -976,7 +990,16 @@ fun VoiceComposer(
         currentOnHasText(text.isNotEmpty())
     }
     // The layout of the last text pass, so the caret can be placed on the cursor's own line.
+    // P1: NOT used by the caret any more - it is written during the field's MEASURE pass and the caret's draw
+    // read it one frame late (the owner's frames 1014-1068). The caret is derived from a layout measured in
+    // composition below; this state is kept because removing it is outside P1's scope.
     var textLayout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
+    // P1: THE FIELD'S OWN VERTICAL SCROLL, OURS. The field's internal `TextFieldScrollerPosition` is not
+    // exposed by the TextFieldValue API, so the caret could not know where the text really sat: its formula
+    // assumed "the cursor is on the bottom line". With `Modifier.verticalScroll(textScroll)` on the field the
+    // offset is a value we read, the caret can be drawn inside the scrolled content, and a finger scroll moves
+    // the text AND the caret together.
+    val textScroll = rememberScrollState()
     // B2: the width the field really has, so wrapped lines are counted exactly as the field lays them out.
     var fieldWidthPx by remember { mutableStateOf(0) }
     var live by remember { mutableStateOf("") }
@@ -1146,7 +1169,8 @@ fun VoiceComposer(
     // (the selection does not change, so the key alone would not restart the blink).
     var caretTapTick by remember { mutableStateOf(0) }
     val lastCaretEventAtMs = remember { longArrayOf(0L) }
-    val caretLogKey = remember { longArrayOf(-1L, -1L, -1L, -1L, -1L, -1L) }
+    // P1: seven slots - on/off, x, y, cursor index, scroll, text length, last event time.
+    val caretLogKey = remember { longArrayOf(-1L, -1L, -1L, -1L, -1L, -1L, -1L) }
     LaunchedEffect(fieldValue.text, fieldValue.selection, caretTapTick) {
         lastCaretEventAtMs[0] = SystemClock.uptimeMillis()
         caretOn = true
@@ -1314,6 +1338,24 @@ fun VoiceComposer(
         lastCountedText = text
     }
     LaunchedEffect(textLineCount) { onTextLines(textLineCount) }
+    // P1: THE CARET'S LAYOUT, MEASURED IN COMPOSITION FROM THE CURRENT TEXT AND WIDTH.
+    //
+    // WHY NOT THE FIELD'S `onTextLayout`: that callback runs inside the field's MEASURE pass, and the caret's
+    // draw read the state it writes one frame late - the owner's frames 1014-1068, where 7 short lines "Hi"
+    // were on screen while the caret still sat at x 276 px, the end of the long line that had just been
+    // deleted. A layout measured here is recomputed whenever the TEXT or the WIDTH changes, i.e. before the
+    // draw that follows the same recomposition, so there is no frame in which the caret can use an old one.
+    //
+    // `maxLines` is unbounded here on purpose: the caret must be placeable on ANY line of the text, not only
+    // on the seven that fit the viewport.
+    val caretLayout = remember(text, fieldWidthPx, lineHeightDp) {
+        textMeasurer.measure(
+            text = AnnotatedString(text),
+            style = composerTextStyle,
+            maxLines = Int.MAX_VALUE,
+            constraints = Constraints(maxWidth = fieldWidthPx.coerceAtLeast(1)),
+        )
+    }
     // D1 STEP 0: the per-key log the owner asked for. It prints the line count, the CONTENT height (the
     // field the text really needs, unclamped) and the card TARGET, so the phone's recording can be read
     // against three numbers instead of guessed at. It is a log, never a measurement of what we drew.
@@ -1520,7 +1562,14 @@ fun VoiceComposer(
                             // B2: NEVER flips between states. It used to switch to 1 when the card closed,
                             // and that flip is what snapped the card from the tall size straight to the
                             // State A row in one frame when the text was deleted.
-                            maxLines = COMPOSER_MAX_LINES,
+                            //
+                            // P1: THE FIELD IS NO LONGER HEIGHT-CLAMPED HERE. `maxLines` only fed the field's
+                            // own `heightInLines`, and that clamp was what made the TEXT scroll inside the
+                            // field with an offset the composer could not read. The composer still owns the
+                            // card's height (7 lines max, `cardLines`); the field now lays the whole text out
+                            // and OUR `Modifier.verticalScroll(textScroll)` scrolls it, so the caret can be
+                            // drawn in the same coordinate space as the words.
+                            maxLines = Int.MAX_VALUE,
                             keyboardOptions = KeyboardOptions(
                                 capitalization = KeyboardCapitalization.Sentences,
                                 imeAction = ImeAction.Default
@@ -1532,12 +1581,19 @@ fun VoiceComposer(
                             },
                             modifier = Modifier
                                 .fillMaxSize()
+                                // The size/tag/focus modifiers stay OUTSIDE the scroll on purpose: the
+                                // "chat_composer" node keeps the VIEWPORT's bounds (the field's 44.5 px top and
+                                // its width), which the soak tests measure.
                                 .onSizeChanged { if (it.width != fieldWidthPx) fieldWidthPx = it.width }
                                 // VARIANT B: `.focusRequester(focusRequester)` is GONE - nothing in this file
                                 // ever calls requestFocus(). What stays is a LOG ONLY observer: it records the
                                 // focus change and changes nothing, so the flicker can be timed against it.
                                 .onFocusChanged { DebugLog.add(if (it.isFocused) "FOCUS gained" else "FOCUS lost") }
-                                .testTag("chat_composer"),
+                                .testTag("chat_composer")
+                                // P1: OUR OWN VERTICAL SCROLL. Inside it, the text and the caret Canvas share
+                                // one coordinate space, so a finger scroll moves the words AND the caret, and
+                                // the field's cursor bring-into-view scrolls this same state while typing.
+                                .verticalScroll(textScroll),
                             decorationBox = { inner ->
                                 // B2: the field is exactly as tall as the text it holds and its own text is
                                 // laid out from the top, so the words are top-aligned without this box having to
@@ -1552,12 +1608,39 @@ fun VoiceComposer(
                                 // first line's offset to the card's own pad at EVERY line count - it is the one
                                 // number that may never move - and the caret then needs no scroll correction
                                 // while the text fits, because line N is simply drawn at N - 1 line steps.
-                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopStart) {
+                                // P1: THE BOX KEEPS THE VIEWPORT'S HEIGHT AS ITS FLOOR. Inside the scroll it
+                                // is measured with an UNBOUNDED height, so `fillMaxSize` would have made it as
+                                // tall as the text only - and the placeholder's 77.5 px centre (item 9) moved
+                                // up by half of the 3 px difference between one line box and the text's own
+                                // line height. `heightIn(min = the field's height)` restores the floor while
+                                // still letting a longer text make the box (and the scroll content) taller.
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(
+                                            min = composerFieldHeightDp(
+                                                if (inBCard) cardLines else 1,
+                                                lineHeightDp,
+                                            ).dp,
+                                        ),
+                                    contentAlignment = Alignment.TopStart,
+                                ) {
                                     if (text.isEmpty()) {
                                         // D3: the placeholder KEEPS item 9's 77.5 px vertical centre. The row
                                         // around it is top-aligned now, so the centring it used to inherit is
                                         // stated here, on its own box, instead of moving every typed line.
-                                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+                                        //
+                                        // P1: THE PLACEHOLDER'S BOX KEEPS THE FIELD'S HEIGHT. Inside the scroll
+                                        // this Box is measured with an unbounded height, and a `fillMaxSize`
+                                        // box would then be as tall as the placeholder's own line (63 px) instead
+                                        // of the field's one 66 px line box - the centre moved from 77.5 to
+                                        // 76 px, which `item9TheWordsSitAtX212ClosedAndX82Open` caught.
+                                        Box(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = composerFieldHeightDp(1, lineHeightDp).dp),
+                                            contentAlignment = Alignment.CenterStart,
+                                        ) {
                                         Text(
                                             // Item 9 owns this line's vertical centre (77.5 px), so the
                                             // placeholder keeps its own single-line style. B1 is about the
@@ -1575,45 +1658,86 @@ fun VoiceComposer(
                                     Box(Modifier.fillMaxSize()) { inner() }
                                     // ITEM 10: THE CARET. 5 x 66 px of #EDEDED, placed on the line where the
                                     // text ENDS, inside the visible viewport, and always above the bottom row.
-                                    // B3: its top is the layout's own cursor top, so the scroll and the caret
-                                    // can never disagree - that disagreement is what drew it 215 px below the
-                                    // words. In the closed bar it sits at the words' origin and is always on.
-                                    Canvas(Modifier.fillMaxSize().testTag("composer_caret")) {
-                                        val barW = composerDpFromPx(COMPOSER_CARET_PX).dp.toPx()
-                                        val barH = composerDpFromPx(COMPOSER_CARET_HEIGHT_PX).dp.toPx()
-                                        val shift = composerDpFromPx(COMPOSER_CARET_LEFT_OFFSET_PX).dp.toPx()
-                                        val layout = textLayout
-                                        val caretIndex = fieldValue.selection.end.coerceIn(0, fieldValue.text.length)
-                                        val cursor = layout?.getCursorRect(caretIndex)
-                                        // B3: the caret's own LINE and that line's top, so the bar follows the
-                                        // line where the text ends instead of the field's scroll position.
-                                        val caretLine = layout?.getLineForOffset(caretIndex) ?: 0
-                                        val lineStepPx = with(density) { COMPOSER_LINE_HEIGHT_DP.sp.toPx() }
-                                        val left = (if (inBCard && cursor != null) cursor.left else 0f) + shift
-                                        val top = if (inBCard && cursor != null && layout != null) {
-                                            composerCaretTopPx(
-                                                caretLineTopPx = layout.getLineTop(caretLine).toFloat(),
-                                                caretLine = caretLine,
-                                                lineHeightPx = lineStepPx,
-                                                viewportPx = size.height,
-                                                caretPx = barH,
-                                            )
-                                        } else {
-                                            0f
-                                        }
+                                    // In the closed bar it sits at the words' origin and is always on.
+                                    //
+                                    // P1: THE POSITION IS RECOMPUTED FROM THE CURRENT LAYOUT, EVERY TIME THE
+                                    // TEXT, THE CURSOR, THE WIDTH OR THE SCROLL CHANGES. `caretLayout` is
+                                    // measured in composition from the CURRENT text and the CURRENT field width
+                                    // (line ~1338), NOT from the field's measure-phase `onTextLayout` state, so
+                                    // there is no frame that can draw the caret with an old layout - the old
+                                    // code's x 276 px after the owner deleted his long line. The Canvas lives
+                                    // INSIDE `Modifier.verticalScroll(textScroll)`, so its coordinates are the
+                                    // TEXT's coordinates: the bar is drawn at the cursor line's own top and the
+                                    // scroll moves it together with the words. When the cursor's line leaves the
+                                    // viewport the bar is simply drawn outside the viewport and clipped away, and
+                                    // it comes back with the line.
+                                    // The index is coerced against the text the layout was measured from
+                                    // (`text`), never against `fieldValue` - the two can differ for one frame
+                                    // while an external change is synced, and getCursorRect requires the offset
+                                    // to be inside the layout it is asked about.
+                                    val caretIndex = fieldValue.selection.end.coerceIn(0, text.length)
+                                    val caretCursor = caretLayout.getCursorRect(caretIndex)
+                                    val caretLine = caretLayout.getLineForOffset(caretIndex)
+                                    val caretLineTopPx = caretLayout.getLineTop(caretLine).toFloat()
+                                    val caretBarWPx = with(density) { composerDpFromPx(COMPOSER_CARET_PX).dp.toPx() }
+                                    val caretBarHPx = with(density) { composerDpFromPx(COMPOSER_CARET_HEIGHT_PX).dp.toPx() }
+                                    val caretShiftPx =
+                                        with(density) { composerDpFromPx(COMPOSER_CARET_LEFT_OFFSET_PX).dp.toPx() }
+                                    val caretLeftPx = (if (inBCard) caretCursor.left else 0f) + caretShiftPx
+                                    val caretTopPx = if (inBCard) caretLineTopPx else 0f
+                                    val caretViewportHeightPx = with(density) {
+                                        composerFieldHeightDp(if (inBCard) cardLines else 1, lineHeightDp).dp.toPx()
+                                    }
+                                    Canvas(
+                                        Modifier
+                                            // `matchParentSize` and not `fillMaxSize`: this Box is measured
+                                            // with an UNBOUNDED height inside the scroll, and a
+                                            // `fillMaxSize` Canvas would take the unbounded minimum - zero -
+                                            // and draw nothing. `matchParentSize` gives the Canvas the Box's
+                                            // own height (the whole text's height), which is what the caret's
+                                            // content coordinates are in.
+                                            .matchParentSize()
+                                            .testTag("composer_caret")
+                                            // P1: the drawn caret's rect, in the VIEWPORT's coordinates (the
+                                            // content position minus the scroll), published for the P1 tests.
+                                            // Semantics only: it draws nothing and takes no space.
+                                            .semantics {
+                                                this[ComposerCaretRectKey] = Rect(
+                                                    caretLeftPx,
+                                                    caretTopPx - textScroll.value,
+                                                    caretLeftPx + caretBarWPx,
+                                                    caretTopPx + caretBarHPx - textScroll.value,
+                                                )
+                                            }
+                                    ) {
                                         if (DebugLog.SHOW_DEBUG_LOG) {
-                                            val visible = caretOn || !inBCard
+                                            val scrollPx = textScroll.value
+                                            val caretVisible = !inBCard ||
+                                                (caretTopPx + caretBarHPx > scrollPx &&
+                                                    caretTopPx < scrollPx + caretViewportHeightPx)
+                                            val on = caretOn || !inBCard
                                             val now = SystemClock.uptimeMillis()
-                                            val key = longArrayOf(if (visible) 1L else 0L, left.toLong(), top.toLong(), caretIndex.toLong(), fieldValue.text.length.toLong(), lastCaretEventAtMs[0])
+                                            val key = longArrayOf(
+                                                if (on) 1L else 0L, caretLeftPx.toLong(), caretTopPx.toLong(),
+                                                caretIndex.toLong(), scrollPx.toLong(),
+                                                fieldValue.text.length.toLong(), lastCaretEventAtMs[0],
+                                            )
                                             if (!key.contentEquals(caretLogKey)) {
                                                 key.copyInto(caretLogKey)
-                                                DebugLog.add("CARET", "x=${left.toInt()} y=${top.toInt()} on=$visible lastEdit=${lastCaretEventAtMs[0]} age=${now - lastCaretEventAtMs[0]}ms")
+                                                DebugLog.add(
+                                                    "CARET",
+                                                    "index=$caretIndex x=${caretLeftPx.toInt()} " +
+                                                        "y=${caretTopPx.toInt()} scroll=${scrollPx.toInt()} " +
+                                                        "on=$on visible=$caretVisible " +
+                                                        "lastEdit=${lastCaretEventAtMs[0]} " +
+                                                        "age=${now - lastCaretEventAtMs[0]}ms"
+                                                )
                                             }
                                         }
                                         drawRect(
                                             color = if (caretOn || !inBCard) Caret else Color.Transparent,
-                                            topLeft = Offset(left, top),
-                                            size = Size(barW, barH),
+                                            topLeft = Offset(caretLeftPx, caretTopPx),
+                                            size = Size(caretBarWPx, caretBarHPx),
                                         )
                                     }
                                 }
