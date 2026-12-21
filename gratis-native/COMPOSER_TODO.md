@@ -1,4 +1,35 @@
-# COMPOSER_TODO — ROUND H: FOUR TEST APKS FROM ONE CI RUN (50743493353). E4 STILL OPEN.
+# COMPOSER_TODO — ROUND H DONE: FOUR APKS FROM ONE GREEN RUN (50745119762). E4 STILL OPEN.
+
+## THE FOUR APKS ARE BUILT — READ THIS FIRST
+
+**GREEN RUN 50745119762** on main `58acc46`, ALL FOUR VARIANTS SUCCEEDED, one artifact **`gratis-four-variants`
+(64.5 MB)**, each APK 17,431,163 bytes:
+
+| APK | package | launcher name | commit |
+|---|---|---|---|
+| `gratis-A-lastgood.apk` | `com.gratis.app.native.a` | Gratis A | `2c52050` on branch `h-a` |
+| `gratis-B-bare-composer.apk` | `com.gratis.app.native.b` | Gratis B | `62e40a5` on branch `h-b` |
+| `gratis-C-minimal.apk` | `com.gratis.app.native.c` | Gratis C | `eb03826` on branch `h-c` |
+| `gratis-D-edittext.apk` | `com.gratis.app.native.d` | Gratis D | `50997c6` on branch `h-d` |
+
+**VERIFIED BY ME, NOT ASSUMED:** the artifact was downloaded, unzipped, and each APK's binary
+`AndroidManifest.xml`/`resources.arsc` decoded — the four package ids really are `.a` `.b` `.c` `.d` and the
+four labels really are "Gratis A"…"Gratis D", so all four install side by side. The four SHA-256 hashes differ,
+so these are four different builds, not one file copied four times.
+
+**TWO COMPILE FAILURES ON THE WAY, both mine, both recorded rather than hidden:**
+1. **Run 50743493353 — ALL FOUR failed on one shared line**: `DebugLog.DebugOverlay()` was written as a member
+   extension of the `DebugLog` object, which Kotlin cannot resolve that way (`Unresolved reference`). Fixed by
+   making `DebugOverlay` a **top-level** `@Composable fun BoxScope.DebugOverlay()` on main (`58acc46`) and on
+   all four branches. This is precisely the error `check-kotlin.py` cannot catch, because it does not type-check.
+2. **Run 50744131467 — only B failed**, on my own tap logger: `1f / density` divided a Float by the `Density`
+   OBJECT. `A`, `C`, `D` were green in that run and uploaded; B was fixed to `1f / density.density` (`62e40a5`).
+   The matrix earned its keep here — three APKs survived a fourth variant's failure exactly as designed.
+
+**MY OWN EDITING MISTAKES, declared:** while fixing (1) I damaged `DebugLog.kt` twice with careless scripted
+edits — the second time the `add()` signature was destroyed. Both were caught by re-reading the file, and the
+file was finally rewritten from scratch rather than patched again. No broken file was ever committed.
+
 
 ## ROUND H — STOP GUESSING, COMPARE FOUR BUILDS (owner's order, 2026-12-21)
 
