@@ -1,5 +1,61 @@
 # COMPOSER_DONE — THE COMPOSER IS LOCKED
 
+## S1 — THE BOX DOES NOT FOLLOW THE CURSOR (recording 1000438894; STEP 0 written BEFORE the fix)
+
+**THE OWNER'S MEASUREMENT:** the card reaches its seven-line maximum at frame 325. At frame 378 he starts
+typing on the 8th line (the keyboard's word strip shows the new words) and the box stays frozen on lines 1–7
+until frame 556 — about 7.4 s. The new text and the caret are BELOW the visible area, the last visible line
+never changes and no caret is visible. He has to scroll with his finger at frame 560. The reference keeps the
+caret line in view while typing.
+
+**THE CAUSE, file and line — `gratis-native/app/src/main/java/com/gratis/app/ui/VoiceComposer.kt` plus the
+Compose 1.7.4 sources the field really runs (`androidx.compose.foundation`, read from the sources jar on this
+device: `f-sources.jar`, `commonMain/androidx/compose/foundation/...`):**
+
+1. **The field's own cursor-follow was switched off by P1, and nothing replaced it.**
+   `VoiceComposer.kt` line 1572 sets the field's `maxLines = Int.MAX_VALUE` and line 1596 puts
+   `Modifier.verticalScroll(textScroll)` on the field's modifier. In the field's implementation that
+   `modifier` is `CoreTextField`'s `decorationBoxModifier` (`CoreTextField.kt:673`), and `maxLines` only
+   feeds the INNER text field's `.heightInLines(textStyle, minLines, maxLines)` (`CoreTextField.kt:703-707`)
+   and its `.textFieldScroll(...)` (`CoreTextField.kt:708-712`). With an unbounded `maxLines` the inner field
+   is never height-clamped, so `VerticalScrollLayoutModifier.measure()` measures the content at its full
+   height (`TextFieldScroll.kt:144`) and `TextFieldScrollerPosition.update()` computes
+   `maximum = textFieldSize - containerSize = 0` (`TextFieldScroll.kt:277-289`, the assignment of
+   `maximum = difference` on line 285); `coerceOffset()` (`TextFieldScroll.kt:299-346`) then has nothing to
+   scroll, and line 295 re-coerces the offset to 0. **That internal scroller WAS the legacy field's
+   cursor-follow, and P1 disabled it.** The owner's frozen 7 lines are the proof: content 7.4 s of typing
+   deep (frames 378–556), offset still 0.
+
+2. **Nothing else asks for the cursor to be brought into view while typing.**
+   In this version the legacy `CoreTextField` calls `bringSelectionEndIntoView(...)` from ONE place only: the
+   focus-gain branch of its focus modifier (`CoreTextField.kt:337-346`). A keystroke goes through
+   `state.onValueChange` (`CoreTextField.kt:995-1005`) and the following layout pass calls only
+   `notifyFocusedRect` (`CoreTextField.kt:743`), which reports a cursor rectangle to the IME and scrolls
+   nothing. So our outer `Modifier.verticalScroll` — which does have the platform responder
+   (`Scrollable.kt:335` `delegate(BringIntoViewResponderNode(contentInViewNode))`) — never receives a request
+   while he types. Its `ContentInViewNode.bringChildIntoView` (`ContentInViewNode.kt:125-166`) is never
+   reached.
+
+3. **The P1 note that claimed otherwise is wrong.**
+   `VoiceComposer.kt` lines 1593–1595 said "the field's cursor bring-into-view scrolls this same state while
+   typing". For Compose 1.7.4's legacy `BasicTextField(value:, onValueChange:)` — the field in use — that is
+   false, and it is exactly why the box froze. (The newer `TextFieldState` field does call a bring-into-view
+   on every edit, `TextFieldCoreModifier.kt:441-451`; we do not use it.)
+
+**WHAT IT IS NOT:** not a `maxLines`/height clamp hiding the overflow (the card is correctly clamped at seven
+lines and the field lays out all of it), not a missing paint (the text is there, scrolled out of the clip), and
+not the caret drawing (P1's caret is correct and is drawn inside the scroll).
+
+**THE FIX (planned, `VoiceComposer.kt` only):** we already own the scroll, so the composer now computes the
+cursor line from the layout it measures in composition (the same `caretLayout` P1 introduced) and moves
+`textScroll` by the least amount that puts the whole cursor line inside the box, with 12 dp of clearance at
+each edge where the scroll range allows it. It runs only when the text, the cursor index, the field width, the
+line count or the open state changes — never on a finger scroll — and it is applied as one instant raw delta,
+no animation, so there is no bounce and no jump to the top. The platform's spring bring-into-view
+(`BringIntoViewSpec.kt:78` `DefaultScrollAnimationSpec = spring()`) is not used: `Modifier.verticalScroll`
+exposes no spec, a spring settles in roughly 150–250 ms (over the owner's 100 ms limit), and its default rule
+only makes the rect "maximally visible" without any clearance (`BringIntoViewSpec.kt:87-105`).
+
 ## P1 — THE CARET KEEPS AN OLD POSITION (recording 1000438068; STEP 0 written BEFORE the fix)
 
 **THE OWNER'S MEASUREMENT:** frames 1014–1068 (2.2 s): the box shows 7 short lines "Hi", but the caret blinks
