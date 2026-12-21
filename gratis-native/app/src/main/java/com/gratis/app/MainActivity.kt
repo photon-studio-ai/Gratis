@@ -2,67 +2,37 @@ package com.gratis.app
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import com.gratis.app.data.NativePreferences
-import androidx.compose.ui.graphics.toArgb
-import com.gratis.app.ui.GratisApp
-import com.gratis.app.ui.theme.GratisPalette
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import com.gratis.app.ui.DebugLog
+import com.gratis.app.ui.MinimalDebugScreen
 import com.gratis.app.ui.theme.GratisTheme
 
 // The only Activity. Two jobs:
 //
-// 1. `enableEdgeToEdge` with theme-aware bar icon colours. `SystemBarStyle.light(scrim, darkScrim)` paints
-// DARK icons (for a light page) and `SystemBarStyle.dark(scrim)` paints LIGHT icons (for a dark page).
-// The scrim is the page colour, so when the bar is drawn translucent the page and the bar agree and there
-// is no visible stripe. No bar height is written anywhere: the insets come from the platform.
+// 1. `enableEdgeToEdge` so the page draws behind the system bars and the insets come from the platform
+//    instead of hardcoded bar heights.
 // 2. Nothing else — the whole UI is Compose.
+//
+// VARIANT C (owner's round H, 2026-12-21): this build shows ONLY MinimalDebugScreen — a dark page with one
+// plain BasicTextField in an imePadding() box — plus the DebugLog overlay. The composer, the theme switch,
+// the appearance preference and the BackHandler are all deliberately gone, so nothing but the platform's
+// own keyboard handling can move anything. `windowSoftInputMode` is `adjustResize` in the manifest and is
+// unchanged.
 class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            val preferences = remember { NativePreferences(this@MainActivity) }
-            var appearance by remember { mutableStateOf(preferences.appearance()) }
-            val nowDark = when (appearance) {
-                "dark" -> true
-                "light" -> false
-                else -> isSystemInDarkTheme()
-            }
-            GratisTheme(darkTheme = nowDark) {
-                // The system bars follow the selected app theme, including Light/Dark/System.
-                SideEffect {
-                    // THE TOP MUST BE ONE COLOUR. Measured from the owner's two recordings: Claude's
-                    // status bar and header are BOTH #090909 and only the panel below is lighter; ours
-                    // painted the status bar with PageDark (#151515) while the header sat on ShellDark
-                    // (#0B0B0B), which is the "chat colour, black, chat colour again" band he reported.
-                    // Painting the system bars with the SHELL colour makes the whole top one band.
-                    val colour = if (nowDark) GratisPalette.ShellDark else GratisPalette.PageLight
-                    enableEdgeToEdge(
-                        statusBarStyle = if (nowDark) {
-                            SystemBarStyle.dark(colour.toArgb())
-                        } else {
-                            SystemBarStyle.light(colour.toArgb(), colour.toArgb())
-                        },
-                        navigationBarStyle = if (nowDark) {
-                            SystemBarStyle.dark(colour.toArgb())
-                        } else {
-                            SystemBarStyle.light(colour.toArgb(), colour.toArgb())
-                        }
-                    )
+            GratisTheme(darkTheme = true) {
+                Box(Modifier.fillMaxSize()) {
+                    MinimalDebugScreen()
+                    DebugLog.DebugOverlay()
                 }
-                GratisApp(appearance = appearance, onAppearanceChange = { selected ->
-                    appearance = selected
-                    preferences.setAppearance(selected)
-                })
             }
         }
     }

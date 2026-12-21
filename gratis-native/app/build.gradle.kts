@@ -14,7 +14,9 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.gratis.app.native"
+        // VARIANT C (owner's round H, 2026-12-21): the ".c" suffix is what lets this MINIMAL build install
+        // beside the full ones on the same phone, so the keyboard behaviour can be compared side by side.
+        applicationId = "com.gratis.app.native.c"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
