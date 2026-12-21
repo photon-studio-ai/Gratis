@@ -17,6 +17,7 @@ import com.gratis.app.data.NativePreferences
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import com.gratis.app.ui.DebugLog
+import com.gratis.app.ui.DebugOverlay
 import com.gratis.app.ui.GratisApp
 import com.gratis.app.ui.theme.GratisPalette
 import com.gratis.app.ui.theme.GratisTheme
@@ -68,7 +69,7 @@ class MainActivity : ComponentActivity() {
                         appearance = selected
                         preferences.setAppearance(selected)
                     })
-                    DebugLog.DebugOverlay()
+                    DebugOverlay()
                 }
             }
         }
