@@ -978,6 +978,7 @@ fun VoiceComposer(
 
     fun beginRecording() {
         // F2: the microphone starts dictation; this is the one non-typing path that lowers the keyboard.
+        DebugLog.add("KEYBOARD hide", "dictation: microphone started")
         keyboardController.request(show = false, reason = "dictation: microphone started")
         live = ""; level.value = 0f; sendAfter = false
         mode = Mode.Recording
@@ -1114,6 +1115,7 @@ fun VoiceComposer(
         // the composer's own state machine has already seen the real keyboard leave — a selection gesture
         // never reaches this branch, because it does not change the live IME inset.
         if (next == ComposerState.COLLAPSING && fieldFocused) {
+            DebugLog.add("KEYBOARD hide", "keyboard left: card is closing")
             keyboardController.request(show = false, reason = "keyboard left: card is closing")
         }
         if (next == ComposerState.EXPANDING && now == ComposerState.COLLAPSING) {
@@ -1238,8 +1240,10 @@ fun VoiceComposer(
             // ALWAYS drop the focus first, even if the field already has it: a focused field whose IME was
             // dismissed will not raise it again, which is exactly the dead tap the owner recorded.
             // F2: both halves go through the ONE gate, with the reason written down.
+            DebugLog.add("KEYBOARD hide", "card tap: drop the stale focus first")
             keyboardController.request(show = false, reason = "card tap: drop the stale focus first")
             delay(30)
+            DebugLog.add("KEYBOARD show", "card tap: focus the field and raise the keyboard")
             keyboardController.request(show = true, reason = "card tap: focus the field and raise the keyboard")
         }
     }
@@ -1254,6 +1258,7 @@ fun VoiceComposer(
                 " ime=" + imeVisible + " text=" + text.length
         )
         if (alreadyOpen) {
+            DebugLog.add("KEYBOARD show", "card tap: keyboard already open, keep it up")
             keyboardController.request(show = true, reason = "card tap: keyboard already open, keep it up")
         } else {
             focusTap++
@@ -1551,6 +1556,7 @@ fun VoiceComposer(
                     // and an alpha fade, which is the press state the owner forbade on the card.
                     .pointerInput(Unit) {
                         detectTapGestures(onTap = { pos ->
+                            DebugLog.add("TAP", "${(pos.x / density.density).toInt()},${(pos.y / density.density).toInt()}dp")
                             // The three circles (+ chip, mic, send) keep their own click handlers; their
                             // zones are also checked here so a press on them can never fall through. The
                             // row is the card's bottom 155 px (56.4 dp): + at the left 46 dp, mic and disc
@@ -1624,6 +1630,10 @@ fun VoiceComposer(
                             .clipToBounds()
                             .testTag("composer_text_viewport"),
                     ) {
+                        DisposableEffect(Unit) {
+                            DebugLog.add("TEXTFIELD created")
+                            onDispose { DebugLog.add("TEXTFIELD disposed") }
+                        }
                         BasicTextField(
                         value = fieldValue,
                         onValueChange = { changed -> fieldValue = changed; text = changed.text },
@@ -1658,7 +1668,10 @@ fun VoiceComposer(
                             .fillMaxSize()
                             .onSizeChanged { if (it.width != fieldWidthPx) fieldWidthPx = it.width }
                             .focusRequester(focusRequester)
-                            .onFocusChanged { fieldFocused = it.isFocused }
+                            .onFocusChanged {
+                                fieldFocused = it.isFocused
+                                DebugLog.add(if (it.isFocused) "FOCUS gained" else "FOCUS lost")
+                            }
                             .testTag("chat_composer"),
                         decorationBox = { inner ->
                             // B2: the field is exactly as tall as the text it holds and its own text is

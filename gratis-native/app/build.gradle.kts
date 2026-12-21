@@ -14,7 +14,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.gratis.app.native"
+        applicationId = "com.gratis.app.native.a"
         minSdk = 26
         targetSdk = 35
         versionCode = 1

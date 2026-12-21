@@ -6,13 +6,17 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.gratis.app.data.NativePreferences
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import com.gratis.app.ui.DebugLog
 import com.gratis.app.ui.GratisApp
 import com.gratis.app.ui.theme.GratisPalette
 import com.gratis.app.ui.theme.GratisTheme
@@ -59,10 +63,13 @@ class MainActivity : ComponentActivity() {
                         }
                     )
                 }
-                GratisApp(appearance = appearance, onAppearanceChange = { selected ->
-                    appearance = selected
-                    preferences.setAppearance(selected)
-                })
+                Box(Modifier.fillMaxSize()) {
+                    GratisApp(appearance = appearance, onAppearanceChange = { selected ->
+                        appearance = selected
+                        preferences.setAppearance(selected)
+                    })
+                    DebugLog.DebugOverlay()
+                }
             }
         }
     }

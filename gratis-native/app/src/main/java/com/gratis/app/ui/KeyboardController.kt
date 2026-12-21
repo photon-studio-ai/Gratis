@@ -39,6 +39,7 @@ internal class PlatformKeyboardController(
     private val focusRequester: FocusRequester,
 ) : KeyboardController {
     override fun request(show: Boolean, reason: String) {
+        DebugLog.add(if (show) "KEYBOARD show" else "KEYBOARD hide", reason)
         if (show) {
             focusRequester.requestFocus()
             keyboard?.show()
