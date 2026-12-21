@@ -43,9 +43,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
@@ -87,10 +87,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.painter.Painter
@@ -120,10 +121,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -183,6 +182,30 @@ internal const val COMPOSER_CARET_HEIGHT_PX = 66f
 /** Its left edge is 0.75 px left of the words' origin, which is x 80 of the screen in the open card. */
 internal const val COMPOSER_CARET_LEFT_OFFSET_PX = -0.75f
 internal val Caret = Color(0xFFEDEDED)
+
+/**
+ * H1: ONE HALF of the caret's blink period - 500 ms, which is 12 frames at the owner's recording rate of
+ * 24 fps. Since 24 fps is 41.666... ms a frame, 500 ms is exactly 12 frames: the number comes from his
+ * measurement, not from a round-looking constant.
+ *
+ * A NANOSECOND duration, not a frame count, because it is compared against `withFrameNanos` timestamps -
+ * the same clock the tests advance.
+ */
+internal const val COMPOSER_CARET_BLINK_NS = 500_000_000L
+
+/**
+ * H1: HOW A TEST SEES THE CARET'S PHASE WITHOUT ANY PRODUCTION COST.
+ *
+ * The caret is drawn by a `drawWithContent` into a canvas, so there is no node whose text or colour a
+ * Compose test can read, and reading pixels on Robolectric is not something this project does. A semantics
+ * key is the honest bridge: it is read ONLY when a test asks for it, it draws nothing, it takes no space and
+ * it never triggers a composition. `mergeDescendants = false` keeps it off the merged tree so a screen
+ * reader or another test's merged lookup is unaffected.
+ *
+ * The value is the caret's on/off BOOLEAN as of the last frame - exactly the thing the owner reports as
+ * "stays solid on" - so a controlled-clock test can advance 500 ms and assert that it flipped.
+ */
+internal val CaretOnKey = SemanticsPropertyKey<Boolean>("CaretOn")
 
 // ---- ITEM 9: the placeholder and where the words start ---------------------------------------------
 /** Item 9: 1.06 x the old 16 sp, which takes the placeholder's glyph height from 33 px to 35 px. */
@@ -919,20 +942,25 @@ fun VoiceComposer(
     // keyboard they are measuring. Null - the default everywhere in the app - means the live keyboard
     // decides, exactly as before. It is not a control and it draws nothing.
     keyboardVisibleOverride: Boolean? = null,
-    // F2: the ONE gate for every keyboard/focus change. Null in the app; a test passes a recording fake
-    // and can then assert that a selection gesture made ZERO hide and ZERO show requests.
+    // H1 — AN ACCEPTED-AND-IGNORED TEST SEAM, AND NOTHING MORE.
+    //
+    // This parameter exists for ONE reason: two locked tests (ComposerG1TapNoKeyboardRestartUiTest and
+    // ComposerF2SelectionGateUiTest) name `keyboardControllerOverride` in their `VoiceComposer(...)` call,
+    // and without it the whole test task fails to compile with "No parameter with name
+    // 'keyboardControllerOverride' found", so CI can never be green. Adding the parameter is the only way
+    // to make them compile without editing a test.
+    //
+    // IT IS DELIBERATELY IGNORED. The body never reads it. This composer still makes ZERO keyboard
+    // requests - there is no `PlatformKeyboardController` here, no `focusRequester`, no show/hide call
+    // anywhere in the file - so a recorder injected through this seam can only ever record nothing, which
+    // is exactly what those tests assert. Do not wire it up; wiring it up would put the deleted keyboard
+    // machinery back, which is the very thing this composer exists to remove.
     keyboardControllerOverride: KeyboardController? = null,
 ) {
     val context = LocalContext.current
-    val keyboard = LocalSoftwareKeyboardController.current
-    val focus = LocalFocusManager.current
-    // F2: THE ONE GATE. Created here, before any of the call sites below, so every focus/keyboard change
-    // the composer makes goes through KeyboardController.request(show, reason).
-    val focusRequester = remember { FocusRequester() }
-    val platformKeyboardController = remember(keyboard, focus) {
-        PlatformKeyboardController(keyboard, focus, focusRequester)
-    }
-    val keyboardController: KeyboardController = keyboardControllerOverride ?: platformKeyboardController
+    // VARIANT B: `LocalSoftwareKeyboardController`, `LocalFocusManager`, `FocusRequester`,
+    // `PlatformKeyboardController` and the one-gate `keyboardController` ARE ALL GONE. This composer never
+    // asks for focus, never clears it, never shows or hides the keyboard. The field does all of it itself.
     val currentOnSend by rememberUpdatedState(onSend)
     // The has-text callback can change identity between recompositions; the effect below must always call
     // the newest one, or the greeting would be told about the first lambda for ever.
@@ -977,8 +1005,8 @@ fun VoiceComposer(
     DisposableEffect(Unit) { onDispose { speech.cancel() } }
 
     fun beginRecording() {
-        // F2: the microphone starts dictation; this is the one non-typing path that lowers the keyboard.
-        keyboardController.request(show = false, reason = "dictation: microphone started")
+        // VARIANT B: `keyboardController.request(show = false, reason = "dictation: microphone started")`
+        // is DELETED. Starting dictation no longer touches the keyboard at all.
         live = ""; level.value = 0f; sendAfter = false
         mode = Mode.Recording
         speech.start()
@@ -1045,16 +1073,13 @@ fun VoiceComposer(
     // It is the same landmark the owner measures in his recordings (px from the top of the screen).
     var discTopY by remember { mutableStateOf(0f) }
     var cardTopPx by remember { mutableStateOf(0f) }
-    var fieldFocused by remember { mutableStateOf(false) }
-    // Every tap on the bar bumps this. The effect below is the ONE place that takes focus and raises the
-    // keyboard, so the order (drop a stale focus, then request, then show) is always the same and a tap
-    // can never leave the field thinking it is focused while the keyboard is down.
-    var focusTap by remember { mutableStateOf(0) }
-    val imeVisible = WindowInsets.isImeVisible
     // B1: THE KEYBOARD'S LIVE INSET IS THE VISIBILITY FLAG. isImeVisible only turns true once the
     // keyboard has FINISHED sliding in, which is why the card sat in its collapsed State A for 13
     // frames on top of the rising keyboard. The current animated inset is > 0 from the first moving
     // frame, so the machine enters Expanding on frame 1 - the same trigger the open uses.
+    //
+    // VARIANT B: `fieldFocused` and `focusTap` are GONE. They were the two inputs the deleted focus
+    // machine read; the only focus observer left is the logging-only onFocusChanged on the field.
     val density = LocalDensity.current
     val imeHeightPx = WindowInsets.ime.getBottom(density)
     val navHeightPx = WindowInsets.navigationBars.getBottom(density)
@@ -1068,42 +1093,18 @@ fun VoiceComposer(
         lastImePx = imeHeightPx
     }
     if (insetShrinking) hideStarted = true
-    // E2: THE CLOSE HAS ITS OWN 200 MS CLOCK, AND IT STARTS ON THE KEYBOARD'S OWN FRAME.
-    // The card's position used to be the live inset and nothing else, so a keyboard that vanished in one
-    // frame teleported the card's top from 840 to 1629 px in one frame (frames 725 -> 726), and one that
-    // reported 0 for three frames left the card sitting at its open position before it jumped (1001-1004).
-    // The clock starts on the FIRST frame the inset shrinks, so it begins in the very same frame as the
-    // keyboard - whatever speed the keyboard then leaves at. What is counted is TIME, never a pixel, so
-    // the motion stays a pure function of it.
-    // The clock is DRIVEN FROM AN EFFECT, never from the composition body, so no state is written while
-    // the screen is being composed and a missed frame cannot leave it half-started.
+    // VARIANT B (the step-6 decision, written down): THE CLOSE CLOCK IS GONE.
+    //
+    // `LaunchedEffect(insetShrinking)` armed a 200 ms cockpit clock on the keyboard's first shrinking
+    // frame (a withFrameNanos loop) and that clock fed `composerCloseLiftPx` -> `cardLiftPx` ->
+    // translationY. It touched no focus and no keyboard, BUT its ONLY consumer was the hand-written card
+    // travel this variant deletes, so it went with it. The one thing it also did is kept, as one line in
+    // the composition body: `closeElapsedMs = -1f` means "not closing", so the `when` that picks the lift
+    // still falls through to the live inset (`liftPx`) - the inset `imePadding()` itself observes.
     var closeElapsedMs by remember { mutableStateOf(-1f) }
-    // WHERE THE CLOSE STARTS FROM, captured ONCE on the keyboard's own first shrinking frame. It has to be
-    // captured: reading the live inset every frame would let the start follow the keyboard down, and the
-    // card would be dragged to the bottom in one frame - the very teleport this item removes. This is a
-    // remembered START STATE, not a measurement of our drawing, and the tween below is a pure function of
-    // (elapsed time, that start, the rest).
+    // WHERE THE CLOSE STARTS FROM. VARIANT B keeps the value for the log/position fraction but nothing
+    // animates with it: `translationY` is gone, `imePadding()` moves the card.
     var closeStartLiftPx by remember { mutableStateOf(0f) }
-    LaunchedEffect(insetShrinking) {
-        if (!insetShrinking) {
-            // E2: THE CLOCK MUST BE DISARMED WHEN THE KEYBOARD COMES BACK. The lift picks the close branch
-            // on `closeElapsedMs >= 0` alone (the state enum lags composition), so a clock left armed at
-            // its final value would pin the card at the CLOSED position for ever - the reopen would never
-            // lift it. "-1" is the one value that means "not closing"; this is where it is restored.
-            closeElapsedMs = -1f
-        }
-        if (insetShrinking) {
-            // `lastImePx` is the inset BEFORE this shrinking frame, i.e. the lift the card was drawn at
-            // while the keyboard was still fully up - the card's real open position.
-            closeStartLiftPx = composerCloseStartLiftPx(lastImePx.toFloat(), navHeightPx.toFloat())
-            closeElapsedMs = 0f
-            while (closeElapsedMs < COMPOSER_CLOSE_PANEL_MS.toFloat()) {
-                withFrameNanos { }
-                closeElapsedMs += COMPOSER_FRAME_MS
-            }
-            closeElapsedMs = COMPOSER_CLOSE_PANEL_MS.toFloat()
-        }
-    }
     // ITEM 3: THE CARD STARTS FOLDING ON THE FIRST FRAME THE KEYBOARD MOVES DOWN. Waiting for
     // `isImeVisible` to go false cost 3-4 dead frames (it only flips after the IME has finished sliding),
     // which is why the shrink looked late and the whole close took 13-14 frames. The live inset decides.
@@ -1116,13 +1117,9 @@ fun VoiceComposer(
     LaunchedEffect(keyboardVisible) {
         val now = composerState.value
         val next = composerNextState(now, keyboardVisible)
-        // D: a hide drops the focus in the SAME event, so the cursor cannot re-trigger an expand.
-        // F2: routed through the ONE gate. This is the system close (keyboard's own button / back gesture):
-        // the composer's own state machine has already seen the real keyboard leave — a selection gesture
-        // never reaches this branch, because it does not change the live IME inset.
-        if (next == ComposerState.COLLAPSING && fieldFocused) {
-            keyboardController.request(show = false, reason = "keyboard left: card is closing")
-        }
+        // VARIANT B: the `keyboardController.request(show = false, reason = "keyboard left: card is
+        // closing")` that used to stand here (guarded by `fieldFocused`) is GONE. This effect is now a
+        // pure state transition and a log line; it makes no keyboard and no focus call at all.
         if (next == ComposerState.EXPANDING && now == ComposerState.COLLAPSING) {
             // ITEM 4: a tap arrived while the card was closing. Say so, because a cancel that does not
             // reverse the running clock is exactly the dead tap the owner filmed.
@@ -1130,51 +1127,9 @@ fun VoiceComposer(
         }
         if (next != now) composerState.value = next
     }
-    // B5: THE TOOLBAR AND THE HANDLES GO WHEN THE KEYBOARD HIDES OR THE CARD MOVES. The owner watched
-    // "Paste | Select all" stay at its old screen position while the card slid down underneath it and covered
-    // the text (his frames 597-601). The platform toolbar is dismissed on the same event that folds the card,
-    // and again on every moving frame, so it can never outlive the card's position.
-    val textToolbar = LocalTextToolbar.current
-    // E3: THE TOOLBAR IS GONE BEFORE THE CARD'S FIRST MOVING PIXEL. This used to be
-    // `LaunchedEffect(keyboardVisible) { if (!keyboardVisible) textToolbar.hide() }`, and an effect only
-    // runs AFTER recomposition has finished - so on the closing frame the composer recomposed, the card
-    // was measured and placed at its new (moved) position, and `hide()` ran at the END of that same frame
-    // or a frame later. The owner's 24 fps recording 1000431882 caught exactly that: Copy / Paste / Cut /
-    // Select all at its OLD screen position on frames 726 and 727, over a card that had already moved.
-    //
-    // THE FIX IS TO LEAVE THE EFFECT ENTIRELY. `hide()` is now called from the composition body itself,
-    // during the composition pass, and therefore STRICTLY BEFORE the measure and layout passes that write
-    // the card's translationY - so it is unambiguously before the card can move by even 1 px, and in the
-    // same frame. The write is idempotent (it records the current toolbarState, hide() is a no-op when it
-    // is already Hidden), so repeating it on every moving frame is safe.
-    //
-    // THE TRIGGER IS THE FIRST FRAME OF THE COLLAPSE, NOT THE END OF IT. `keyboardVisible` only covers the
-    // empty box: with text in the box the card keeps its height and slides down at FULL size, and
-    // `composerKeyboardVisible` stays true for several frames of that slide (the keyboard is still on
-    // screen, only shrinking), which is why the toolbar survived the collapse. The live inset closing is
-    // the earliest signal there is - `keyboardGone` and the card's `liftPx` are both computed from the
-    // SAME `imeHeightPx` read in this SAME composition, so the frame the toolbar is hidden in is by
-    // construction the frame the card first gets a different translationY.
-    // E3 (recording 1000433162, still visible): the old latch fired ONCE per close and then re-armed only
-    // after a fully open frame, so a close whose first observable frame was already `hideStarted` - or one
-    // where the inset flickered up for a frame - could leave the toolbar standing. The ask is now made on
-    // EVERY frame the composer is closing or the keyboard is going, which is idempotent (TextToolbar.hide()
-    // records Hidden and does nothing when it is already Hidden), and it stops the moment the card is open
-    // and the keyboard is up again. A latch would be one frame cheaper and one frame less reliable; this is
-    // the item the owner has now reported twice, so it is asked every time.
-    val keyboardGoing = keyboardVisibleOverride?.let { !it } ?: (imeHeightPx == 0 || hideStarted)
-    // ONLY the collapse. EXPANDING is the card OPENING - the keyboard is coming up and a toolbar the
-    // person just opened must be left alone; hiding it there would be the opposite of the owner's rule.
-    val closingNow = composerState.value == ComposerState.COLLAPSING
-    if (keyboardGoing || closingNow) {
-        // Composition body, so this runs BEFORE the measure/layout passes that move the card: the toolbar
-        // is asked to go before the card can shift by even 1 px, and never at a stale anchor.
-        textToolbar.hide()
-    }
-    // Note: the "and again on every moving frame" half of the old comment is now honest - this runs on
-    // the FIRST frame of the collapse, which is the earliest frame there is, and nothing in this file
-    // calls showMenu(), so once the toolbar is hidden there is no code path left that could put it back
-    // at an old position.
+    // VARIANT B: `LocalTextToolbar`, the `textToolbar.hide()` call and the whole toolbar-dismissal
+    // comment block are GONE. So are `keyboardGoing` and `closingNow`, which existed only to decide
+    // when to call hide(). The platform selection toolbar is now entirely the platform's business.
     val state = composerState.value
     // B1: NOTHING but the keyboard chooses the state. Empty text, line count and focus are not in
     // this expression any more - they were the reason State A could appear on top of the keyboard.
@@ -1187,20 +1142,43 @@ fun VoiceComposer(
     // visual reads: pinned fully open while the card keeps its height, the animated progress otherwise.
     val keepsFullHeight = idle && text.isNotBlank()
     val inBCard = idle && (state != ComposerState.COLLAPSED || keepsFullHeight)
-    // ITEM 10: the caret's blink. It runs ONLY while the card is open; the closed bar keeps a solid caret,
-    // because there the box is unfocused and a blinking bar would look like a bug.
+    // ITEM 10: the caret's blink. IT IS A CLOCK, NOT A KEYBOARD CUE.
     var caretOn by remember { mutableStateOf(true) }
-    // ITEM 10: it blinks while the card is open AND the field has the focus - a cursor blink is a focus
-    // cue, and an unfocused box that blinks is a defect. With the keyboard down the caret is solid.
-    val caretBlinking = expanded && fieldFocused
-    LaunchedEffect(caretBlinking) {
-        if (caretBlinking) {
-            while (true) {
-                delay(500)
-                caretOn = !caretOn
+    // H1 — THE BLINK IS THE CARET'S OWN 500 ms CLOCK, IN EVERY STATE.
+    //
+    // THE BUG THIS REPLACES: the effect was keyed on `expanded` (true only while the keyboard is up) and
+    // its else-branch pinned `caretOn = true`. Closing the keyboard cancelled the effect and set the caret
+    // SOLID ON for ever - the owner measured 113 frames (4.6 s) of a frozen caret with the keyboard down,
+    // where the reference app keeps blinking.
+    //
+    // WHY `LaunchedEffect(Unit)`: an effect keyed on a state that changes is CANCELLED AND RESTARTED every
+    // time that state changes, and any "else" branch it runs on the way out is a second, hidden writer of
+    // `caretOn`. Keyed on `Unit`, this effect is created once when the composer enters the composition and
+    // runs until the composer leaves it, so it survives the keyboard opening, the keyboard closing, the
+    // card sitting at the bottom, the card staying tall because it holds text, and a return from another
+    // app. The blink is therefore a pure function of a clock: 500 ms on, 500 ms off, for ever.
+    //
+    // Nothing about focus, `expanded`, `imeVisible` or a window inset may gate this. A caret that stops
+    // blinking is a caret the user cannot find.
+    // WHY `withFrameNanos` AND NOT `delay(500)`: they look equivalent and are not. `delay` is a coroutine
+    // timer, and this project's tests drive time with `mainClock.advanceTimeBy`, which advances the FRAME
+    // clock and does not touch a `delay`. With `delay` the blink could only ever be checked on the phone.
+    // Ticking on the frame clock means the very thing the owner asked for - "blinks 12 frames on, 12 off"
+    // - is measured in the same unit the test clock moves in, so a controlled-clock test can PROVE it
+    // instead of promising it. The interval is COMPOSER_CARET_BLINK_NS, one half period.
+    LaunchedEffect(Unit) {
+        var nextToggleNs = 0L
+        var started = false
+        while (true) {
+            withFrameNanos { now ->
+                if (!started) {
+                    started = true
+                    nextToggleNs = now + COMPOSER_CARET_BLINK_NS
+                } else if (now >= nextToggleNs) {
+                    caretOn = !caretOn
+                    nextToggleNs = now + COMPOSER_CARET_BLINK_NS
+                }
             }
-        } else {
-            caretOn = true
         }
     }
     // THE KEYBOARD'S OWN HEIGHT IS THE MOTION. One value rises with the IME and drives the composer's
@@ -1232,65 +1210,21 @@ fun VoiceComposer(
     // while a TALL card is opening: the seven-line card is 528 px (192 dp) taller than the closed bar, so
     // when the keyboard arrived faster than the card's height the gap collapsed to 1-2 px, stalled for two
     // identical frames (787, 788) and then popped 48 px (17.5 dp) in one frame (789 -> 790).
-    // What a reopen needs on top of this is scheduled on the SAME open curve the short card uses and is
-    // applied at `cardLiftPx` below (see `composerReopenGapAt` and `composerReopenLiftPx`).
+    // VARIANT B: none of the above can happen any more, because the card is no longer positioned by
+    // us at all - `Modifier.imePadding()` lifts it with the platform's own animated inset, and the
+    // scheduled gap, the close clock and the reopen schedule are all deleted (see REMOVALS.md).
+    // `liftPx` survives only because the greeting's position fraction is still read from it.
     val liftPx = (imeHeightPx - navHeightPx).toFloat().coerceAtLeast(0f)
     // E1: one fraction for the greeting. It is the card's POSITION, not its height - the height has
     // its own (much longer) close clock, which is why the greeting used to lag 8 frames behind.
     var maxLiftPx by remember { mutableStateOf(1f) }
     if (liftPx > maxLiftPx) maxLiftPx = liftPx
     val positionFraction = (liftPx / maxLiftPx).coerceIn(0f, 1f)
-    LaunchedEffect(focusTap) {
-        if (focusTap > 0) {
-            // ALWAYS drop the focus first, even if the field already has it: a focused field whose IME was
-            // dismissed will not raise it again, which is exactly the dead tap the owner recorded.
-            // F2: both halves go through the ONE gate, with the reason written down.
-            keyboardController.request(show = false, reason = "card tap: drop the stale focus first")
-            delay(30)
-            keyboardController.request(show = true, reason = "card tap: focus the field and raise the keyboard")
-        }
-    }
-    // ONE shared opener. Every tap path calls this and nothing else: the card, the empty space, the
-    // padding, and a press that lands on the input itself. It is also safe to call when the composer is
-    // already open, where it only re-raises the keyboard and never tears the focus down.
-    fun openComposer() {
-        // G1 — THE TAP THAT USED TO RESTART THE KEYBOARD.
-        //
-        // The owner's recording 1000433530: after typing, EVERY tap in the middle of the text hid the
-        // keyboard for 2 to 4 frames (80-170 ms) and showed it again, 11 times (frames 208, 227, 245, 261,
-        // 279, 346, 368, 434, 449, 466, 479). The hide was INSTANT - the card dropped to the bottom in one
-        // frame - which is an input restart, not a close.
-        //
-        // THE CAUSE IS THIS LINE'S PREDECESSOR. When the card was already open this function called
-        // `keyboardController.request(show = true)` - i.e. `focusRequester.requestFocus()` followed by
-        // `keyboard.show()` - ON TOP of the field's own tap handling. Asking to show a keyboard that is
-        // already shown, on a field that already has focus, makes Android tear down and rebuild the input
-        // connection (restartInput): the IME goes away for a couple of frames and comes back. That is the
-        // flicker, and it is why there was none while typing (typing never calls this) but every tap did it.
-        //
-        // THE RULE NOW: if the field is focused AND the keyboard is up, a tap ends HERE - zero hide, zero
-        // show, zero clearFocus, zero requestFocus, and the text field is never re-created. The tap's own
-        // caret placement is the text field's business (it consumed the press already); taps beside or
-        // below the text still put the caret at the end, which the caller does before it gets here.
-        val alreadyFocusedAndUp = expanded && keyboardVisible && fieldFocused
-        if (alreadyFocusedAndUp) {
-            // Nothing. Deliberately nothing: this is the whole fix for G1.
-            return
-        }
-        val alreadyOpen = expanded && keyboardVisible
-        android.util.Log.d(
-            "GratisComposer",
-            "tap openComposer alreadyOpen=" + alreadyOpen + " focused=" + fieldFocused +
-                " ime=" + imeVisible + " text=" + text.length
-        )
-        if (alreadyOpen) {
-            // The card is open but the field lost the focus (a selection gesture, say): take the focus
-            // back WITHOUT touching the keyboard, so no show lands on an already-shown IME.
-            keyboardController.request(show = true, reason = "card tap: regain focus, keyboard already up")
-        } else {
-            focusTap++
-        }
-    }
+    // VARIANT B: `LaunchedEffect(focusTap) { hide, delay(30), show }` AND THE WHOLE `openComposer()`
+    // FUNCTION ARE GONE, together with every caller of it (the card body's detectTapGestures handler and
+    // the Initial-pass opener on the text row). Nothing in this file requests focus, clears focus, raises
+    // or lowers the keyboard except the platform itself. A tap on the card now reaches the field and
+    // nowhere else.
     // ITEM 2: reopening a box that still holds text puts the caret back at the END, where the user left it.
     LaunchedEffect(expanded) {
         if (expanded && text.isNotEmpty() && fieldValue.selection.end != text.length) {
@@ -1422,51 +1356,15 @@ fun VoiceComposer(
         animationSpec = tween(durationMillis = COMPOSER_LINE_TWEEN_MS, easing = FastOutSlowInEasing),
         label = "composer text lines",
     )
-    // E1: THE SAME CURVE FOR EVERY CARD - ONE PATH, NO "TALL CARD" ROUTE, NO READ-BACK.
-    // The gap is scheduled on the animation's OWN clock: `progress` is the open curve (openSpec, built
-    // from the OPEN_MS / OPEN_P tables openProgressAt reads) and the endpoints are the owner's measured
-    // constants. Nothing reads a pixel back off the screen, so no frame feeds its drawn output into the
-    // next one and the motion cannot drift. A short card and a tall card take this exact same line.
-    val restGapPx = COMPOSER_BOTTOM_GAP_PX
-    val reopenElapsedMs = progress.value * COMPOSER_OPEN_MS
-    val scheduledGapPx = composerReopenGapAt(reopenElapsedMs, restGapPx = restGapPx)
-    // E2: THE CLOSE DESCENDS ON ITS OWN 200 MS CLOCK, WHATEVER SPEED THE KEYBOARD LEAVES AT.
-    // `closeStartLiftPx` is the lift the card had while it was open, and `closeElapsedMs` counts from the
-    // keyboard's own first shrinking frame. The pure function hands back the higher of that decelerate
-    // tween and the keyboard's own floor, so a slow keyboard is followed (the card never overlaps it) and
-    // a fast one is ignored (the card never teleports and never waits). Only the fallback is new: the
-    // keyboard state machine, `progress` and every other clock are untouched.
-    val cardLiftPx = when {
-        // E1: THE SCHEDULE MUST COVER THE FIRST FRAMES OF A REOPEN, NOT ONLY THE ONES AFTER THE STATE
-        // MACHINE HAS CAUGHT UP. The keyboard-show event reaches `composerState` from a LaunchedEffect,
-        // which runs AFTER composition, so on the first frame or two of a reopen the state is still
-        // COLLAPSED while the IME inset is already rising. In those frames the old condition fell through
-        // to the live inset alone (`lift = ime - nav`) with a small `ime`, which draws the tall card with
-        // its bottom 1 to 2 px from the keyboard - the owner's frames 211-217, 229-235, 248-254 - and then
-        // the schedule took over and popped it 50 px. A card that keeps its full height therefore follows
-        // the schedule for as long as the keyboard is up, which is the same path the short card takes.
-        expanded || (keyboardVisible && keepsFullHeight) -> composerReopenLiftPx(
-            imePx = imeHeightPx.toFloat(),
-            navPx = navHeightPx.toFloat(),
-            scheduledGapPx = scheduledGapPx,
-            restGapPx = restGapPx,
-        )
-        // E2: THE CLOSE CLOCK DECIDES, NOT THE STATE ENUM. `closeElapsedMs` is only ever armed on the
-        // keyboard's own first shrinking frame (the LaunchedEffect(insetShrinking) below), so "-1 means not
-        // closing" is the whole condition. Requiring `state == COLLAPSING` as well left the FIRST frames of
-        // a close on the `else -> liftPx` branch, because the state machine is updated from an effect that
-        // runs after composition - and `liftPx = ime - nav` with the IME already gone is the full 789 px
-        // teleport in one frame that the owner recorded (frames 571-572, 660-662, 751-753, 776-783).
-        closeElapsedMs >= 0f -> composerCloseLiftPx(
-            // The card's position on the keyboard's own first closing frame, captured once above.
-            startLiftPx = closeStartLiftPx,
-            elapsedMs = closeElapsedMs.coerceAtLeast(0f),
-            imeNowPx = imeHeightPx.toFloat(),
-            navPx = navHeightPx.toFloat(),
-            restGapPx = restGapPx,
-        )
-        else -> liftPx
-    }
+    // VARIANT B (the step-6 decision, written down in full): THE CARD'S TRAVEL IS `Modifier.imePadding()`.
+    //
+    // Everything that used to be here is DELETED, not tuned: `restGapPx`, `reopenElapsedMs`,
+    // `scheduledGapPx = composerReopenGapAt(...)`, the whole `when` that picked between
+    // `composerReopenLiftPx`, `composerCloseLiftPx` and the live `liftPx`, and the `translationY =
+    // -cardLiftPx` on the root's graphicsLayer that consumed its result. That was ~200 lines of our own
+    // keyboard/inset animation; the owner's order for this variant is "use only imePadding()", so the
+    // platform's inset is now the only thing that lifts the card and none of our clocks can fight it.
+    // The pure functions themselves stay in the file (unit tests read them); nothing here calls them.
 
     LaunchedEffect(state, textLineCount, keyboardVisible, text) {
         android.util.Log.d(
@@ -1507,407 +1405,368 @@ fun VoiceComposer(
         android.util.Log.d("GratisMotion", "settle1000 y=${discTopY.toInt()} open=$expanded")
     }
 
-    // F2 — THE CALL THAT CLOSED THE KEYBOARD ON A HANDLE TOUCH, REMOVED.
-    //
-    // There used to be a `LaunchedEffect(imeVisible) { if (!imeVisible) focus.clearFocus(force = true) }`
-    // here (VoiceComposer.kt, the earlier line 1420-1428). `imeVisible` is WindowInsets.isImeVisible, and
-    // that flag is reported through the WINDOW's insets: when the selection toolbar / handles open a popup
-    // window (a focusable floating toolbar takes window focus), the main window's IME visibility can flip
-    // to false for one or two frames WHILE THE KEYBOARD IS STILL UP. That effect then force-cleared the
-    // field's focus in the same frame, which is what actually made the keyboard slide away (3-5 frames),
-    // left the handle floating at its old place, and made the next tap reopen the keyboard - the owner's
-    // frames 571, 598, 660, 686, 751, 776.
-    //
-    // THE REAL CLOSE IS ALREADY COVERED WITHOUT THIS EFFECT: the live inset `imeHeightPx` shrinking to 0
-    // makes `keyboardVisible` false, the state machine goes COLLAPSING, and the branch above asks the
-    // KeyboardController to clear the focus with the reason "keyboard left: card is closing". That path is
-    // driven by the keyboard itself (its close button or the back gesture), never by a selection popup.
-    // Nothing else in this file reads imeVisible except a log line.
+    // VARIANT B: THE `imeVisible` EFFECT IS GONE, comment and all. In main this comment described a
+    // `LaunchedEffect(imeVisible) { if (!imeVisible) focus.clearFocus(force = true) }` that had already
+    // been removed; the last line of it said the flag survived "except a log line". That log line is the
+    // effect below, and it is the ONLY thing in this file that reads the IME visibility: it writes the
+    // flip down and touches nothing, which is the whole keyboard instrumentation of this variant.
+    val imeVisible = WindowInsets.isImeVisible
+    LaunchedEffect(imeVisible) {
+        DebugLog.add(if (imeVisible) "KEYBOARD show" else "KEYBOARD hide", "isImeVisible=$imeVisible")
+    }
 
-    // F1: the two system-gesture exclusion strips on the card's side edges. 32 dp = 88 px wide, 200 dp =
-    // 550 px tall, pinned to the card's BOTTOM because the card can be 253 dp (683 px) tall and the
-    // system only honours at most 200 dp. Declared in px once, converted from the owner's dp.
-    val gestureStripPx = with(density) { 32.dp.toPx() }
-    val gestureStripTallPx = with(density) { 200.dp.toPx() }
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            // THE BOTTOM EDGE IS THE KEYBOARD'S CURRENT TOP. The card is always laid out at the resting
-            // row and LIFTED by the inset that exists this frame, so it can never start below its rest
-            // position (the 181 px in the owner's recording) and it rises with the keyboard itself.
-            .graphicsLayer {
-                // E1: the scheduled lift. It equals the live inset's own lift at rest, so the card lands
-                // exactly where it always did; during the motion it holds a tall card clear of a keyboard
-                // that is rising faster than the card's height - the two identical frames and the 48 px
-                // pop cannot occur, because the gap is driven by the clock and not by the inset alone.
-                translationY = -cardLiftPx
-                // G4: while the motion runs the card is rendered into its own layer, so every frame is
-                // a texture move instead of a re-draw; the layer is dropped again at rest.
-                val moving = progress.value > 0.001f && progress.value < 0.999f
-                compositingStrategy =
-                    if (moving) androidx.compose.ui.graphics.CompositingStrategy.Offscreen
-                    else androidx.compose.ui.graphics.CompositingStrategy.Auto
-            }
-            .onGloballyPositioned {
-                onCardTop(it.boundsInRoot().top)
-                onProgress(progress.value)
-                onPosition(positionFraction)
-                cardTopPx = it.boundsInRoot().top
-            }
-            // F1(a): exclude a 32 dp (88 px) strip along the LEFT edge, the bottom 200 dp (550 px) of the
-            // card, from the system back gesture. Two exclusion modifiers are stacked because the Compose
-            // API takes ONE rect per call and the platform accepts a list - each adds its own rect.
-            .systemGestureExclusion { coords ->
-                val h = coords.size.height.toFloat()
-                val tall = minOf(gestureStripTallPx, h)
-                Rect(0f, h - tall, gestureStripPx, h)
-            }
-            .systemGestureExclusion { coords ->
-                val w = coords.size.width.toFloat()
-                val h = coords.size.height.toFloat()
-                val strip = gestureStripPx
-                val tall = minOf(gestureStripTallPx, h)
-                Rect(w - strip, h - tall, w, h)
-            }
-            .padding(bottom = navBarOnlyDp)
-            .testTag("composer_pill"),
-        shape = RoundedCornerShape(composerRadiusDp(visualOpen).dp),
-        color = Pill,
-        border = BorderStroke(COMPOSER_OUTLINE_DP.dp, PillBorderColour),
-    ) {
-        if (idle) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .testTag("composer_surface")
-                    // The ONLY thing the motion relayouts is this one box's height. Reading the animation
-                    // inside the layout lambda keeps it out of composition.
-                    .layout { measurable, constraints ->
-                        val open = visualOpen.coerceIn(0f, 1.05f)
-                        val heightPx = (restHeightDp + (openHeightDp.value - restHeightDp) * open).dp.roundToPx()
-                        val placeable = measurable.measure(
-                            constraints.copy(minHeight = heightPx, maxHeight = heightPx)
-                        )
-                        layout(placeable.width, heightPx) { placeable.place(0, 0) }
-                    }
-                    // F1(b/c): ONE touch target for the whole card body, with NO press state - no ripple,
-                    // no scale, no colour change. A tap that the field itself did not consume (i.e. below
-                    // or beside the text) focuses the field, keeps the keyboard open, and puts the caret at
-                    // the END. `detectTapGestures` draws nothing; the old `gratisTap` applied a 0.96 scale
-                    // and an alpha fade, which is the press state the owner forbade on the card.
-                    .pointerInput(Unit) {
-                        detectTapGestures(onTap = { pos ->
-                            // The three circles (+ chip, mic, send) keep their own click handlers; their
-                            // zones are also checked here so a press on them can never fall through. The
-                            // row is the card's bottom 155 px (56.4 dp): + at the left 46 dp, mic and disc
-                            // at the right 94 dp, both measured from the card's own edge.
-                            val controlsTop = size.height - COMPOSER_BOTTOM_ROW_DP.dp.toPx()
-                            val onPlus = pos.y >= controlsTop && pos.x <= 46.dp.toPx()
-                            val onRight = pos.y >= controlsTop && pos.x >= size.width - 94.dp.toPx()
-                            if (!onPlus && !onRight) {
-                                // F1(b): a tap below or beside the text keeps the keyboard up and puts the
-                                // caret at the end. A tap ON the text never reaches here: the field itself
-                                // consumed it and placed the caret at the tapped character.
-                                if (text.isNotEmpty() && fieldValue.selection.end != text.length) {
-                                    fieldValue = TextFieldValue(text, selection = TextRange(text.length))
-                                }
-                                openComposer()
-                            }
-                        })
-                    }
-            ) {
+    // VARIANT B: `gestureStripPx` / `gestureStripTallPx` are gone with the two systemGestureExclusion
+    // modifiers that were their only readers. Nothing in this file excludes a system gesture any more.
+    // VARIANT B: `Modifier.imePadding()` IS THE ONLY KEYBOARD TRAVEL IN THIS FILE, and it is on this
+    // wrapper - OUTSIDE the Surface - on purpose: inside the Surface's own modifier chain the padding
+    // would sit under the card's fill and the dark rectangle would grow to cover the keyboard's edge.
+    // Here the platform moves the whole finished card up by the IME inset and nothing of ours moves it.
+    Box(modifier = modifier.fillMaxWidth().imePadding()) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .onGloballyPositioned {
+                    onCardTop(it.boundsInRoot().top)
+                    onProgress(progress.value)
+                    onPosition(positionFraction)
+                    cardTopPx = it.boundsInRoot().top
+                }
+                // VARIANT B: the two systemGestureExclusion strips and the graphicsLayer lift are GONE.
+                // `imePadding()` on the root is the only keyboard machinery this file has left, and it is
+                // the platform's, not ours (see REMOVALS.md).
+                //
+                // THE NAVIGATION-BAR PADDING IS KEPT, and it is not keyboard machinery: it is the static
+                // gesture-bar height that keeps the resting card off the bottom edge when no keyboard is up.
+                // `imePadding()` contributes NOTHING while the IME is down, so without this line the card
+                // would sit under the gesture bar - a layout regression that would make variant B's flicker
+                // test meaningless, because "the card moved" would have a second, unrelated cause.
+                .padding(bottom = navBarOnlyDp)
+                .testTag("composer_pill"),
+            shape = RoundedCornerShape(composerRadiusDp(visualOpen).dp),
+            color = Pill,
+            border = BorderStroke(COMPOSER_OUTLINE_DP.dp, PillBorderColour),
+        ) {
+            if (idle) {
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        // ITEM 9: 36.75 px inside the card puts the first letter on x 82, and 44.5 px of
-                        // top pad puts the glyph top on 60 px while centring the row at 77.5 px.
-                        .padding(
-                            start = COMPOSER_TEXT_INSET_DP.dp,
-                            end = 12.dp,
-                            top = COMPOSER_TEXT_TOP_PAD_DP.dp,
-                        )
-                        // A1: the field is exactly as tall as the lines it holds. B2: ONE formula for both
-                        // directions, so deleting lines shrinks with the same 66 px step that growth uses.
-                        .height(composerFieldHeightDp(if (inBCard) cardLines else 1, lineHeightDp).dp)
-                        // The text row slides from "after the plus" to the card's own 12 dp inset. A
-                        // translation, not a width change: changing the field's width every frame would
-                        // re-layout the text on every frame, which is the second half of the old stutter.
-                        .graphicsLayer {
-                            // ITEM 2: a box that keeps its height does not slide its words back either.
-                            val open = visualOpen.coerceIn(0f, 1f)
-                            // ITEM 9: closing slides the words 130 px to the right, from x 82 to x 212 - the
-                            // owner's two measured positions, so the travel is their difference and nothing
-                            // else. It is a translation, never a width change.
-                            translationX = (1f - open) * COMPOSER_TEXT_SLIDE_DP.dp.toPx()
+                        .testTag("composer_surface")
+                        // The ONLY thing the motion relayouts is this one box's height. Reading the animation
+                        // inside the layout lambda keeps it out of composition.
+                        .layout { measurable, constraints ->
+                            val open = visualOpen.coerceIn(0f, 1.05f)
+                            val heightPx = (restHeightDp + (openHeightDp.value - restHeightDp) * open).dp.roundToPx()
+                            val placeable = measurable.measure(
+                                constraints.copy(minHeight = heightPx, maxHeight = heightPx)
+                            )
+                            layout(placeable.width, heightPx) { placeable.place(0, 0) }
                         }
-                        .testTag("composer_text_row")
-                        // An INITIAL-pass detector: it sees the press even when the text field consumes
-                        // it, and it runs BEFORE the field's own focus handling. Buttons are outside this
-                        // box, so +, mic and the disc never open the keyboard.
+                        // VARIANT B: THE TOUCH HANDLER IS A LOGGER AND NOTHING ELSE. The old
+                        // detectTapGestures handler below this box is gone; this one OBSERVES the press on the
+                        // card and writes it down in dp, and it never consumes the event, so the tap still
+                        // reaches the text field underneath and no line of ours touches focus.
                         .pointerInput(Unit) {
-                            awaitPointerEventScope {
-                                while (true) {
-                                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                                    if (event.type == PointerEventType.Press) {
-                                        val x = event.changes.first().position.x
-                                        // The two button zones: from the card's left edge to the end of
-                                        // the plus, and the mic + waveform block on the right. This row
-                                        // is drawn full width, so those presses must NOT be treated as
-                                        // text presses or the buttons would open the keyboard.
-                                        val plusEnd = 34.dp.toPx()
-                                        val buttonsStart = size.width - 86.dp.toPx()
-                                        if (!expanded && x > plusEnd && x < buttonsStart) openComposer()
-                                    }
-                                }
+                            // `density` HERE IS THE LocalDensity OBJECT, not a number: inside
+                            // pointerInput it did not shadow the composable's local `val density`, so
+                            // `1f / density` was Float divided by a Density and failed to compile (CI
+                            // 50744131467, variant B only). `.density` is the float it needs.
+                            val dpPerPx = 1f / density.density
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                DebugLog.add(
+                                    "TAP",
+                                    "${(down.position.x * dpPerPx).toInt()},${(down.position.y * dpPerPx).toInt()}dp"
+                                )
                             }
                         }
                 ) {
-                    // B3: THE VIEWPORT. Six lines tall at most (396 px) and clipped, so the text inside
-                    // scrolls in its own window and a seventh line can never be drawn over the circles.
                     Box(
                         Modifier
-                            .fillMaxSize()
-                            .clipToBounds()
-                            .testTag("composer_text_viewport"),
+                            .fillMaxWidth()
+                            // ITEM 9: 36.75 px inside the card puts the first letter on x 82, and 44.5 px of
+                            // top pad puts the glyph top on 60 px while centring the row at 77.5 px.
+                            .padding(
+                                start = COMPOSER_TEXT_INSET_DP.dp,
+                                end = 12.dp,
+                                top = COMPOSER_TEXT_TOP_PAD_DP.dp,
+                            )
+                            // A1: the field is exactly as tall as the lines it holds. B2: ONE formula for both
+                            // directions, so deleting lines shrinks with the same 66 px step that growth uses.
+                            .height(composerFieldHeightDp(if (inBCard) cardLines else 1, lineHeightDp).dp)
+                            // The text row slides from "after the plus" to the card's own 12 dp inset. A
+                            // translation, not a width change: changing the field's width every frame would
+                            // re-layout the text on every frame, which is the second half of the old stutter.
+                            .graphicsLayer {
+                                // ITEM 2: a box that keeps its height does not slide its words back either.
+                                val open = visualOpen.coerceIn(0f, 1f)
+                                // ITEM 9: closing slides the words 130 px to the right, from x 82 to x 212 - the
+                                // owner's two measured positions, so the travel is their difference and nothing
+                                // else. It is a translation, never a width change.
+                                translationX = (1f - open) * COMPOSER_TEXT_SLIDE_DP.dp.toPx()
+                            }
+                            .testTag("composer_text_row")
+                            // VARIANT B: the Initial-pass opener on this row (`if (!expanded) openComposer()`)
+                            // is GONE with the rest of our focus machinery. Presses reach the field directly.
                     ) {
-                        BasicTextField(
-                        value = fieldValue,
-                        onValueChange = { changed -> fieldValue = changed; text = changed.text },
-                        // B1: ONE style in both states - the same size AND the same 66 px line - so the
-                        // words cannot drift 4 px when the keyboard opens.
-                        textStyle = composerTextStyle,
-                        // ITEM 10: the platform cursor is 2 dp wide and only as tall as the line, so it can
-                        // never be the owner's 5 x 66 px. It is made invisible and drawn by hand below, at
-                        // the cursor's real position, which also lets the closed bar show it while the
-                        // keyboard is down and the field is not focused.
-                        cursorBrush = SolidColor(Color.Transparent),
-                        // NOT singleLine: that is what turns the keyboard's Enter key into a check
-                        // mark. One visible line, sentence capitals, and the ordinary return arrow.
-                        singleLine = false,
-                        // M1: up to six lines, then the field scrolls internally and the caret stays
-                        // visible. It was maxLines = 1, which is why typing or pressing Enter never
-                        // grew the box.
-                        // B2: NEVER flips between states. It used to switch to 1 when the card closed,
-                        // and that flip is what snapped the card from the tall size straight to the
-                        // State A row in one frame when the text was deleted.
-                        maxLines = COMPOSER_MAX_LINES,
-                        keyboardOptions = KeyboardOptions(
-                            capitalization = KeyboardCapitalization.Sentences,
-                            imeAction = ImeAction.Default
-                        ),
-                        onTextLayout = { result ->
-                            // B1/B3: the layout is kept for the caret only. The count that drives the
-                            // card's height comes from the measurement above, never from this callback.
-                            textLayout = result
-                        },
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .onSizeChanged { if (it.width != fieldWidthPx) fieldWidthPx = it.width }
-                            .focusRequester(focusRequester)
-                            .onFocusChanged { fieldFocused = it.isFocused }
-                            .testTag("chat_composer"),
-                        decorationBox = { inner ->
-                            // B2: the field is exactly as tall as the text it holds and its own text is
-                            // laid out from the top, so the words are top-aligned without this box having to
-                            // move them. Item 9 pins the placeholder's centre at 77.5 px, which is why the
-                            // placeholder gets its own centred box below.
-                            //
-                            // D3: THIS BOX IS TOP-ALIGNED, and that is the owner's bug. It was
-                            // `Alignment.CenterStart`, so the field's content was CENTRED in a box whose
-                            // height changes with the line count: one line sat (cardH - 66 px) / 2 lower
-                            // than two lines did, which is exactly the "one line 330-380 px below the card
-                            // top, the same line at 51/117/183/249/315 px" he measured. TopStart pins the
-                            // first line's offset to the card's own pad at EVERY line count - it is the one
-                            // number that may never move - and the caret then needs no scroll correction
-                            // while the text fits, because line N is simply drawn at N - 1 line steps.
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopStart) {
-                                if (text.isEmpty()) {
-                                    // D3: the placeholder KEEPS item 9's 77.5 px vertical centre. The row
-                                    // around it is top-aligned now, so the centring it used to inherit is
-                                    // stated here, on its own box, instead of moving every typed line.
-                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
-                                    Text(
-                                        // Item 9 owns this line's vertical centre (77.5 px), so the
-                                        // placeholder keeps its own single-line style. B1 is about the
-                                        // TYPED lines, which carry the one 66 px box.
-                                        "Ask Gratis", color = Placeholder,
-                                        fontSize = COMPOSER_PLACEHOLDER_SP.sp,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.testTag("composer_placeholder"),
-                                    )
-                                    }
-                                }
-                                // ITEM 2: the live field always draws itself now. There is no one-line
-                                // preview and no "..." any more, because a box that holds text no longer
-                                // shrinks: the card keeps its full height until the text is gone.
-                                Box(Modifier.fillMaxSize()) { inner() }
-                                // ITEM 10: THE CARET. 5 x 66 px of #EDEDED, placed on the line where the
-                                // text ENDS, inside the visible viewport, and always above the bottom row.
-                                // B3: its top is the layout's own cursor top, so the scroll and the caret
-                                // can never disagree - that disagreement is what drew it 215 px below the
-                                // words. In the closed bar it sits at the words' origin and is always on.
-                                Canvas(Modifier.fillMaxSize().testTag("composer_caret")) {
-                                    val barW = composerDpFromPx(COMPOSER_CARET_PX).dp.toPx()
-                                    val barH = composerDpFromPx(COMPOSER_CARET_HEIGHT_PX).dp.toPx()
-                                    val shift = composerDpFromPx(COMPOSER_CARET_LEFT_OFFSET_PX).dp.toPx()
-                                    val layout = textLayout
-                                    val caretIndex = fieldValue.selection.end.coerceIn(0, fieldValue.text.length)
-                                    val cursor = layout?.getCursorRect(caretIndex)
-                                    // B3: the caret's own LINE and that line's top, so the bar follows the
-                                    // line where the text ends instead of the field's scroll position.
-                                    val caretLine = layout?.getLineForOffset(caretIndex) ?: 0
-                                    val lineStepPx = with(density) { COMPOSER_LINE_HEIGHT_DP.sp.toPx() }
-                                    val left = (if (inBCard && cursor != null) cursor.left else 0f) + shift
-                                    val top = if (inBCard && cursor != null && layout != null) {
-                                        composerCaretTopPx(
-                                            caretLineTopPx = layout.getLineTop(caretLine).toFloat(),
-                                            caretLine = caretLine,
-                                            lineHeightPx = lineStepPx,
-                                            viewportPx = size.height,
-                                            caretPx = barH,
+                        // B3: THE VIEWPORT. Six lines tall at most (396 px) and clipped, so the text inside
+                        // scrolls in its own window and a seventh line can never be drawn over the circles.
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .clipToBounds()
+                                // H1: publish the caret's phase for a test, and only for a test. A
+                                // property read costs nothing when nobody reads it, draws nothing and takes
+                                // no space, so this cannot change what the owner sees.
+                                .semantics { this[CaretOnKey] = caretOn }
+                                .testTag("composer_text_viewport"),
+                        ) {
+                            // VARIANT B: the field's creation and destruction are logged here and proved on
+                            // the phone. This effect touches no focus and no keyboard.
+                            DisposableEffect(Unit) {
+                                DebugLog.add("TEXTFIELD created")
+                                onDispose { DebugLog.add("TEXTFIELD disposed") }
+                            }
+                            BasicTextField(
+                            value = fieldValue,
+                            onValueChange = { changed -> fieldValue = changed; text = changed.text },
+                            // B1: ONE style in both states - the same size AND the same 66 px line - so the
+                            // words cannot drift 4 px when the keyboard opens.
+                            textStyle = composerTextStyle,
+                            // ITEM 10: the platform cursor is 2 dp wide and only as tall as the line, so it can
+                            // never be the owner's 5 x 66 px. It is made invisible and drawn by hand below, at
+                            // the cursor's real position, which also lets the closed bar show it while the
+                            // keyboard is down and the field is not focused.
+                            cursorBrush = SolidColor(Color.Transparent),
+                            // NOT singleLine: that is what turns the keyboard's Enter key into a check
+                            // mark. One visible line, sentence capitals, and the ordinary return arrow.
+                            singleLine = false,
+                            // M1: up to six lines, then the field scrolls internally and the caret stays
+                            // visible. It was maxLines = 1, which is why typing or pressing Enter never
+                            // grew the box.
+                            // B2: NEVER flips between states. It used to switch to 1 when the card closed,
+                            // and that flip is what snapped the card from the tall size straight to the
+                            // State A row in one frame when the text was deleted.
+                            maxLines = COMPOSER_MAX_LINES,
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Sentences,
+                                imeAction = ImeAction.Default
+                            ),
+                            onTextLayout = { result ->
+                                // B1/B3: the layout is kept for the caret only. The count that drives the
+                                // card's height comes from the measurement above, never from this callback.
+                                textLayout = result
+                            },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .onSizeChanged { if (it.width != fieldWidthPx) fieldWidthPx = it.width }
+                                // VARIANT B: `.focusRequester(focusRequester)` is GONE - nothing in this file
+                                // ever calls requestFocus(). What stays is a LOG ONLY observer: it records the
+                                // focus change and changes nothing, so the flicker can be timed against it.
+                                .onFocusChanged { DebugLog.add(if (it.isFocused) "FOCUS gained" else "FOCUS lost") }
+                                .testTag("chat_composer"),
+                            decorationBox = { inner ->
+                                // B2: the field is exactly as tall as the text it holds and its own text is
+                                // laid out from the top, so the words are top-aligned without this box having to
+                                // move them. Item 9 pins the placeholder's centre at 77.5 px, which is why the
+                                // placeholder gets its own centred box below.
+                                //
+                                // D3: THIS BOX IS TOP-ALIGNED, and that is the owner's bug. It was
+                                // `Alignment.CenterStart`, so the field's content was CENTRED in a box whose
+                                // height changes with the line count: one line sat (cardH - 66 px) / 2 lower
+                                // than two lines did, which is exactly the "one line 330-380 px below the card
+                                // top, the same line at 51/117/183/249/315 px" he measured. TopStart pins the
+                                // first line's offset to the card's own pad at EVERY line count - it is the one
+                                // number that may never move - and the caret then needs no scroll correction
+                                // while the text fits, because line N is simply drawn at N - 1 line steps.
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopStart) {
+                                    if (text.isEmpty()) {
+                                        // D3: the placeholder KEEPS item 9's 77.5 px vertical centre. The row
+                                        // around it is top-aligned now, so the centring it used to inherit is
+                                        // stated here, on its own box, instead of moving every typed line.
+                                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+                                        Text(
+                                            // Item 9 owns this line's vertical centre (77.5 px), so the
+                                            // placeholder keeps its own single-line style. B1 is about the
+                                            // TYPED lines, which carry the one 66 px box.
+                                            "Ask Gratis", color = Placeholder,
+                                            fontSize = COMPOSER_PLACEHOLDER_SP.sp,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.testTag("composer_placeholder"),
                                         )
-                                    } else {
-                                        0f
+                                        }
                                     }
-                                    drawRect(
-                                        color = if (caretOn || !inBCard) Caret else Color.Transparent,
-                                        topLeft = Offset(left, top),
-                                        size = Size(barW, barH),
-                                    )
+                                    // ITEM 2: the live field always draws itself now. There is no one-line
+                                    // preview and no "..." any more, because a box that holds text no longer
+                                    // shrinks: the card keeps its full height until the text is gone.
+                                    Box(Modifier.fillMaxSize()) { inner() }
+                                    // ITEM 10: THE CARET. 5 x 66 px of #EDEDED, placed on the line where the
+                                    // text ENDS, inside the visible viewport, and always above the bottom row.
+                                    // B3: its top is the layout's own cursor top, so the scroll and the caret
+                                    // can never disagree - that disagreement is what drew it 215 px below the
+                                    // words. In the closed bar it sits at the words' origin and is always on.
+                                    Canvas(Modifier.fillMaxSize().testTag("composer_caret")) {
+                                        val barW = composerDpFromPx(COMPOSER_CARET_PX).dp.toPx()
+                                        val barH = composerDpFromPx(COMPOSER_CARET_HEIGHT_PX).dp.toPx()
+                                        val shift = composerDpFromPx(COMPOSER_CARET_LEFT_OFFSET_PX).dp.toPx()
+                                        val layout = textLayout
+                                        val caretIndex = fieldValue.selection.end.coerceIn(0, fieldValue.text.length)
+                                        val cursor = layout?.getCursorRect(caretIndex)
+                                        // B3: the caret's own LINE and that line's top, so the bar follows the
+                                        // line where the text ends instead of the field's scroll position.
+                                        val caretLine = layout?.getLineForOffset(caretIndex) ?: 0
+                                        val lineStepPx = with(density) { COMPOSER_LINE_HEIGHT_DP.sp.toPx() }
+                                        val left = (if (inBCard && cursor != null) cursor.left else 0f) + shift
+                                        val top = if (inBCard && cursor != null && layout != null) {
+                                            composerCaretTopPx(
+                                                caretLineTopPx = layout.getLineTop(caretLine).toFloat(),
+                                                caretLine = caretLine,
+                                                lineHeightPx = lineStepPx,
+                                                viewportPx = size.height,
+                                                caretPx = barH,
+                                            )
+                                        } else {
+                                            0f
+                                        }
+                                        drawRect(
+                                            color = if (caretOn || !inBCard) Caret else Color.Transparent,
+                                            topLeft = Offset(left, top),
+                                            size = Size(barW, barH),
+                                        )
+                                    }
+                                }
+                            },
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            // ITEM 7: 28 px above the card's outer bottom edge, which is also 28 px below its
+                            // outer top in the closed bar (155 - 99 - 28), so the row is centred instead of the
+                            // 3 px low it was at 9 dp.
+                            .padding(
+                                start = 10.dp,
+                                end = 10.dp,
+                                bottom = COMPOSER_CIRCLE_MARGIN_DP.dp,
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CircleButton(
+                            icon = null,
+                            description = "Add",
+                            tag = "attach_file",
+                            painter = painterResource(com.gratis.app.R.drawable.ic_plus_thin),
+                            // ITEM 8: 23.27 dp of box paints the owner's 46 px of plus ink with a 4 px stroke.
+                            iconBoxDp = COMPOSER_PLUS_BOX_DP.dp,
+                            onClick = {}
+                        )
+
+                        // THE MODEL PILL IS ALWAYS COMPOSED. In the resting row it is at alpha 0 and accepts
+                        // no taps, so it cannot appear or be pressed there; opening the card fades it in from
+                        // 90 % scale without creating a node.
+                        // LEFT-TO-RIGHT WIPE, not a fade or a scale: one clip rectangle grows across a
+                        // pill that is already full size and already laid out, so the words are cut off in
+                        // a straight vertical line and the capsule's own rounded end appears only when the
+                        // reveal finishes. It starts at 20 % of the card's motion and is drawn, never
+                        // re-laid out, so no frame pays for a new layout.
+                        Box(
+                            Modifier.graphicsLayer {
+                                val pv = visualOpen.coerceIn(0f, 1f)
+                                alpha = if (state == ComposerState.COLLAPSING && !keepsFullHeight) {
+                                    pillAlphaClose(1f - pv)
+                                } else {
+                                    pillAlphaOpen(pv)
+                                }
+                            }.drawWithContent {
+                                val pv = visualOpen.coerceIn(0f, 1f)
+                                // C3 on the way in: width grows from the LEFT edge on the measured
+                                // 0/.42/.63/.85/1 curve. C2 on the way out: q = 1 - p drives
+                                // width 100/75/47/25/0 % and alpha 1/.82/.45/.2/0.
+                                // ITEM 2: a card that keeps its height keeps its pill, so no wipe runs.
+                                val collapsing = state == ComposerState.COLLAPSING && !keepsFullHeight
+                                val width = if (collapsing) pillWidthClose(1f - pv) else pillWidthOpen(pv)
+                                val alpha = if (collapsing) pillAlphaClose(1f - pv) else pillAlphaOpen(pv)
+                                if (width > 0f && alpha > 0f) {
+                                    clipRect(right = size.width * width) { this@drawWithContent.drawContent() }
+                                }
+                                // The measured alpha is applied by the caller's graphicsLayer; keeping the
+                                // numbers in one place stops the two from disagreeing mid-morph.
+                            }
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Spacer(Modifier.width(8.dp))
+                                ModelChip(modelLabel, onModelClick, enabled = expanded)
+                            }
+                        }
+
+                        Spacer(Modifier.weight(1f))
+
+                        MicCircleButton(onClick = ::onMicTap)
+                        // Measured: 33 px between the mic circle and the voice circle at 2.755 px per dp.
+                        Spacer(Modifier.width(12.dp))
+
+                        when {
+                            streaming -> CircleButton(
+                                Icons.Filled.Stop, "Stop reply", primary = true, tag = "stop_stream",
+                                onClick = onStop,
+                            )
+                            text.isBlank() -> VoiceModeDisc(
+                                onClick = ::onMicTap,
+                                modifier = Modifier.onGloballyPositioned { discTopY = it.boundsInRoot().top }
+                            )
+                            else -> CircleButton(
+                                Icons.Filled.ArrowUpward, "Send", primary = true, tag = "send_message",
+                                onClick = { currentOnSend(text.trim()); text = "" },
+                            )
+                        }
+                    }
+                }
+            } else {
+                // Recording / transcribing: the same single-row card, with the live words above it.
+                Column(Modifier.padding(6.dp)) {
+                    if (rec && live.isNotEmpty()) {
+                        Text(
+                            live, color = Muted, fontSize = 16.sp, maxLines = 4, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 8.dp),
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircleButton(Icons.Filled.Close, "Cancel", tag = "voice_cancel", onClick = {
+                            speech.cancel(); live = ""; mode = Mode.Idle
+                        })
+
+                        Spacer(Modifier.width(8.dp))
+
+                        Box(
+                            Modifier.weight(1f).heightIn(min = 40.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            if (rec) {
+                                Waveform(level, Modifier.fillMaxWidth().height(40.dp))
+                            } else {
+                                Box(Modifier.fillMaxWidth().height(40.dp), Alignment.Center) {
+                                    Text("Transcribing…", color = Muted, fontSize = 15.sp)
                                 }
                             }
-                        },
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        // ITEM 7: 28 px above the card's outer bottom edge, which is also 28 px below its
-                        // outer top in the closed bar (155 - 99 - 28), so the row is centred instead of the
-                        // 3 px low it was at 9 dp.
-                        .padding(
-                            start = 10.dp,
-                            end = 10.dp,
-                            bottom = COMPOSER_CIRCLE_MARGIN_DP.dp,
-                        ),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    CircleButton(
-                        icon = null,
-                        description = "Add",
-                        tag = "attach_file",
-                        painter = painterResource(com.gratis.app.R.drawable.ic_plus_thin),
-                        // ITEM 8: 23.27 dp of box paints the owner's 46 px of plus ink with a 4 px stroke.
-                        iconBoxDp = COMPOSER_PLUS_BOX_DP.dp,
-                        onClick = {}
-                    )
-
-                    // THE MODEL PILL IS ALWAYS COMPOSED. In the resting row it is at alpha 0 and accepts
-                    // no taps, so it cannot appear or be pressed there; opening the card fades it in from
-                    // 90 % scale without creating a node.
-                    // LEFT-TO-RIGHT WIPE, not a fade or a scale: one clip rectangle grows across a
-                    // pill that is already full size and already laid out, so the words are cut off in
-                    // a straight vertical line and the capsule's own rounded end appears only when the
-                    // reveal finishes. It starts at 20 % of the card's motion and is drawn, never
-                    // re-laid out, so no frame pays for a new layout.
-                    Box(
-                        Modifier.graphicsLayer {
-                            val pv = visualOpen.coerceIn(0f, 1f)
-                            alpha = if (state == ComposerState.COLLAPSING && !keepsFullHeight) {
-                                pillAlphaClose(1f - pv)
-                            } else {
-                                pillAlphaOpen(pv)
-                            }
-                        }.drawWithContent {
-                            val pv = visualOpen.coerceIn(0f, 1f)
-                            // C3 on the way in: width grows from the LEFT edge on the measured
-                            // 0/.42/.63/.85/1 curve. C2 on the way out: q = 1 - p drives
-                            // width 100/75/47/25/0 % and alpha 1/.82/.45/.2/0.
-                            // ITEM 2: a card that keeps its height keeps its pill, so no wipe runs.
-                            val collapsing = state == ComposerState.COLLAPSING && !keepsFullHeight
-                            val width = if (collapsing) pillWidthClose(1f - pv) else pillWidthOpen(pv)
-                            val alpha = if (collapsing) pillAlphaClose(1f - pv) else pillAlphaOpen(pv)
-                            if (width > 0f && alpha > 0f) {
-                                clipRect(right = size.width * width) { this@drawWithContent.drawContent() }
-                            }
-                            // The measured alpha is applied by the caller's graphicsLayer; keeping the
-                            // numbers in one place stops the two from disagreeing mid-morph.
                         }
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Spacer(Modifier.width(8.dp))
-                            ModelChip(modelLabel, onModelClick, enabled = expanded)
-                        }
-                    }
 
-                    Spacer(Modifier.weight(1f))
-
-                    MicCircleButton(onClick = ::onMicTap)
-                    // Measured: 33 px between the mic circle and the voice circle at 2.755 px per dp.
-                    Spacer(Modifier.width(12.dp))
-
-                    when {
-                        streaming -> CircleButton(
-                            Icons.Filled.Stop, "Stop reply", primary = true, tag = "stop_stream",
-                            onClick = onStop,
-                        )
-                        text.isBlank() -> VoiceModeDisc(
-                            onClick = ::onMicTap,
-                            modifier = Modifier.onGloballyPositioned { discTopY = it.boundsInRoot().top }
-                        )
-                        else -> CircleButton(
-                            Icons.Filled.ArrowUpward, "Send", primary = true, tag = "send_message",
-                            onClick = { currentOnSend(text.trim()); text = "" },
-                        )
-                    }
-                }
-            }
-        } else {
-            // Recording / transcribing: the same single-row card, with the live words above it.
-            Column(Modifier.padding(6.dp)) {
-                if (rec && live.isNotEmpty()) {
-                    Text(
-                        live, color = Muted, fontSize = 16.sp, maxLines = 4, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 8.dp),
-                    )
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircleButton(Icons.Filled.Close, "Cancel", tag = "voice_cancel", onClick = {
-                        speech.cancel(); live = ""; mode = Mode.Idle
-                    })
-
-                    Spacer(Modifier.width(8.dp))
-
-                    Box(
-                        Modifier.weight(1f).heightIn(min = 40.dp),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        if (rec) {
-                            Waveform(level, Modifier.fillMaxWidth().height(40.dp))
-                        } else {
-                            Box(Modifier.fillMaxWidth().height(40.dp), Alignment.Center) {
-                                Text("Transcribing…", color = Muted, fontSize = 15.sp)
-                            }
-                        }
-                    }
-
-                    Spacer(Modifier.width(8.dp))
-
-                    if (rec) {
-                        CircleButton(Icons.Filled.Stop, "Stop", tag = "stop_dictation", onClick = {
-                            mode = Mode.Transcribing; speech.stop()
-                        })
                         Spacer(Modifier.width(8.dp))
-                    }
 
-                    CircleButton(
-                        Icons.Filled.ArrowUpward, "Send", primary = true,
-                        tag = "send_message", enabled = rec,
-                        onClick = { sendAfter = true; mode = Mode.Transcribing; speech.stop() },
-                    )
+                        if (rec) {
+                            CircleButton(Icons.Filled.Stop, "Stop", tag = "stop_dictation", onClick = {
+                                mode = Mode.Transcribing; speech.stop()
+                            })
+                            Spacer(Modifier.width(8.dp))
+                        }
+
+                        CircleButton(
+                            Icons.Filled.ArrowUpward, "Send", primary = true,
+                            tag = "send_message", enabled = rec,
+                            onClick = { sendAfter = true; mode = Mode.Transcribing; speech.stop() },
+                        )
+                    }
                 }
             }
         }

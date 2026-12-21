@@ -13,6 +13,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.gratis.app.data.NativePreferences
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import com.gratis.app.ui.DebugLog
+import com.gratis.app.ui.DebugOverlay
 import com.gratis.app.ui.GratisApp
 import com.gratis.app.ui.theme.GratisPalette
 import com.gratis.app.ui.theme.GratisTheme
@@ -59,10 +64,15 @@ class MainActivity : ComponentActivity() {
                         }
                     )
                 }
-                GratisApp(appearance = appearance, onAppearanceChange = { selected ->
-                    appearance = selected
-                    preferences.setAppearance(selected)
-                })
+                Box(Modifier.fillMaxSize()) {
+                    GratisApp(appearance = appearance, onAppearanceChange = { selected ->
+                        appearance = selected
+                        preferences.setAppearance(selected)
+                    })
+                    // VARIANT B: the shared overlay. It is an align(TopStart) Column with a background and
+                    // no pointerInput, so it is not a hit target and touches pass through to the composer.
+                    DebugOverlay()
+                }
             }
         }
     }
