@@ -23,6 +23,7 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -179,6 +180,28 @@ internal const val COMPOSER_CARET_HEIGHT_PX = 66f
 /** Its left edge is 0.75 px left of the words' origin, which is x 80 of the screen in the open card. */
 internal const val COMPOSER_CARET_LEFT_OFFSET_PX = -0.75f
 internal val Caret = Color(0xFFEDEDED)
+
+// ---- C1: the caret's solid-then-blink rule ---------------------------------------------------------
+/** How long the caret stays SOLID after the last keystroke, Backspace, Enter, paste, tap, cursor move or selection change. */
+internal const val COMPOSER_CARET_SOLID_MS = 500L
+/** How long each half of the blink lasts once the solid phase has ended (500 ms off, then 500 ms on). */
+internal const val COMPOSER_CARET_BLINK_MS = 500L
+
+/**
+ * C1: the caret's rule, as a pure function of the time since the last caret event.
+ *
+ * The caret is SOLID for 500 ms after the last keystroke / Backspace / Enter / paste / tap / cursor move /
+ * selection change, then OFF 500 ms, ON 500 ms, OFF 500 ms ... for ever.
+ *
+ * So t = 0, 200 and 480 are on (still in the solid phase), t = 520 is off (first blink off), and t = 1020 is
+ * on again (the first blink on). The caller resets the event time on every event, which is why typing at a
+ * normal pace never reaches the solid phase's end and the caret never goes off while the owner types.
+ */
+internal fun caretBlinkOn(msSinceLastEvent: Long): Boolean {
+    if (msSinceLastEvent < COMPOSER_CARET_SOLID_MS) return true
+    val phase = (msSinceLastEvent - COMPOSER_CARET_SOLID_MS) / COMPOSER_CARET_BLINK_MS
+    return phase % 2L == 1L
+}
 
 // ---- ITEM 9: the placeholder and where the words start ---------------------------------------------
 /** Item 9: 1.06 x the old 16 sp, which takes the placeholder's glyph height from 33 px to 35 px. */
@@ -1115,28 +1138,24 @@ fun VoiceComposer(
     // visual reads: pinned fully open while the card keeps its height, the animated progress otherwise.
     val keepsFullHeight = idle && text.isNotBlank()
     val inBCard = idle && (state != ComposerState.COLLAPSED || keepsFullHeight)
-    // ITEM 10: the caret's blink. IT IS A CLOCK, NOT A KEYBOARD CUE.
+    // ITEM 10: the caret's blink.
     var caretOn by remember { mutableStateOf(true) }
-    // H1 — THE BLINK IS THE CARET'S OWN 500 ms CLOCK, IN EVERY STATE.
-    //
-    // THE BUG THIS REPLACES: the effect was keyed on `expanded` (true only while the keyboard is up) and
-    // its else-branch pinned `caretOn = true`. Closing the keyboard cancelled the effect and set the caret
-    // SOLID ON for ever - the owner measured 113 frames (4.6 s) of a frozen caret with the keyboard down,
-    // where the reference app keeps blinking.
-    //
-    // WHY `LaunchedEffect(Unit)`: an effect keyed on a state that changes is CANCELLED AND RESTARTED every
-    // time that state changes, and any "else" branch it runs on the way out is a second, hidden writer of
-    // `caretOn`. Keyed on `Unit`, this effect is created once when the composer enters the composition and
-    // runs until the composer leaves it, so it survives the keyboard opening, the keyboard closing, the
-    // card sitting at the bottom, the card staying tall because it holds text, and a return from another
-    // app. The blink is therefore a pure function of a clock: 500 ms on, 500 ms off, for ever.
-    //
-    // Nothing about focus, `expanded`, `imeVisible` or a window inset may gate this. A caret that stops
-    // blinking is a caret the user cannot find.
-    LaunchedEffect(Unit) {
+    // C1: every keystroke, Backspace, Enter, paste, tap, cursor move or selection change makes the caret
+    // SOLID for 500 ms, then it blinks 500 ms off / 500 ms on. `fieldValue.text` and `fieldValue.selection`
+    // cover the text and cursor events; `caretTapTick` covers a tap that lands where the caret already is
+    // (the selection does not change, so the key alone would not restart the blink).
+    var caretTapTick by remember { mutableStateOf(0) }
+    val lastCaretEventAtMs = remember { longArrayOf(0L) }
+    val caretLogKey = remember { longArrayOf(-1L, -1L, -1L, -1L, -1L, -1L) }
+    LaunchedEffect(fieldValue.text, fieldValue.selection, caretTapTick) {
+        lastCaretEventAtMs[0] = SystemClock.uptimeMillis()
+        caretOn = true
+        delay(COMPOSER_CARET_SOLID_MS)
         while (true) {
-            delay(500)
-            caretOn = !caretOn
+            caretOn = false
+            delay(COMPOSER_CARET_BLINK_MS)
+            caretOn = true
+            delay(COMPOSER_CARET_BLINK_MS)
         }
     }
     // THE KEYBOARD'S OWN HEIGHT IS THE MOTION. One value rises with the IME and drives the composer's
@@ -1435,6 +1454,7 @@ fun VoiceComposer(
                                     "TAP",
                                     "${(down.position.x * dpPerPx).toInt()},${(down.position.y * dpPerPx).toInt()}dp"
                                 )
+                                caretTapTick++
                             }
                         }
                 ) {
@@ -1580,6 +1600,15 @@ fun VoiceComposer(
                                             )
                                         } else {
                                             0f
+                                        }
+                                        if (DebugLog.SHOW_DEBUG_LOG) {
+                                            val visible = caretOn || !inBCard
+                                            val now = SystemClock.uptimeMillis()
+                                            val key = longArrayOf(if (visible) 1L else 0L, left.toLong(), top.toLong(), caretIndex.toLong(), fieldValue.text.length.toLong(), lastCaretEventAtMs[0])
+                                            if (!key.contentEquals(caretLogKey)) {
+                                                key.copyInto(caretLogKey)
+                                                DebugLog.add("CARET", "x=${left.toInt()} y=${top.toInt()} on=$visible lastEdit=${lastCaretEventAtMs[0]} age=${now - lastCaretEventAtMs[0]}ms")
+                                            }
                                         }
                                         drawRect(
                                             color = if (caretOn || !inBCard) Caret else Color.Transparent,
