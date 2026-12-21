@@ -1,4 +1,4 @@
-# COMPOSER_TODO — G1 FIXED (recording 1000433530). G2 STILL OPEN.
+# COMPOSER_TODO — G1 FIXED, G2 E1+E2 FIXED (CI 50727854427 green, APK gratis-native-184). E4 STILL OPEN.
 
 ## G1 — A TAP IN THE MIDDLE OF THE TEXT RESTARTED THE KEYBOARD. FIXED `9a3b130`.
 
@@ -24,7 +24,9 @@ own trace of the tap path, and the fix is proven by a new test rather than by an
 **THE DEBUG OVERLAY (G1 STEP 2) was not delivered either** - the subagent that owned it was lost the same
 way - so it is NOT in this build. It remains the next thing to add if the phone still shows a flicker.
 
-**PROOF:** new `ComposerG1TapNoKeyboardRestartUiTest` - five taps (a middle text line, below the text, beside
+**PROOF (green run):** CI **50727854427** - `total=257 passed=256 failures=0 errors=0 skipped=1`,
+APK **gratis-native-184**; `ComposerG1TapNoKeyboardRestartUiTest` 2/2, the soak tests 7/7 (tap grid and
+type/delete), every other composer class green. New `ComposerG1TapNoKeyboardRestartUiTest` - five taps (a middle text line, below the text, beside
 it, 8 dp from the left edge, 8 dp from the right edge) each assert ZERO hide, ZERO show, unchanged card
 height and unchanged focus, with the recorded reasons printed on failure; and a tap below the text puts the
 caret at the end. `check-kotlin.py`: 97 files, 0 problems.
@@ -33,13 +35,22 @@ caret at the end. `check-kotlin.py`: 97 files, 0 problems.
 2 to 4 frame flicker on the glass is a device check. What is proven is that the composer makes no request
 at all - which is the cause.
 
-## G2 — STILL OPEN (the tall card's two motion bugs)
+### What G2's fix changed, in one paragraph
+`cardLiftPx` chose its branch from `expanded` and from `state == COLLAPSING`, and both of those are set from
+LaunchedEffect blocks that run AFTER composition - so on the first frames of a reopen and of a close the lift
+fell through to `else -> liftPx`, the raw keyboard inset. That single fallback produced BOTH recorded bugs:
+the tall card hanging 1-2 px from a rising keyboard and then popping 50 px (E1), and the 789 px one-frame
+teleport when the IME was already gone but the enum still said EXPANDED (E2). E1 now follows the reopen
+schedule whenever the card keeps its full height and the keyboard is up; E2 trusts the close clock alone; and
+the clock is disarmed back to -1 whenever the inset is not shrinking, so the closed position cannot stick.
 
-- [ ] **E1.** When the keyboard opens with the tall card, the card's bottom sits **1 to 2 px** above the
+## G2 — E1 AND E2 FIXED; E4 OPEN
+
+- [x] **E1.** FIXED `b390299` (CI **50727854427** green). When the keyboard opens with the tall card, the card's bottom sits **1 to 2 px** above the
   keyboard (partly hidden under it) for about 5 frames, then **pops up 50 px**. Examples: frames 211-217,
   229-235, 248-254. Use the same path as the short-card reopen: gaps **22, 32, 39, 45, 48 px**. Every frame:
   gap **>= 20 px (7.4 dp)**, rising monotonically, no frame changes it by more than **25 px (9.3 dp)**.
-- [ ] **E2.** When the keyboard closes with the tall card, the card jumps **789 px (292 dp)** in ONE frame.
+- [x] **E2.** FIXED `b390299` (CI **50727854427** green). When the keyboard closes with the tall card, the card jumps **789 px (292 dp)** in ONE frame.
   It must move in **5 frames (~200 ms)**, decelerating, starting in the same frame the keyboard starts to
   close; if the inset drops in under 3 frames, drive the card with its own 200 ms tween; never more than
   **50 %** of the distance in one frame.
