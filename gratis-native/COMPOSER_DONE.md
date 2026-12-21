@@ -56,6 +56,63 @@ no animation, so there is no bounce and no jump to the top. The platform's sprin
 exposes no spec, a spring settles in roughly 150–250 ms (over the owner's 100 ms limit), and its default rule
 only makes the rect "maximally visible" without any clearance (`BringIntoViewSpec.kt:87-105`).
 
+### S1 RESULT — DONE, ONE COMMIT, ONE GREEN RUN
+
+**Commit `a71d775`** (one commit; the STEP 0 record is `5dbbabd` before it, a docs-only commit that CI ignores).
+**CI run 50812314633 green**: `total=275 passed=274 failures=0 errors=0 skipped=1`, artifact
+**`gratis-native-214`** (4.4 minutes wall time), APK **`gratis-composer-v1.3.apk`** (17,431,163 bytes;
+`classes5.dex` inside it contains `composerCursorScrollPx` and `COMPOSER_CURSOR_CLEARANCE_DP`, and the label
+`Gratis` is in `resources.arsc`, so it is the S1 build and nothing else).
+
+**WHAT WAS ADDED, and nothing else:**
+- `COMPOSER_CURSOR_CLEARANCE_DP = 12f` and the pure rule `composerCursorScrollPx(lineTop, lineBottom,
+  contentHeight, viewportHeight, clearance)`: 0 when the text fits the box; otherwise scroll DOWN just enough
+  for the cursor line's bottom to reach the band, or UP just enough for its top, then clamp to
+  `[0, contentHeight - viewportHeight]`.
+- One `LaunchedEffect` (keys: text, cursor index, field width, line count, open state, line height and
+  `textScroll.maxValue`) that applies `textScroll.dispatchRawDelta(target - current)` — instant, no animation,
+  clamped to the range — plus the `SCROLL` debug line (cursor index, cursor line top and bottom, scroll offset,
+  visible height, target, content height) behind `SHOW_DEBUG_LOG`.
+- The `SCROLL` log is the only new log; `SHOW_DEBUG_LOG` stays false in release.
+- The wrong P1 comment claiming the field scrolls our state while typing is corrected (comment only).
+
+**WHY `textScroll.maxValue` IS A KEY (a real hazard found before shipping):** the scroll range is published by
+the scrolling container's MEASURE pass (`Scroll.kt:426` `scrollerState.maxValue = side`), and an effect can be
+dispatched before that pass of the frame that carries the new text. On the keystroke that adds the 8th line the
+range is still 0 (the 7-line box is exactly full), so a single attempt would be clamped to nothing and the box
+would lag one keystroke behind. Reading the range as a key re-runs the effect the moment the measure pass
+publishes it, so the line is on screen in that frame or the next. The range changes only when the text or the
+box changes, never while a finger scrolls.
+
+**THE SEVEN NEW TESTS, all passing — `ComposerCursorScrollUiTest` 7/7:**
+`s1TheScrollRuleIsTheLeastAmountNeededAndNeverLeavesItsRange` (the hand-computed px table above),
+`s1TypingTwelveLinesKeepsTheCursorLineInView` (one line at a time; after each line the cursor's whole line is
+inside the box, and after twelve lines the text really is scrolled),
+`s1ALongWordWrappingOntoTheEighthAndNinthLineKeepsTheCursorVisible` (every character past the wrap is its own
+keystroke and is checked), `s1DeletingBackUpToLineThreeKeepsTheCursorLineInView` (a real Backspace per step,
+down to line 3, and the scroll returns to 0), `s1AScrollToTheTopIsUndoneByTheNextTypedLetter`,
+`s1AFingerScrollAloneIsNeverUndone` (ten real frames, nothing moves), `s1FiveLinesNeverScroll`.
+
+**EVERY LOCKED COMPOSER CLASS IS STILL GREEN in that run:** `ComposerCaretFollowUiTest` 3/3 (P1 intact —
+the caret still follows the text and a finger scroll), `ComposerSoakUiTest` 7/7, `ComposerGeometryUiTest` 15/15,
+`ComposerHeightRuleTest` 36/36, `ComposerMotionFramesUiTest` 5/5, `ComposerOpenGapUiTest` 3/3,
+`ComposerRowUiTest` 7/7, `ComposerTextSizeTest` 4/4, `ComposerF1EdgeTouchUiTest` 1/1,
+`ComposerF2SelectionGateUiTest` 1/1, `ComposerF3HeightUiTest` 2/2, `ComposerG1TapNoKeyboardRestartUiTest` 2/2,
+`ComposerToolbarFrameOrderUiTest` 2/2, `ComposerCaretBlinkRuleTest` 3/3, `GreetingLogoTest` 5/5,
+`ComposerInsetsTest` 2/2, `ComposerMotionClockTest` 12/12. The screenshot tests (`ChatScreenshotTest`) are
+green too: their composer text is one short line, so nothing scrolled.
+
+**WHERE THE 12 dp CANNOT BE KEPT, said plainly instead of hidden:** the clearance is a band
+`[12 dp, box height - 12 dp]` that the scroll aims for. Two positions are geometrically impossible and are
+therefore not asserted: the FIRST line of the text cannot be pushed down (offset 0), and the LAST line of the
+text sits on the box's bottom edge when the scroll is at its maximum — that is what "scrolled to the end"
+means, and the locked seven-line card height is what it is. Every middle line gets its 12 dp on both edges.
+
+**NOT VERIFIED ON THE GLASS, stated plainly:** the real finger drag and fling, the real keyboard's cursor keys,
+and typing while a fling is still running (a raw delta is applied at once, and a fling frame could overwrite it
+until the next keystroke). The tests drive text with real text input and real Backspace key events and read the
+caret rect the composer actually drew, but they run on the JVM, so the owner's video is the check.
+
 ## P1 — THE CARET KEEPS AN OLD POSITION (recording 1000438068; STEP 0 written BEFORE the fix)
 
 **THE OWNER'S MEASUREMENT:** frames 1014–1068 (2.2 s): the box shows 7 short lines "Hi", but the caret blinks
