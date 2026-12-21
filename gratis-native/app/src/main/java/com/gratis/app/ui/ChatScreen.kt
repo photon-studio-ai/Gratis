@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -517,8 +518,7 @@ fun ChatScreen(
             // only runtime input is where the content area itself starts.
             val contentTopDp = if (contentTopPx > 0f) contentTopPx / densityPx else 0f
             val greetingTopPadDp = com.gratis.app.ui.greetingTopPadDp(contentTopDp)
-            val traveledPx =
-                com.gratis.app.ui.greetingLiftPx(cardPosition, textLines, densityPx, composerHasText)
+            val traveledPx = greetingLogoLiftPx(cardPosition, textLines, densityPx, composerHasText)
             val greetingOffsetPx = traveledPx
             // Screen position of the logo after the layout pad AND the travel, expressed in dp so the
             // safety net can never compare the wrong unit.
@@ -538,6 +538,12 @@ fun ChatScreen(
                     .weight(1f)
                     .fillMaxWidth()
                     .padding(top = greetingTopPadDp.dp)
+                    // L1: THE LOGO MUST NEVER BE SQUEEZED BY THE REMAINING HEIGHT. This Column is `weight(1f)`, so its
+                    // height is the space the composer leaves; the ring is a `Canvas` with `size(76.06.dp)`, which
+                    // respects the incoming max height, so as the card grew the ring was measured shorter and drew
+                    // smaller in both directions. `unbounded = true` measures the ring and the greeting text at their own
+                    // full size; the content is placed at the top and the translation below keeps it above the card.
+                    .wrapContentHeight(align = androidx.compose.ui.Alignment.Top, unbounded = true)
                     .onGloballyPositioned { coords ->
                         val b = coords.boundsInRoot()
                         greetingCentrePx = (b.top + b.bottom) / 2f
@@ -1250,3 +1256,31 @@ private fun ScrollToBottomButton(modifier: Modifier = Modifier, onClick: () -> U
         )
     }
 }
+
+// L1: THE GREETING LOGO'S POSITION, as one pure function of the card's position (0 = closed, 1 = open)
+// and the number of text lines. The owner's numbers are px on his 1080 px screen; composerDpFromPx turns
+// them into dp with the phone's real 2.75 px/dp so the rendered px match exactly. The size is a constant,
+// never a function of the line count: the logo is always drawn at full idle size and full alpha for 1..7
+// lines, and only its TOP moves - 560 - 33*(N-1) px open, 844 - 66*(N-1) px closed.
+internal val GREETING_LOGO_OPEN_TRAVEL_DP = composerDpFromPx(284f)
+internal val GREETING_LOGO_OPEN_STEP_DP = composerDpFromPx(33f)
+internal val GREETING_LOGO_CLOSED_STEP_DP = composerDpFromPx(66f)
+internal val GREETING_LOGO_IDLE_TOP_DP = composerDpFromPx(844f)
+internal val GREETING_LOGO_FLOOR_TOP_DP = composerDpFromPx(330f)
+internal val GREETING_LOGO_SIZE_DP = HomeSpec.RingDp
+
+internal fun greetingLogoLiftPx(position: Float, lines: Int, density: Float, hasText: Boolean): Float {
+    val p = position.coerceIn(0f, 1f)
+    val extra = (lines - 1).coerceIn(0, COMPOSER_MAX_LINES - 1).toFloat()
+    val stepDp = if (hasText) {
+        GREETING_LOGO_CLOSED_STEP_DP + (GREETING_LOGO_OPEN_STEP_DP - GREETING_LOGO_CLOSED_STEP_DP) * p
+    } else {
+        GREETING_LOGO_OPEN_STEP_DP
+    }
+    val liftPx = (GREETING_LOGO_OPEN_TRAVEL_DP * p + stepDp * extra) * density
+    val floorLiftPx = (GREETING_LOGO_IDLE_TOP_DP - GREETING_LOGO_FLOOR_TOP_DP) * density
+    return -minOf(liftPx, floorLiftPx)
+}
+
+internal fun greetingLogoTopDp(lines: Int, position: Float, hasText: Boolean): Float =
+    GREETING_LOGO_IDLE_TOP_DP + greetingLogoLiftPx(position, lines, 1f, hasText)
