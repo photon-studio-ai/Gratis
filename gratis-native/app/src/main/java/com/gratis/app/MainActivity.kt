@@ -2,67 +2,36 @@ package com.gratis.app
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import com.gratis.app.data.NativePreferences
-import androidx.compose.ui.graphics.toArgb
-import com.gratis.app.ui.GratisApp
-import com.gratis.app.ui.theme.GratisPalette
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import com.gratis.app.ui.DebugLog
+import com.gratis.app.ui.EditTextDebugScreen
 import com.gratis.app.ui.theme.GratisTheme
 
-// The only Activity. Two jobs:
+// The only Activity, for VARIANT D of the four-APK comparison round (owner's round H, 2026-12-21).
 //
-// 1. `enableEdgeToEdge` with theme-aware bar icon colours. `SystemBarStyle.light(scrim, darkScrim)` paints
-// DARK icons (for a light page) and `SystemBarStyle.dark(scrim)` paints LIGHT icons (for a dark page).
-// The scrim is the page colour, so when the bar is drawn translucent the page and the bar agree and there
-// is no visible stripe. No bar height is written anywhere: the insets come from the platform.
-// 2. Nothing else — the whole UI is Compose.
+// This build opens ONE screen and nothing else: the minimal composer with an `android.widget.EditText`
+// inside `AndroidView` (see EditTextDebugScreen.kt), plus the shared DebugLog overlay that all four variants
+// use to timestamp taps, focus changes and text-field teardown. `enableEdgeToEdge()` is kept so the screen
+// lays out under the system bars exactly as the real app does - the comparison is only fair if the insets
+// behave the same.
+//
+// The normal app (GratisApp, the appearance preference, the theme-aware system bar painting) is deliberately
+// NOT wired here: this APK exists to answer one question about the keyboard, not to be the app.
 class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            val preferences = remember { NativePreferences(this@MainActivity) }
-            var appearance by remember { mutableStateOf(preferences.appearance()) }
-            val nowDark = when (appearance) {
-                "dark" -> true
-                "light" -> false
-                else -> isSystemInDarkTheme()
-            }
-            GratisTheme(darkTheme = nowDark) {
-                // The system bars follow the selected app theme, including Light/Dark/System.
-                SideEffect {
-                    // THE TOP MUST BE ONE COLOUR. Measured from the owner's two recordings: Claude's
-                    // status bar and header are BOTH #090909 and only the panel below is lighter; ours
-                    // painted the status bar with PageDark (#151515) while the header sat on ShellDark
-                    // (#0B0B0B), which is the "chat colour, black, chat colour again" band he reported.
-                    // Painting the system bars with the SHELL colour makes the whole top one band.
-                    val colour = if (nowDark) GratisPalette.ShellDark else GratisPalette.PageLight
-                    enableEdgeToEdge(
-                        statusBarStyle = if (nowDark) {
-                            SystemBarStyle.dark(colour.toArgb())
-                        } else {
-                            SystemBarStyle.light(colour.toArgb(), colour.toArgb())
-                        },
-                        navigationBarStyle = if (nowDark) {
-                            SystemBarStyle.dark(colour.toArgb())
-                        } else {
-                            SystemBarStyle.light(colour.toArgb(), colour.toArgb())
-                        }
-                    )
+            GratisTheme(darkTheme = true) {
+                Box(Modifier.fillMaxSize()) {
+                    EditTextDebugScreen()
+                    DebugLog.DebugOverlay()
                 }
-                GratisApp(appearance = appearance, onAppearanceChange = { selected ->
-                    appearance = selected
-                    preferences.setAppearance(selected)
-                })
             }
         }
     }
