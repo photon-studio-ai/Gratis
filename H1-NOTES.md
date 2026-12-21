@@ -138,3 +138,44 @@ Neither test was edited, weakened or deleted.
 `REMOVALS.md` (worktree root) still lists row 1 `keyboardControllerOverride parameter — removed` and rows 42
 and 55 describing the old `caretBlinking` effect. Both statements are now stale; they are left untouched
 because this task's edit scope is the composer plus this file. The lead may want one line changed there.
+
+## 7. ADDENDUM (main agent, same day): WHY THE BLINK IS ON `delay(500)` AND NOT ON THE FRAME CLOCK
+
+I did not accept section 4 at first. I made the blink tick on `withFrameNanos` instead of `delay(500)`,
+published the caret phase through a semantics key, and wrote `ComposerH1CaretBlinkUiTest` to step the
+controlled clock in 500 ms half-periods. **That was wrong, and CI proved it the expensive way: run
+50751087868 sat in "Unit and screenshot tests" for 45 minutes and had to be cancelled. A normal test step
+takes 66 seconds.**
+
+WHY IT HUNG, from the androidx source, not from a guess:
+
+- `Recomposer.hasPendingWork` includes `broadcastFrameClock.hasAwaiters`
+  (`compose/runtime/.../Recomposer.kt`, the `hasPendingWork` getter).
+- A `while (true) { withFrameNanos { ... } }` coroutine therefore keeps at least one frame awaiter for the
+  whole life of the composition, so the recomposer is NEVER idle while the composer is on screen.
+- Compose's test rule's `waitForIdle()` waits for exactly that to become false and advances the clock for
+  ever. Every one of the ~250 existing tests that puts `VoiceComposer` on screen and calls `waitForIdle()`
+  hung, on the first frame of the suite.
+
+AND WHY `delay(500)` CANNOT BE CONTROLLED BY `mainClock`, also from the source:
+
+- The effects run on `AndroidUiDispatcher`, which is a plain `CoroutineDispatcher` - it does NOT implement
+  `Delay` (`compose/ui/ui/src/androidMain/.../AndroidUiDispatcher.android.kt`). `delay()` therefore falls
+  back to kotlinx-coroutines' real-time timer, which `mainClock.advanceTimeBy` has no control over.
+
+So section 4's conclusion stands, now for a proven reason: **the blink is not testable with a controlled
+clock without breaking the whole suite.** It is proven statically (one writer, no keyed effect, no branch
+that can pin it) and NOT VERIFIED on the glass until the owner watches a closed-keyboard caret for a second.
+The frame-clock change, the semantics key, the `COMPOSER_CARET_BLINK_NS` constant and
+`ComposerH1CaretBlinkUiTest.kt` were all reverted; the composer is byte-identical to `79c9dda`.
+
+Two further test expectations, read from the locked sources and NOT yet run against the bare composer:
+
+- `ComposerMotionFramesUiTest.e2CloseWithSevenLinesMovesFluidly` and `e3TheToolbarIsGoneOnTheFirstCloseFrame`
+  assert `toolbarHides.size > hidesBeforeClose` after the keyboard leaves. The bare composer never calls
+  `LocalTextToolbar.hide()` (that call was deleted with the rest of the toolbar code), so these are
+  EXPECTED TO FAIL on this composer.
+- `ComposerToolbarFrameOrderUiTest` (both tests) asserts the same hide request, for the same reason.
+
+They are the only tests in the suite that name behaviour variant B deliberately removed. They were not
+edited, weakened or deleted here.
