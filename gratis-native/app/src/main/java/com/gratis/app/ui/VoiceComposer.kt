@@ -495,6 +495,56 @@ internal fun composerCaretTopPx(
 }
 
 /**
+ * S1: THE CLEARANCE THE CURSOR'S LINE KEEPS FROM THE BOX'S EDGES.
+ *
+ * The owner asked for the whole cursor line (66 px = 24 dp) to be visible with about 12 dp of padding at the
+ * top and at the bottom edge above the bottom row of buttons. The card's own layout already puts the field's
+ * bottom 49.5 px above the circles, so this 12 dp is the extra room the SCROLL must leave when it can: it is
+ * the band [clear, viewport - clear] the cursor's line is kept inside. It is only reachable while the scroll
+ * has room - the first line of the text cannot be moved down and the last line of the text sits on the box's
+ * bottom edge when the scroll is at its maximum, which is what "scrolled to the end" means.
+ */
+internal val COMPOSER_CURSOR_CLEARANCE_DP = 12f
+
+/**
+ * S1: THE LEAST AMOUNT THE TEXT MUST SCROLL SO THE CURSOR'S LINE IS SEEN.
+ *
+ * STEP 0 (COMPOSER_DONE.md) names the cause: P1 took the field's internal cursor-follow away (the field is no
+ * longer height-clamped, so its own `TextFieldScrollerPosition.maximum` is 0) and nothing else brings the
+ * cursor into view while typing, so the box stayed on lines 1-7 for 7.4 s while the owner typed on line 8+.
+ *
+ * This is the replacement rule, as a pure function so a test can drive it:
+ *   - nothing to scroll (content fits the box) -> 0, so five lines never scroll;
+ *   - the cursor's line below the band -> scroll DOWN just enough for its bottom to reach the band's bottom;
+ *   - the cursor's line above the band -> scroll UP just enough for its top to reach the band's top;
+ *   - the result is always inside [0, contentHeight - viewportHeight], so it can never bounce and never jumps
+ *     to the top.
+ * The scroll is the least amount that satisfies the cursor's line: scrolling by that number and no more is
+ * what keeps a small deletion from moving the text at all.
+ */
+internal fun composerCursorScrollPx(
+    lineTopPx: Float,
+    lineBottomPx: Float,
+    contentHeightPx: Float,
+    viewportHeightPx: Float,
+    clearancePx: Float,
+): Float {
+    if (viewportHeightPx <= 0f) return 0f
+    val maxScroll = (contentHeightPx - viewportHeightPx).coerceAtLeast(0f)
+    if (maxScroll <= 0f) return 0f
+    // A band taller than the box is impossible; a box shorter than the line's own height keeps no clearance.
+    val clear = clearancePx.coerceIn(0f, (viewportHeightPx / 2f).coerceAtLeast(0f))
+    val bandTop = clear
+    val bandBottom = (viewportHeightPx - clear).coerceAtLeast(bandTop)
+    var target = 0f
+    // First: the bottom of the line must be inside the band, which only ever scrolls DOWN.
+    if (lineBottomPx - bandBottom > target) target = lineBottomPx - bandBottom
+    // Then: the top of the line must be inside the band, which only ever scrolls UP from where we are.
+    if (target > lineTopPx - bandTop) target = lineTopPx - bandTop
+    return target.coerceIn(0f, maxScroll)
+}
+
+/**
  * B4: the text the closed bar shows. The first line only, with "..." at the end when the text
  * continues on another line. A single long line is ellipsized by the Text itself.
  */
@@ -1368,6 +1418,61 @@ fun VoiceComposer(
         )
     }
     val cardLines = textLineCount.coerceIn(1, COMPOSER_MAX_LINES)
+    // S1: KEEP THE CURSOR'S LINE IN VIEW WHILE TYPING, DELETING, PASTING, UNDOING OR MOVING THE CURSOR.
+    //
+    // STEP 0 (COMPOSER_DONE.md) proves why the box froze: the legacy field's cursor-follow is its INTERNAL
+    // scroller, and P1 removed the height clamp that drove it (`maxLines = Int.MAX_VALUE`, so
+    // `TextFieldScrollerPosition.maximum` is 0), and the field asks for a bring-into-view only when it GAINS
+    // FOCUS (CoreTextField.kt:337-346) - never while typing. Nothing was left to scroll our own
+    // `textScroll`, so the words stayed at offset 0 while the caret went below the box (owner's frames
+    // 378-556).
+    //
+    // The rule below runs ONLY when the text, the cursor, the width, the line count or the open state
+    // changes. A finger scroll changes none of those keys, so a manual scroll keeps winning until the next
+    // keystroke or cursor move - exactly as the owner asked. `dispatchRawDelta` applies the whole move
+    // synchronously: no animation, no spring, no bounce, and the offset is clamped to the scroll range, so a
+    // shorter text can never be scrolled.
+    //
+    // WHY `textScroll.maxValue` IS ALSO A KEY: the scroll range is published by the scrolling container's
+    // MEASURE pass (`ScrollingLayoutNode.measure`, Scroll.kt:424-427 `scrollerState.maxValue = side`), and an
+    // effect can be dispatched before that pass of the frame that carries the new text. On the keystroke that
+    // adds the 8th line the range is still 0 (the 7-line box is exactly full), so that first attempt would be
+    // clamped to nothing and the box would lag one keystroke behind. Reading the range here makes the effect
+    // run again the moment the measure pass publishes it, so the line is on screen in the same frame or the
+    // next one. The range changes ONLY when the text or the box changes, never while a finger scrolls.
+    val cursorIndex = fieldValue.selection.end.coerceIn(0, text.length)
+    LaunchedEffect(
+        text,
+        cursorIndex,
+        fieldWidthPx,
+        cardLines,
+        inBCard,
+        lineHeightDp,
+        textScroll.maxValue,
+    ) {
+        if (fieldWidthPx <= 0) return@LaunchedEffect
+        val cursorLine = caretLayout.getLineForOffset(cursorIndex)
+        val viewportPx = with(density) {
+            composerFieldHeightDp(if (inBCard) cardLines else 1, lineHeightDp).dp.toPx()
+        }
+        val targetPx = composerCursorScrollPx(
+            lineTopPx = caretLayout.getLineTop(cursorLine).toFloat(),
+            lineBottomPx = caretLayout.getLineBottom(cursorLine).toFloat(),
+            contentHeightPx = caretLayout.size.height.toFloat(),
+            viewportHeightPx = viewportPx,
+            clearancePx = with(density) { COMPOSER_CURSOR_CLEARANCE_DP.dp.toPx() },
+        )
+        textScroll.dispatchRawDelta(targetPx - textScroll.value)
+        if (DebugLog.SHOW_DEBUG_LOG) {
+            DebugLog.add(
+                "SCROLL",
+                "index=$cursorIndex lineTop=${caretLayout.getLineTop(cursorLine)} " +
+                    "lineBottom=${caretLayout.getLineBottom(cursorLine)} " +
+                    "scroll=${textScroll.value} visible=${viewportPx.toInt()} " +
+                    "target=${targetPx.toInt()} content=${caretLayout.size.height}",
+            )
+        }
+    }
     // B2: ONE springy-free tween walks the SAME curve in both directions (140 ms), so a line added and a
     // line deleted travel the identical 66 px step and the card can never stay at the six-line height.
     val openHeightDp by animateDpAsState(
@@ -1591,8 +1696,14 @@ fun VoiceComposer(
                                 .onFocusChanged { DebugLog.add(if (it.isFocused) "FOCUS gained" else "FOCUS lost") }
                                 .testTag("chat_composer")
                                 // P1: OUR OWN VERTICAL SCROLL. Inside it, the text and the caret Canvas share
-                                // one coordinate space, so a finger scroll moves the words AND the caret, and
-                                // the field's cursor bring-into-view scrolls this same state while typing.
+                                // one coordinate space, so a finger scroll moves the words AND the caret.
+                                // S1 CORRECTION: THE FIELD DOES NOT SCROLL THIS STATE FOR US. In Compose
+                                // 1.7.4's legacy CoreTextField the cursor is kept visible by its own internal
+                                // scroller - disabled here, because `maxLines` no longer clamps the field
+                                // (CoreTextField.kt:703-712, TextFieldScroll.kt:277-296) - and a bring-into-view
+                                // request is made only when the field GAINS FOCUS (CoreTextField.kt:337-346),
+                                // never while typing. That is the frozen box in the owner's frames 378-556, so
+                                // the composer now scrolls this state itself in the S1 effect above.
                                 .verticalScroll(textScroll),
                             decorationBox = { inner ->
                                 // B2: the field is exactly as tall as the text it holds and its own text is
