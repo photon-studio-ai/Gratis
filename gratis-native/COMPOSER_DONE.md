@@ -39,6 +39,41 @@ long wrapped line was. It only jumps to the right place when he taps the text (f
   `index`, `x`, `y`, `scroll`, `visible` behind `SHOW_DEBUG_LOG`.
 - The caret's 5 x 66 px bar, its `#EDEDED` colour, its `-0.75 px` x shift and C1's blink are NOT changed.
 
+### P1 RESULT — DONE, ONE COMMIT, ONE GREEN RUN
+
+**Commit `8c6e718`** (one commit; the STEP 0 record is `00a9556` before it). **CI run 50794758137 green**:
+`total=268 passed=267 failures=0 errors=0 skipped=1`, artifact `gratis-native-210`, APK
+**`gratis-composer-v1.2.apk`** (17,431,163 bytes; package `com.gratis.app.native`, label "Gratis" — read back
+out of the downloaded APK).
+
+**THE THREE NEW TESTS, all passing:** `ComposerCaretFollowUiTest` 3/3 —
+`p1AfterDeletingTheCaretSitsAfterTheLastRemainingLetter` (12 long wrapped lines, cleared, then 7 short "Hi"
+lines: the caret's left/top are within 2 dp of the measured last line's cursor rect),
+`p1TheCaretMovesWithAFingerScrollByTheSameDistance` (12 lines, scrolled by 100 dp with the scroll's own
+semantics action: the caret's rect moves by exactly the same 275 px and ends outside the viewport, i.e.
+clipped away), and `p1TheCaretSitsAtTheCursorIndexInTheMiddleOfTheText` (a cursor set in the middle: the bar is
+at that index's line and column).
+
+**EVERY LOCKED COMPOSER CLASS IS STILL GREEN** in that run: `ComposerSoakUiTest` 7/7 (type/delete + tap grid),
+`ComposerGeometryUiTest` 15/15 (outline 2 px, fills 151/283, placeholder 77.5 px), `ComposerHeightRuleTest`
+36/36, `ComposerMotionFramesUiTest` 5/5, `ComposerOpenGapUiTest` 3/3, `ComposerRowUiTest` 7/7,
+`ComposerTextSizeTest` 4/4, `ComposerF1EdgeTouchUiTest` 1/1, `ComposerF2SelectionGateUiTest` 1/1,
+`ComposerF3HeightUiTest` 2/2, `ComposerG1TapNoKeyboardRestartUiTest` 2/2,
+`ComposerToolbarFrameOrderUiTest` 2/2, `ComposerCaretBlinkRuleTest` 3/3, `GreetingLogoTest` 5/5.
+
+**THREE RUNS WERE LOST BEFORE THIS ONE, all to my own mistakes, declared rather than hidden:** run 50786686328
+failed to COMPILE the new test (`SemanticsActions.ScrollBy` takes (x, y), not one value); runs 50788270346 and
+50789873292 each failed ONE locked test — `item9TheWordsSitAtX212ClosedAndX82Open`, the placeholder's centre at
+76 px instead of 77.5 px — because inside the scroll the decoration box and the placeholder box are measured
+with an unbounded height and no longer took the field's own 66 px. Both boxes now keep that 66 px as a floor.
+Run 50791669457 failed for infrastructure only (`org.robolectric:android-all-instrumented` could not be
+downloaded; 172 tests failed for that one reason) and was re-dispatched unchanged.
+
+**NOT VERIFIED ON THE GLASS, stated plainly:** the caret's behaviour with the real keyboard and a real finger
+scroll. The tests use our own scroll state and the published caret rect; the phone's own drag, fling and IME
+are the owner's video. The `CARET` log line (`index`, `x`, `y`, `scroll`, `visible`, `lastEdit`, `age`) is
+behind `SHOW_DEBUG_LOG`, which is false in release.
+
 ---
 
 ## ROUND C1 + L1 — 2026-12-21 (owner's recording 1000437375, 24 fps, 1080 px, dp = px / 2.7)
