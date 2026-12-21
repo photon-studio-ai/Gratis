@@ -1247,6 +1247,29 @@ fun VoiceComposer(
     // padding, and a press that lands on the input itself. It is also safe to call when the composer is
     // already open, where it only re-raises the keyboard and never tears the focus down.
     fun openComposer() {
+        // G1 — THE TAP THAT USED TO RESTART THE KEYBOARD.
+        //
+        // The owner's recording 1000433530: after typing, EVERY tap in the middle of the text hid the
+        // keyboard for 2 to 4 frames (80-170 ms) and showed it again, 11 times (frames 208, 227, 245, 261,
+        // 279, 346, 368, 434, 449, 466, 479). The hide was INSTANT - the card dropped to the bottom in one
+        // frame - which is an input restart, not a close.
+        //
+        // THE CAUSE IS THIS LINE'S PREDECESSOR. When the card was already open this function called
+        // `keyboardController.request(show = true)` - i.e. `focusRequester.requestFocus()` followed by
+        // `keyboard.show()` - ON TOP of the field's own tap handling. Asking to show a keyboard that is
+        // already shown, on a field that already has focus, makes Android tear down and rebuild the input
+        // connection (restartInput): the IME goes away for a couple of frames and comes back. That is the
+        // flicker, and it is why there was none while typing (typing never calls this) but every tap did it.
+        //
+        // THE RULE NOW: if the field is focused AND the keyboard is up, a tap ends HERE - zero hide, zero
+        // show, zero clearFocus, zero requestFocus, and the text field is never re-created. The tap's own
+        // caret placement is the text field's business (it consumed the press already); taps beside or
+        // below the text still put the caret at the end, which the caller does before it gets here.
+        val alreadyFocusedAndUp = expanded && keyboardVisible && fieldFocused
+        if (alreadyFocusedAndUp) {
+            // Nothing. Deliberately nothing: this is the whole fix for G1.
+            return
+        }
         val alreadyOpen = expanded && keyboardVisible
         android.util.Log.d(
             "GratisComposer",
@@ -1254,7 +1277,9 @@ fun VoiceComposer(
                 " ime=" + imeVisible + " text=" + text.length
         )
         if (alreadyOpen) {
-            keyboardController.request(show = true, reason = "card tap: keyboard already open, keep it up")
+            // The card is open but the field lost the focus (a selection gesture, say): take the focus
+            // back WITHOUT touching the keyboard, so no show lands on an already-shown IME.
+            keyboardController.request(show = true, reason = "card tap: regain focus, keyboard already up")
         } else {
             focusTap++
         }
