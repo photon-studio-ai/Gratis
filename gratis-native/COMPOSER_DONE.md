@@ -1,5 +1,46 @@
 # COMPOSER_DONE — THE COMPOSER IS LOCKED
 
+## P1 — THE CARET KEEPS AN OLD POSITION (recording 1000438068; STEP 0 written BEFORE the fix)
+
+**THE OWNER'S MEASUREMENT:** frames 1014–1068 (2.2 s): the box shows 7 short lines "Hi", but the caret blinks
+at **x 276 px, y 1227–1292 px** — empty space to the right of the last "Hi", where the end of the earlier
+long wrapped line was. It only jumps to the right place when he taps the text (frame 1074).
+
+**THE CAUSE, file and line — `gratis-native/app/src/main/java/com/gratis/app/ui/VoiceComposer.kt`:**
+
+1. **The caret is derived from a state that is written in the MEASURE pass, one frame too late.**
+   `var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }` (line 979) is assigned in
+   `onTextLayout = { result -> textLayout = result }` (line 1528), and the caret's `Canvas` reads it in its
+   draw lambda (line 1585: `val layout = textLayout`). When the text is deleted, the composer recomposes and
+   REDRAWS in the same frame, but the field has not re-measured yet, so `textLayout` is still the OLD long
+   text's layout — the caret is drawn at the old line's cursor rect (x 276 px, y 1227–1292 px). Nothing
+   invalidates the draw when the measure-phase write lands, so it stays there until the next recomposition —
+   which is exactly why a TAP (frame 1074) fixes it: the tap changes the selection, the composer recomposes
+   and the draw then reads the updated layout.
+2. **The vertical position assumes the field's scroll instead of reading it.**
+   `composerCaretTopPx(...)` (line 471, called at line 1595) subtracts
+   `scrolledOut = (caretLine + 1 - COMPOSER_MAX_LINES).coerceAtLeast(0)` lines; that is only right when the
+   cursor is at the bottom of the scroll. `BasicTextField`'s real scroll offset is
+   `TextFieldScrollerPosition.offset`, internal to the field and not exposed by the `TextFieldValue` API, so
+   after the owner scrolls the text with a finger the text moves and the caret's formula does not — it stays
+   at the old screen position. That is the second half of his report ("or scroll the text inside the box").
+
+**THE FIX (planned, in `VoiceComposer.kt` only):**
+- Derive the caret from a layout measured in COMPOSITION from the current text and the current field width
+  (`textMeasurer.measure(text, composerTextStyle, Constraints(maxWidth = fieldWidthPx))`), which is recomputed
+  on every text or width change — no measure-phase state, so the draw can never use an old layout.
+- Own the field's vertical scroll with a public `ScrollState` (`Modifier.verticalScroll(textScroll)` on the
+  field and `maxLines = Int.MAX_VALUE` so the field's content is the whole text), and draw the custom caret
+  INSIDE that scrolled content, at `getLineTop(caretLine)` in content coordinates. The caret then moves with
+  the text, follows a finger scroll, is clipped away when its line leaves the viewport, and needs no
+  scroll guess. The field's own cursor bring-into-view is handled by the `verticalScroll`'s
+  `BringIntoViewResponder` (found in `Scrollable.kt`), so typing at the end still scrolls to the caret.
+- Publish the caret rect in viewport coordinates through a semantics value for the tests, and log
+  `index`, `x`, `y`, `scroll`, `visible` behind `SHOW_DEBUG_LOG`.
+- The caret's 5 x 66 px bar, its `#EDEDED` colour, its `-0.75 px` x shift and C1's blink are NOT changed.
+
+---
+
 ## ROUND C1 + L1 — 2026-12-21 (owner's recording 1000437375, 24 fps, 1080 px, dp = px / 2.7)
 
 This file was `COMPOSER_TODO.md` until the LOCK; the owner's order still calls it `COMPOSER_TODO.md`. It is
