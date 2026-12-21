@@ -10,12 +10,16 @@ import android.widget.EditText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,12 +47,25 @@ import kotlin.math.roundToInt
 //
 // The box is pushed up ONLY by Modifier.imePadding(), which is the plain platform keyboard inset - the
 // same single rule variant C uses, so the two builds are comparable by construction.
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EditTextDebugScreen() {
     // Kept so the state survives a recomposition. Nothing reads it yet on purpose: this build measures the
     // field's own behaviour, not what is done with the text.
     var text by remember { mutableStateOf("") }
     val shape = RoundedCornerShape(28.dp)
+
+    // THE KEYBOARD SHOW/HIDE, LOGGED BY WATCHING, NOT BY ASKING. This screen never calls hide() or show():
+    // the EditText asks for the IME by itself when it is tapped. So the only honest way to record the event
+    // is to watch the IME inset flip, exactly as variant C does - which keeps the two builds comparable.
+    val imeVisible = WindowInsets.isImeVisible
+    var lastIme by remember { mutableStateOf(imeVisible) }
+    SideEffect {
+        if (imeVisible != lastIme) {
+            DebugLog.add(if (imeVisible) "KEYBOARD show" else "KEYBOARD hide")
+            lastIme = imeVisible
+        }
+    }
 
     Box(
         Modifier
