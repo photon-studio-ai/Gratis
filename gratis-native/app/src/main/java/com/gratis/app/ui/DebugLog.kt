@@ -36,6 +36,15 @@ import androidx.compose.ui.unit.sp
 //    content instead of measuring beside it, so no sibling's size or position moves.
 object DebugLog {
 
+    // THE ONE SWITCH FOR THE ON-SCREEN LOG.
+    //
+    // false means the overlay draws NOTHING and takes no layout space, and add() returns before it touches the
+    // list, so a normal build pays nothing for this file - not a draw, not an allocation, not a recomposition.
+    // The code is kept rather than deleted because the same mechanism is what made the four-variant comparison
+    // possible, and a future round must be able to turn it back on by changing THIS ONE LINE, not by
+    // re-inventing the plumbing. true restores the exact behaviour the variants were built with.
+    const val SHOW_DEBUG_LOG: Boolean = false
+
     // Ten lines are shown (the owner's number); 200 are kept so a burst of events never hides its own cause.
     private const val SHOWN = 10
     private const val KEPT = 200
@@ -44,6 +53,9 @@ object DebugLog {
     private var origin = -1L
 
     fun add(tag: String, detail: String = "") {
+        // Off: return immediately. The list cannot grow, so nothing is recorded and nothing can leak into a
+        // recomposition - the switch is honoured at the source, not only at the drawing end.
+        if (!SHOW_DEBUG_LOG) return
         val now = SystemClock.uptimeMillis()
         if (origin < 0L) origin = now
         val line = (now - origin).toString() + "ms " + tag + (if (detail.isEmpty()) "" else " " + detail)
@@ -67,6 +79,9 @@ object DebugLog {
 // type-check. So the composable is top-level and the object only holds the data.
 @Composable
 fun BoxScope.DebugOverlay() {
+    // Off: draw NOTHING and occupy no layout space. A composable that emits no node is not measured and does not
+    // push, pad or clip anything beside it, which is why the call site in MainActivity may stay without a cost.
+    if (!DebugLog.SHOW_DEBUG_LOG) return
     Column(
         Modifier
             .align(Alignment.TopStart)
