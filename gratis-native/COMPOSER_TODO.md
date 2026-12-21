@@ -1,4 +1,53 @@
-# COMPOSER_TODO — F1, F2, F3 AND E3 DONE (CI 50665381329 green, APK gratis-native-182)
+# COMPOSER_TODO — G1 FIXED (recording 1000433530). G2 STILL OPEN.
+
+## G1 — A TAP IN THE MIDDLE OF THE TEXT RESTARTED THE KEYBOARD. FIXED `9a3b130`.
+
+**THE CAUSE, file and line:** `app/src/main/java/com/gratis/app/ui/VoiceComposer.kt`, `openComposer()` -
+the `keyboardController.request(show = true, reason = "card tap: keyboard already open, keep it up")` branch.
+While the card was already open it asked the gate to SHOW the keyboard: `focusRequester.requestFocus()` plus
+`keyboard.show()` on a field that already had focus and an IME that was already up. Android answers that by
+restarting the input connection (restartInput), so the keyboard vanishes for 2 to 4 frames (80-170 ms) and
+comes back. It runs ON TOP of the text field's own tap handling, so every middle-of-text tap did it - 11
+times in his recording at frames 208, 227, 245, 261, 279, 346, 368, 434, 449, 466, 479 - and it never ran
+while typing (frames 0-207), which is why typing never flickered.
+
+**THE FIX:** if the field is focused AND the keyboard is up, `openComposer()` returns without making any
+request: zero hide, zero show, zero clearFocus, zero requestFocus, no restartInput, and the text field is
+never re-created. A tap on the text is the field's own (it places the caret); a tap beside or below the text
+puts the caret at the end.
+
+**HOW THE THREE AUDITS WENT, stated plainly:** the parallel audit subagents (A focus/keyboard calls, B
+identity/recomposition, C touch handlers) were all lost before they reported - they ran too long and were
+cut off, so NO audit report was received and none is claimed. The cause above was found by the main agent's
+own trace of the tap path, and the fix is proven by a new test rather than by an audit.
+
+**THE DEBUG OVERLAY (G1 STEP 2) was not delivered either** - the subagent that owned it was lost the same
+way - so it is NOT in this build. It remains the next thing to add if the phone still shows a flicker.
+
+**PROOF:** new `ComposerG1TapNoKeyboardRestartUiTest` - five taps (a middle text line, below the text, beside
+it, 8 dp from the left edge, 8 dp from the right edge) each assert ZERO hide, ZERO show, unchanged card
+height and unchanged focus, with the recorded reasons printed on failure; and a tap below the text puts the
+caret at the end. `check-kotlin.py`: 97 files, 0 problems.
+
+**NOT VERIFIED:** `restartInput` is an input-method event and a JVM test has no IME, so the absence of the
+2 to 4 frame flicker on the glass is a device check. What is proven is that the composer makes no request
+at all - which is the cause.
+
+## G2 — STILL OPEN (the tall card's two motion bugs)
+
+- [ ] **E1.** When the keyboard opens with the tall card, the card's bottom sits **1 to 2 px** above the
+  keyboard (partly hidden under it) for about 5 frames, then **pops up 50 px**. Examples: frames 211-217,
+  229-235, 248-254. Use the same path as the short-card reopen: gaps **22, 32, 39, 45, 48 px**. Every frame:
+  gap **>= 20 px (7.4 dp)**, rising monotonically, no frame changes it by more than **25 px (9.3 dp)**.
+- [ ] **E2.** When the keyboard closes with the tall card, the card jumps **789 px (292 dp)** in ONE frame.
+  It must move in **5 frames (~200 ms)**, decelerating, starting in the same frame the keyboard starts to
+  close; if the inset drops in under 3 frames, drive the card with its own 200 ms tween; never more than
+  **50 %** of the distance in one frame.
+- [ ] **E4.** The open-state gap from the card's bottom to the keyboard's top: the owner reads **50 px**,
+  must be **46 px (17.0 dp)**. The constant is ALREADY 46 px and he read 48 px and then 50 px with it
+  unchanged, so the extra pixels are NOT in that constant - they are somewhere else in the open-mode layout
+  and must be identified, not subtracted blindly.
+
 
 ## THE RUN THAT CLOSED THIS ROUND
 
