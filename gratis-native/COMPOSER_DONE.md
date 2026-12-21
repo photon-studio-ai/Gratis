@@ -60,6 +60,44 @@ function of the time since the last event, tested at +0, +200, +480, +520 and +1
 the same two 500 ms constants. The caret's position, width and height are NOT changed. A `CARET` debug log
 line (x, y, on/off, last-event time) is added behind `SHOW_DEBUG_LOG`, which is false in release.
 
+### RESULT — BOTH FIXED, TWO GREEN CI RUNS, ONE COMMIT EACH
+
+**L1** — commit **`14ae30c`** (subagent `l1-greeting`; files: `ChatScreen.kt`, new `GreetingLogoTest.kt`).
+CI run **50776631152** green: `total=262 passed=261 failures=0 errors=0 skipped=1`, artifact
+`gratis-native-201`; `GreetingLogoTest` **5/5**.
+
+**C1** — commit **`1634623`** (subagent `c1-caret`; files: `VoiceComposer.kt`, new
+`ComposerCaretBlinkRuleTest.kt`). CI run **50777751637** green: `total=265 passed=264 failures=0 errors=0
+skipped=1`, artifact `gratis-native-202`; `ComposerCaretBlinkRuleTest` **3/3**, `GreetingLogoTest` **5/5**.
+APK **`gratis-composer-v1.1.apk`** (17,431,159 bytes; package `com.gratis.app.native`, label "Gratis" — read
+back out of the downloaded APK's binary manifest, not assumed).
+
+**WHAT L1 CHANGED, in one paragraph:** the greeting Column now measures its content unbounded
+(`wrapContentHeight(align = Alignment.Top, unbounded = true)` after the top padding), so the ring's `size()`
+is never coerced by the remaining height and the logo keeps its 76.06 dp box and its full alpha for 1–7 lines;
+and the lift is now the new pure function `greetingLogoLiftPx` in `ChatScreen.kt` with the owner's numbers
+(open travel 284 px, open step 33 px, closed step 66 px, floor 330 px), giving the open series 560, 527, 494,
+461, 428, 395, 362 and the closed series 844, 778, 712, 646, 580, 514, 448. The old `greetingLiftPx` and its
+constants in `VoiceComposer.kt` are untouched (the file was outside L1's scope); nothing calls them from the
+greeting any more.
+
+**WHAT C1 CHANGED, in one paragraph:** the caret blink effect is keyed on the text, the selection and a tap
+counter (bumped in the existing non-consuming tap observer), so every keystroke / Backspace / Enter / paste /
+tap / cursor move / selection change restarts it; on restart the caret is SOLID for 500 ms, then OFF 500 ms,
+ON 500 ms, for ever. The rule is the pure function `caretBlinkOn(msSinceLastEvent)` (tested at +0, +200,
++480 on, +520 off, +1020 on, and the "never off while typing at a normal pace" property). A `CARET` line (x,
+y, on/off, last event time, age) is logged behind `SHOW_DEBUG_LOG`. The caret's position, size and colour are
+not touched.
+
+**NOT VERIFIED ON THE GLASS (stated plainly):** the rendered logo size and positions with the real keyboard,
+and the on-phone caret blink. The caret's `delay` timer cannot be driven by Compose's `mainClock` (proven in
+the H1 round), and Robolectric has no IME inset so the greeting squeeze does not reproduce there either. The
+owner's next video is the check.
+
+**WHAT WAS EDITED BEYOND THE TWO ITEMS: nothing.** No existing test was edited; the composer's look, size,
+outline, fill, growth, motion, tap handling, keyboard handling, focus behaviour, H1 blink-when-idle, top bar,
+colours, texts and model pill are untouched. Two new test files and two small code changes only.
+
 ---
 
 **This file used to be `COMPOSER_TODO.md`. It is renamed because the list is finished: everything below this
