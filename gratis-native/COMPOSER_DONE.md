@@ -86,6 +86,26 @@ pinned — not to make a red test green.
 - Tagged `composer-v1` on the final commit.
 - `REMOVALS.md`, `H1-NOTES.md` and `CI-NOTES.md` stay at the repository root as the record of the round.
 
+## PROOF OF THE LOCK — GREEN RUN 50764252357
+
+CI run **50764252357** on `b7f449e` (`main`): **completed success**, `total=257 passed=256 failures=0
+errors=0 skipped=1`, artifact **gratis-native-198**, APK **gratis-composer-v1.apk** (17,414,779 bytes). The
+APK's binary manifest was read back: package `com.gratis.app.native`, launcher label "Gratis" — the normal
+app, not a variant. All 7 soak tests (including the tap grid) pass; the 5 rewritten toolbar tests pass.
+
+The test total is 257, the same count as before the five rewrite, so no test was lost: only the five
+assertions that pinned the cancelled B5 toolbar behaviour were re-aimed at the bare composer's contract.
+
+**STILL NOT VERIFIED ON THE PHONE, stated plainly:** the H1 caret blink (it cannot be driven by a controlled
+test clock - see `H1-NOTES.md` section 7) and the H1 fix's visual effect. Everything else in this file is
+backed by the run above.
+
+## HOW TO INSTALL
+
+`gratis-composer-v1.apk` installs as the normal Gratis (package `com.gratis.app.native`). If the old
+"Gratis B" test build is still installed it is a different package (`com.gratis.app.native.b`) and can be
+uninstalled to avoid confusion.
+
 ---
 
 # HISTORY (unchanged, most recent first)
