@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import com.gratis.app.ui.DebugLog
+import com.gratis.app.ui.DebugOverlay
 import com.gratis.app.ui.GratisApp
 import com.gratis.app.ui.theme.GratisPalette
 import com.gratis.app.ui.theme.GratisTheme
@@ -70,7 +71,7 @@ class MainActivity : ComponentActivity() {
                     })
                     // VARIANT B: the shared overlay. It is an align(TopStart) Column with a background and
                     // no pointerInput, so it is not a hit target and touches pass through to the composer.
-                    DebugLog.DebugOverlay()
+                    DebugOverlay()
                 }
             }
         }
