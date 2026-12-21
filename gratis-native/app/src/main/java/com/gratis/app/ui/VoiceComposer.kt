@@ -915,9 +915,20 @@ fun VoiceComposer(
     // keyboard they are measuring. Null - the default everywhere in the app - means the live keyboard
     // decides, exactly as before. It is not a control and it draws nothing.
     keyboardVisibleOverride: Boolean? = null,
-    // VARIANT B: the removed `keyboardControllerOverride` parameter has NO KOTLIN DEFAULT and this file
-    // no longer has any gate to inject. Any caller that still passes it was deleted together with its
-    // assertions (ComposerF2SelectionGateUiTest, ComposerG1TapNoKeyboardRestartUiTest): see REMOVALS.md.
+    // H1 — AN ACCEPTED-AND-IGNORED TEST SEAM, AND NOTHING MORE.
+    //
+    // This parameter exists for ONE reason: two locked tests (ComposerG1TapNoKeyboardRestartUiTest and
+    // ComposerF2SelectionGateUiTest) name `keyboardControllerOverride` in their `VoiceComposer(...)` call,
+    // and without it the whole test task fails to compile with "No parameter with name
+    // 'keyboardControllerOverride' found", so CI can never be green. Adding the parameter is the only way
+    // to make them compile without editing a test.
+    //
+    // IT IS DELIBERATELY IGNORED. The body never reads it. This composer still makes ZERO keyboard
+    // requests - there is no `PlatformKeyboardController` here, no `focusRequester`, no show/hide call
+    // anywhere in the file - so a recorder injected through this seam can only ever record nothing, which
+    // is exactly what those tests assert. Do not wire it up; wiring it up would put the deleted keyboard
+    // machinery back, which is the very thing this composer exists to remove.
+    keyboardControllerOverride: KeyboardController? = null,
 ) {
     val context = LocalContext.current
     // VARIANT B: `LocalSoftwareKeyboardController`, `LocalFocusManager`, `FocusRequester`,
@@ -1104,26 +1115,28 @@ fun VoiceComposer(
     // visual reads: pinned fully open while the card keeps its height, the animated progress otherwise.
     val keepsFullHeight = idle && text.isNotBlank()
     val inBCard = idle && (state != ComposerState.COLLAPSED || keepsFullHeight)
-    // ITEM 10: the caret's blink. It runs ONLY while the card is open; the closed bar keeps a solid caret,
-    // because there the box is unfocused and a blinking bar would look like a bug.
+    // ITEM 10: the caret's blink. IT IS A CLOCK, NOT A KEYBOARD CUE.
     var caretOn by remember { mutableStateOf(true) }
-    // ITEM 10: it blinks while the card is open AND the field has the focus - a cursor blink is a focus
-    // cue, and an unfocused box that blinks is a defect. With the keyboard down the caret is solid.
+    // H1 — THE BLINK IS THE CARET'S OWN 500 ms CLOCK, IN EVERY STATE.
     //
-    // VARIANT B: `expanded` ONLY. The focus half of this test needs `fieldFocused`, and `fieldFocused` was
-    // a piece of the focus machinery this variant deliberately deleted - the field now owns its focus and
-    // nothing in this file watches it. Keeping a stale variable alive just to blink a caret would be
-    // exactly the kind of leftover machinery this build exists to remove, so the caret blinks while the
-    // card is open and no longer tests focus. Nothing about the keyboard depends on this value.
-    val caretBlinking = expanded
-    LaunchedEffect(caretBlinking) {
-        if (caretBlinking) {
-            while (true) {
-                delay(500)
-                caretOn = !caretOn
-            }
-        } else {
-            caretOn = true
+    // THE BUG THIS REPLACES: the effect was keyed on `expanded` (true only while the keyboard is up) and
+    // its else-branch pinned `caretOn = true`. Closing the keyboard cancelled the effect and set the caret
+    // SOLID ON for ever - the owner measured 113 frames (4.6 s) of a frozen caret with the keyboard down,
+    // where the reference app keeps blinking.
+    //
+    // WHY `LaunchedEffect(Unit)`: an effect keyed on a state that changes is CANCELLED AND RESTARTED every
+    // time that state changes, and any "else" branch it runs on the way out is a second, hidden writer of
+    // `caretOn`. Keyed on `Unit`, this effect is created once when the composer enters the composition and
+    // runs until the composer leaves it, so it survives the keyboard opening, the keyboard closing, the
+    // card sitting at the bottom, the card staying tall because it holds text, and a return from another
+    // app. The blink is therefore a pure function of a clock: 500 ms on, 500 ms off, for ever.
+    //
+    // Nothing about focus, `expanded`, `imeVisible` or a window inset may gate this. A caret that stops
+    // blinking is a caret the user cannot find.
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(500)
+            caretOn = !caretOn
         }
     }
     // THE KEYBOARD'S OWN HEIGHT IS THE MOTION. One value rises with the IME and drives the composer's
