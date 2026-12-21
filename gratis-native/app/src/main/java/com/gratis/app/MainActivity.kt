@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import com.gratis.app.ui.DebugLog
+import com.gratis.app.ui.DebugOverlay
 import com.gratis.app.ui.EditTextDebugScreen
 import com.gratis.app.ui.theme.GratisTheme
 
@@ -41,7 +42,7 @@ class MainActivity : ComponentActivity() {
             GratisTheme(darkTheme = true) {
                 Box(Modifier.fillMaxSize()) {
                     EditTextDebugScreen()
-                    DebugLog.DebugOverlay()
+                    DebugOverlay()
                 }
             }
         }
