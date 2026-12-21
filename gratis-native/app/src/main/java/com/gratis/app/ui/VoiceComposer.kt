@@ -89,6 +89,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.painter.Painter
@@ -179,6 +182,30 @@ internal const val COMPOSER_CARET_HEIGHT_PX = 66f
 /** Its left edge is 0.75 px left of the words' origin, which is x 80 of the screen in the open card. */
 internal const val COMPOSER_CARET_LEFT_OFFSET_PX = -0.75f
 internal val Caret = Color(0xFFEDEDED)
+
+/**
+ * H1: ONE HALF of the caret's blink period - 500 ms, which is 12 frames at the owner's recording rate of
+ * 24 fps. Since 24 fps is 41.666... ms a frame, 500 ms is exactly 12 frames: the number comes from his
+ * measurement, not from a round-looking constant.
+ *
+ * A NANOSECOND duration, not a frame count, because it is compared against `withFrameNanos` timestamps -
+ * the same clock the tests advance.
+ */
+internal const val COMPOSER_CARET_BLINK_NS = 500_000_000L
+
+/**
+ * H1: HOW A TEST SEES THE CARET'S PHASE WITHOUT ANY PRODUCTION COST.
+ *
+ * The caret is drawn by a `drawWithContent` into a canvas, so there is no node whose text or colour a
+ * Compose test can read, and reading pixels on Robolectric is not something this project does. A semantics
+ * key is the honest bridge: it is read ONLY when a test asks for it, it draws nothing, it takes no space and
+ * it never triggers a composition. `mergeDescendants = false` keeps it off the merged tree so a screen
+ * reader or another test's merged lookup is unaffected.
+ *
+ * The value is the caret's on/off BOOLEAN as of the last frame - exactly the thing the owner reports as
+ * "stays solid on" - so a controlled-clock test can advance 500 ms and assert that it flipped.
+ */
+internal val CaretOnKey = SemanticsPropertyKey<Boolean>("CaretOn")
 
 // ---- ITEM 9: the placeholder and where the words start ---------------------------------------------
 /** Item 9: 1.06 x the old 16 sp, which takes the placeholder's glyph height from 33 px to 35 px. */
@@ -1133,10 +1160,25 @@ fun VoiceComposer(
     //
     // Nothing about focus, `expanded`, `imeVisible` or a window inset may gate this. A caret that stops
     // blinking is a caret the user cannot find.
+    // WHY `withFrameNanos` AND NOT `delay(500)`: they look equivalent and are not. `delay` is a coroutine
+    // timer, and this project's tests drive time with `mainClock.advanceTimeBy`, which advances the FRAME
+    // clock and does not touch a `delay`. With `delay` the blink could only ever be checked on the phone.
+    // Ticking on the frame clock means the very thing the owner asked for - "blinks 12 frames on, 12 off"
+    // - is measured in the same unit the test clock moves in, so a controlled-clock test can PROVE it
+    // instead of promising it. The interval is COMPOSER_CARET_BLINK_NS, one half period.
     LaunchedEffect(Unit) {
+        var nextToggleNs = 0L
+        var started = false
         while (true) {
-            delay(500)
-            caretOn = !caretOn
+            withFrameNanos { now ->
+                if (!started) {
+                    started = true
+                    nextToggleNs = now + COMPOSER_CARET_BLINK_NS
+                } else if (now >= nextToggleNs) {
+                    caretOn = !caretOn
+                    nextToggleNs = now + COMPOSER_CARET_BLINK_NS
+                }
+            }
         }
     }
     // THE KEYBOARD'S OWN HEIGHT IS THE MOTION. One value rises with the IME and drives the composer's
@@ -1472,6 +1514,10 @@ fun VoiceComposer(
                             Modifier
                                 .fillMaxSize()
                                 .clipToBounds()
+                                // H1: publish the caret's phase for a test, and only for a test. A
+                                // property read costs nothing when nobody reads it, draws nothing and takes
+                                // no space, so this cannot change what the owner sees.
+                                .semantics { this[CaretOnKey] = caretOn }
                                 .testTag("composer_text_viewport"),
                         ) {
                             // VARIANT B: the field's creation and destruction are logged here and proved on
