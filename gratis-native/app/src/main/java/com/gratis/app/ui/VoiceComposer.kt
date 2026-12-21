@@ -1085,6 +1085,13 @@ fun VoiceComposer(
     // (elapsed time, that start, the rest).
     var closeStartLiftPx by remember { mutableStateOf(0f) }
     LaunchedEffect(insetShrinking) {
+        if (!insetShrinking) {
+            // E2: THE CLOCK MUST BE DISARMED WHEN THE KEYBOARD COMES BACK. The lift picks the close branch
+            // on `closeElapsedMs >= 0` alone (the state enum lags composition), so a clock left armed at
+            // its final value would pin the card at the CLOSED position for ever - the reopen would never
+            // lift it. "-1" is the one value that means "not closing"; this is where it is restored.
+            closeElapsedMs = -1f
+        }
         if (insetShrinking) {
             // `lastImePx` is the inset BEFORE this shrinking frame, i.e. the lift the card was drawn at
             // while the keyboard was still fully up - the card's real open position.
@@ -1430,13 +1437,27 @@ fun VoiceComposer(
     // a fast one is ignored (the card never teleports and never waits). Only the fallback is new: the
     // keyboard state machine, `progress` and every other clock are untouched.
     val cardLiftPx = when {
-        expanded -> composerReopenLiftPx(
+        // E1: THE SCHEDULE MUST COVER THE FIRST FRAMES OF A REOPEN, NOT ONLY THE ONES AFTER THE STATE
+        // MACHINE HAS CAUGHT UP. The keyboard-show event reaches `composerState` from a LaunchedEffect,
+        // which runs AFTER composition, so on the first frame or two of a reopen the state is still
+        // COLLAPSED while the IME inset is already rising. In those frames the old condition fell through
+        // to the live inset alone (`lift = ime - nav`) with a small `ime`, which draws the tall card with
+        // its bottom 1 to 2 px from the keyboard - the owner's frames 211-217, 229-235, 248-254 - and then
+        // the schedule took over and popped it 50 px. A card that keeps its full height therefore follows
+        // the schedule for as long as the keyboard is up, which is the same path the short card takes.
+        expanded || (keyboardVisible && keepsFullHeight) -> composerReopenLiftPx(
             imePx = imeHeightPx.toFloat(),
             navPx = navHeightPx.toFloat(),
             scheduledGapPx = scheduledGapPx,
             restGapPx = restGapPx,
         )
-        state == ComposerState.COLLAPSING && closeElapsedMs >= 0f -> composerCloseLiftPx(
+        // E2: THE CLOSE CLOCK DECIDES, NOT THE STATE ENUM. `closeElapsedMs` is only ever armed on the
+        // keyboard's own first shrinking frame (the LaunchedEffect(insetShrinking) below), so "-1 means not
+        // closing" is the whole condition. Requiring `state == COLLAPSING` as well left the FIRST frames of
+        // a close on the `else -> liftPx` branch, because the state machine is updated from an effect that
+        // runs after composition - and `liftPx = ime - nav` with the IME already gone is the full 789 px
+        // teleport in one frame that the owner recorded (frames 571-572, 660-662, 751-753, 776-783).
+        closeElapsedMs >= 0f -> composerCloseLiftPx(
             // The card's position on the keyboard's own first closing frame, captured once above.
             startLiftPx = closeStartLiftPx,
             elapsedMs = closeElapsedMs.coerceAtLeast(0f),
