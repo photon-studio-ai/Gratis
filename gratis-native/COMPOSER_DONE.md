@@ -1,5 +1,67 @@
 # COMPOSER_DONE — THE COMPOSER IS LOCKED
 
+## ROUND C1 + L1 — 2026-12-21 (owner's recording 1000437375, 24 fps, 1080 px, dp = px / 2.7)
+
+This file was `COMPOSER_TODO.md` until the LOCK; the owner's order still calls it `COMPOSER_TODO.md`. It is
+the same ledger. The composer stays LOCKED except for the two items below, and these STEP 0 notes were
+written BEFORE either fix was made.
+
+### L1 — STEP 0: WHAT SHRINKS THE GREETING LOGO (written before the fix)
+
+**File and line:** `gratis-native/app/src/main/java/com/gratis/app/ui/ChatScreen.kt`, the greeting `Column`
+at lines 536–546, and `gratis-native/app/src/main/java/com/gratis/app/ui/HomeScreen.kt` line 47
+(`GratisRing`'s `Canvas(modifier = modifier.size(HomeSpec.RingDp.dp))`).
+
+**The cause:** the greeting `Column` is `Modifier.weight(1f)` inside the screen's root `Column`, which also
+holds `VoiceComposer` as its second child. Its height is therefore the REMAINING space, and that space
+shrinks by the card's 66 px for every extra line. Inside it, `GratisRing` is a `Canvas` with
+`Modifier.size(76.06.dp)`, and `Modifier.size` RESPECTS the incoming maximum height: once the remaining
+height (after the greeting's top padding) is under 76.06 dp, the Canvas is measured shorter. `GratisRing`
+draws from `size.minDimension`, so its ink shrinks in BOTH directions — that is the shrinking logo, and the
+greeting text below it is squeezed in the same pass.
+
+**What it is NOT:** there is no scale modifier, no size animation, and no alpha tied to the line count or the
+card height. The only alpha is `greetingSafetyAlpha(logoTopScreenDp)`, which is 1 for every logo top at or
+below 330 px, and the reachable tops with 1–7 lines are ≥ 362 px. So the fade is not what makes it vanish.
+
+**Also wrong in the same block (measured, owner's recording):** the open per-line step is
+`GREETING_PER_LINE_DP = 33f / 2.7f` (`VoiceComposer.kt` line 713); at the phone's real 2.75 px/dp that renders
+**33.6 px**, which is the owner's measured 34 px steps (560 → 526 → 492). The required step is 33 px, i.e.
+`33 / 2.75` dp. And the open travel is `GREETING_OPEN_TRAVEL_DP = 285f / 2.75f` (line 711), which puts one
+line at 559 px; the required 560 px means a 284 px travel. The closed series (`66 px` per line) is already
+`COMPOSER_LINE_STEP_PX / COMPOSER_PX_PER_DP` and renders 66 px correctly.
+
+**THE FIX (planned):** in `ChatScreen.kt` only — measure the greeting content with unbounded height
+(`wrapContentHeight(align = Alignment.Top, unbounded = true)` after the top padding) so the ring and the text
+are never squeezed by the remaining space; and replace the lift with the owner's numbers (open travel 284 px,
+open step 33 px, closed step 66 px, floor 330 px) as a pure function, with a unit test for the size and the
+top over 1–7 lines. `GratisRing` itself is not edited.
+
+### C1 — STEP 0: WHY THE CARET BLINKS WHILE TYPING (written before the fix)
+
+**File and line:** `gratis-native/app/src/main/java/com/gratis/app/ui/VoiceComposer.kt`, lines 1119–1142:
+
+    var caretOn by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        while (true) { delay(500); caretOn = !caretOn }
+    }
+
+**The cause:** the blink effect is keyed on `Unit`. It starts ONCE when the composer enters the composition
+and then toggles every 500 ms for ever, completely independent of the text, the selection, taps, or typing.
+Nothing restarts it, so while the owner types at a normal pace the caret keeps going 500 ms on / 500 ms off
+— his measured 12 frames on, 12 frames off during typing. The caret is drawn from that one `caretOn` boolean
+at line 1585 (`color = if (caretOn || !inBCard) Caret else Color.Transparent`), so there is no second
+writer; the position code is correct and is not touched.
+
+**THE FIX (planned):** key the effect on the text value, the selection and a tap counter (all of which change
+on a keystroke, Backspace, Enter, paste, tap, cursor move or selection change), and on every restart hold
+the caret SOLID ON for 500 ms, then blink 500 ms off / 500 ms on. The rule is written once as a pure
+function of the time since the last event, tested at +0, +200, +480, +520 and +1020 ms; the UI effect uses
+the same two 500 ms constants. The caret's position, width and height are NOT changed. A `CARET` debug log
+line (x, y, on/off, last-event time) is added behind `SHOW_DEBUG_LOG`, which is false in release.
+
+---
+
 **This file used to be `COMPOSER_TODO.md`. It is renamed because the list is finished: everything below this
 block is the history of how the composer was built, kept whole and unedited, and the numbers in it are the
 measurements it was built to and proved against.**
