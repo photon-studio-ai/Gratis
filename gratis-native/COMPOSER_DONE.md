@@ -1,5 +1,45 @@
 # COMPOSER_DONE — THE COMPOSER IS LOCKED
 
+## ROUND U1-U3 + G1 + G2 + B1 — 2026-12-22 (owner's order; STEP 0 written BEFORE the fixes)
+
+**THE REMOVED BUTTONS, answered first, because the owner asked before authorising U3.** The top bar of the
+CHAT screen (only that screen; Chats, Projects, Code, Artifacts, Settings keep their own headers) had THREE
+right-hand pills, in this order (`GratisApp.kt`, the `route == CHAT` branch, lines 560-620 of the file at
+commit `912ee7b`):
+
+1. **`header_copy_chat`** — a folded-corner page glyph, content description "Copy conversation". Action: it
+   copied the WHOLE conversation to the clipboard as text, one line per message, prefixed "You:" or "Gratis:";
+   with no messages it did nothing.
+2. **`header_new_chat`** — a pencil glyph, "New chat". Action: `newChat()` — created a fresh chat record,
+   selected it, reset the chat session and asked the new composer to take focus and raise the keyboard.
+3. **`header_chat_menu`** — three vertical dots, "Chat menu". Action: it opened a one-row `DropdownMenu`
+   whose only item was **"Delete chat"** (`header_delete_chat`), which set `confirmDeleteCurrentChat = true`
+   and raised a confirmation `AlertDialog`.
+
+**THE TITLE.** `screenTitle(route, selectedChatTitle)` returned "New chat" for the chat route when no chat was
+selected, and the title box was LEFT-aligned at `ChatTitleStartDp = 72 dp`. It was the only place the words
+"New chat" appeared in the header; the drawer's "+ New chat" pill (`DrawerScreen.kt:234`) is a different
+control and is NOT part of U2/U3.
+
+### G2 — STEP 0: WHY THE GREETING JUMPS IN ONE FRAME (written before the fix)
+
+**File and line:** `ChatScreen.kt:521` `val traveledPx = greetingLogoLiftPx(cardPosition, textLines, densityPx,
+composerHasText)`, assigned to `greetingOffsetPx` (`:522`) and applied on the very next layer as
+`:551 .graphicsLayer { translationY = greetingOffsetPx; alpha = greetingAlpha }`.
+
+**The cause:** `greetingOffsetPx` is a PURE, INSTANT function of `textLines`. There is no interpolator
+anywhere between the line count and the layer: `textLines` is written by `onTextLines` (`:788`, from
+`VoiceComposer`'s `LaunchedEffect(textLineCount) { onTextLines(textLineCount) }`), the screen recomposes, and
+the next frame's `graphicsLayer` block reads the NEW offset. So the logo and the words move the whole per-line
+step (66 px closed, 33 px open) in ONE frame — the owner's "it jumps in one frame", and the same mechanism the
+card itself does not have (the card animates through `animateDpAsState`, `VoiceComposer.kt:1373`).
+
+**The fix (planned, `ChatScreen.kt` only):** replace the instant read with a time-driven move of the SAME
+offset - one animatable that runs 0.30 / 0.75 / 0.94 / 1.00 of the remaining distance at 41 / 82 / 124 / 165 ms
+from the change, with no overshoot and no re-start on a mid-move change (an animation retargeted from its
+current value, which Compose's `Animatable` does by construction). The card's own height animation is NOT
+touched.
+
 ## S1 — THE BOX DOES NOT FOLLOW THE CURSOR (recording 1000438894; STEP 0 written BEFORE the fix)
 
 **THE OWNER'S MEASUREMENT:** the card reaches its seven-line maximum at frame 325. At frame 378 he starts
