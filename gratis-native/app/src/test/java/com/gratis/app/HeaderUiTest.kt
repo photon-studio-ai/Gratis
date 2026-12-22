@@ -30,7 +30,7 @@ class HeaderUiTest {
         // asserts first; the rest of it (the menu flow) then runs on a chat that HAS a message, which is
         // where those assertions now apply.
         compose.onAllNodesWithTag("header_private", useUnmergedTree = true).assertCountEquals(0)
-        compose.onNodeWithTag("chat_top_circle").assertIsDisplayed()
+        compose.onNodeWithTag("chat_top_circle", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithTag("chat_top_pill").assertIsDisplayed()
         compose.onAllNodesWithTag("header_copy_chat", useUnmergedTree = true).assertCountEquals(0)
         compose.onAllNodesWithTag("header_new_chat", useUnmergedTree = true).assertCountEquals(0)

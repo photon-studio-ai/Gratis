@@ -502,7 +502,10 @@ fun GratisApp(
                             selectedChatId?.let { repository.get(it)?.messages.orEmpty().isEmpty() } ?: true
                         }
                         if (route == CHAT && chatHasNoMessages) {
-                            EmptyChatHeader()
+                            // The left circle IS the hamburger, restyled to the owner's U2 numbers (two
+                            // lines in a circle): it keeps its drawer action, its tag and its description,
+                            // because that is the old behaviour and nothing in U2 asks to remove it.
+                            EmptyChatHeader(onOpenMenu = { scope.launch { drawerState.open() } })
                         } else {
                         // v2: the pills are inset 16 dp from BOTH screen edges (measured on all five
                         // v2 references: the left pill starts at x 16.3 and the right-hand pill ends at
@@ -1145,14 +1148,17 @@ private fun EmptySectionScreen(title: String, message: String) {
  * corners. Neither control has an action yet: they are drawn, not wired, and carry no clickable.
  */
 @Composable
-private fun EmptyChatHeader() {
+private fun EmptyChatHeader(onOpenMenu: () -> Unit) {
     val circleDp = com.gratis.app.ui.composerDpFromPx(GratisShellSpec.TopBarCirclePx).dp
     val halfDp = com.gratis.app.ui.composerDpFromPx(GratisShellSpec.TopBarPillHalvesPx).dp
     val gapDp = com.gratis.app.ui.composerDpFromPx(GratisShellSpec.TopBarPillGapPx).dp
     val outerDp = com.gratis.app.ui.composerDpFromPx(GratisShellSpec.TopBarPillOuterRadiusPx).dp
     val innerDp = com.gratis.app.ui.composerDpFromPx(GratisShellSpec.TopBarPillInnerRadiusPx).dp
     Box(modifier = Modifier.fillMaxSize().testTag("chat_top_bar")) {
-        // ---- U2: the left circle, with its two 4 px lines ------------------------------------------
+        // ---- U2: the LEFT CIRCLE, which is the hamburger, restyled ----------------------------------
+        // It keeps the old behaviour: tapping it opens the drawer ("menu_button" + "Open menu"), and U2
+        // only restyles it - the two lines ARE the hamburger mark, at the owner's x 80..129 and 80..110,
+        // y 168..171 and 192..195 inside the 44..163 / 121..241 circle.
         Box(
             modifier = Modifier
                 .align(Alignment.CenterStart)
@@ -1160,26 +1166,29 @@ private fun EmptyChatHeader() {
                 .size(circleDp)
                 .clip(CircleShape)
                 .background(ChatTopBarFill)
-                .testTag("chat_top_circle"),
+                .clickable(onClick = onOpenMenu)
+                .semantics { contentDescription = "Open menu" }
+                .testTag("menu_button"),
             contentAlignment = Alignment.Center,
         ) {
+            Box(Modifier.fillMaxSize().testTag("chat_top_circle"))
             Canvas(Modifier.size(circleDp)) {
+                // Every number is the owner's px relative to the circle's own 119 px box, so the lines
+                // scale with the circle at any density: 36 px in from the circle's left edge, 49 and
+                // 30 px wide, 4 px tall, tops 47 and 71 px below the circle's top.
+                val s = size.width / GratisShellSpec.TopBarCirclePx
                 val ink = ChatTopBarInk
-                val thin = 4f / 2.75f * density
-                val w1 = 49f / 2.75f * density
-                val w2 = 30f / 2.75f * density
-                val left = size.width * 0.12f
-                val cy = size.height / 2f
+                val thin = 4f * s
                 drawRoundRect(
                     color = ink,
-                    topLeft = Offset(left, cy - 12f / 2.75f * density - thin),
-                    size = Size(w1, thin),
+                    topLeft = Offset((80f - 44f) * s, (168f - 121f) * s),
+                    size = Size(49f * s, thin),
                     cornerRadius = CornerRadius(thin / 2f),
                 )
                 drawRoundRect(
                     color = ink,
-                    topLeft = Offset(left, cy + 12f / 2.75f * density),
-                    size = Size(w2, thin),
+                    topLeft = Offset((80f - 44f) * s, (192f - 121f) * s),
+                    size = Size(30f * s, thin),
                     cornerRadius = CornerRadius(thin / 2f),
                 )
             }

@@ -72,10 +72,13 @@ class EmptyChatHeaderUiTest {
         assertEquals("circle inset from the left edge dp (44 px)", 16f, circle.left, 1.5f)
         assertEquals("circle height dp (119 px)", 119f / 2.75f, circle.height, 1.5f)
         assertEquals("circle width dp (119 px)", 119f / 2.75f, circle.width, 1.5f)
-        val root = boundsDp("home_root")
+        // The 16 dp inset is from the header band's own right edge (home_root is inset by the page
+        // padding, so it is NOT the screen's edge - CI run 51009916515 proved that: the pill's right
+        // edge sat 16 dp inside the screen, not inside home_root).
+        val band = boundsDp("header_band")
         assertEquals(
-            "pill ends 16 dp from the right edge (1080 - 1035 = 45 px)",
-            root.right - 16f, pill.right, 1.5f,
+            "pill ends 16 dp from the screen's right edge (1080 - 1035 = 45 px)",
+            band.right - 16f, pill.right, 1.5f,
         )
         assertEquals("pill height is the circle's dp", circle.height, pill.height, 0.5f)
 
@@ -144,7 +147,7 @@ class EmptyChatHeaderUiTest {
         // New chat: a brand-new, empty conversation -> the new bar again.
         compose.onNodeWithTag("header_new_chat").performClick()
         compose.waitForIdle()
-        compose.onNodeWithTag("chat_top_circle").assertIsDisplayed()
+        compose.onNodeWithTag("chat_top_circle", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithTag("chat_top_pill").assertIsDisplayed()
         nothing("header_new_chat")
         nothing("screen_title")
