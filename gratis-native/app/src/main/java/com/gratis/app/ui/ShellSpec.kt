@@ -52,6 +52,21 @@ object GratisShellSpec {
     // box * 21.5/24: a 20 dp box paints 17.9 dp (0.2 dp off the reference) and its right edge lands at
     // 362.8 dp against the reference's 363.3. The 24 dp default painted 21.5 and was 3.7 dp too tall.
     const val HeaderMarkDp = 20f
+
+    // ---- U2 + U3: THE EMPTY CHAT'S HEADER (owner's order, 2026-12-22) ---------------------------
+    // The owner's px on his 1080x2400 phone (1080 px = 400 dp at 2.7); converted with composerDpFromPx so
+    // the rendered px are his. The frame is UNCHANGED: the same 52 dp band and the same 27.6 dp page
+    // radius, so the page does not move or change shape when the first message arrives.
+    // U2: the left circle is y 121..241 (119 px = 43.3 dp) with two 4 px lines inside it.
+    const val TopBarCirclePx = 119f
+    // U3: one joined pill, y 121..241: search x 784..906, ghost x 913..1035, a 6 px gap between them,
+    // 60 px radius on the two outer ends and 22 px on the two inner corners.
+    const val TopBarPillHalvesPx = 122f
+    const val TopBarPillGapPx = 6f
+    const val TopBarPillOuterRadiusPx = 60f
+    const val TopBarPillInnerRadiusPx = 22f
+    // The two glyphs are "about 50 px tall" in the owner's words.
+    const val TopBarGlyphPx = 50f
 }
 
 // Reference 07's long-press action bar, measured in study/measure/chat-menus.md (§2 and §4). Every number

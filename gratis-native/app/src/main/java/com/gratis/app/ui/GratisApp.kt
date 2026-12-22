@@ -46,6 +46,12 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Brush
@@ -485,6 +491,19 @@ fun GratisApp(
                             .height(HeaderHeightDp)
                             .testTag("header_band")
                     ) {
+                        // U2 + U3 (owner's order, 2026-12-22, final): the EMPTY chat wears ONLY the left
+                        // circle and the joined search + ghost pill - no title and none of the three old
+                        // buttons. The moment a message exists the OLD bar returns whole, with its title,
+                        // its copy pill, its new-chat pencil and its menu, all working. The page frame
+                        // (52 dp band, 27.6 dp radius) is IDENTICAL in both states, so nothing moves or
+                        // changes shape when the first message is sent. `revision` is bumped by
+                        // ChatScreen's onChanged on every conversation change, so this recomposes then.
+                        val chatHasNoMessages = remember(revision, selectedChatId) {
+                            selectedChatId?.let { repository.get(it)?.messages.orEmpty().isEmpty() } ?: true
+                        }
+                        if (route == CHAT && chatHasNoMessages) {
+                            EmptyChatHeader()
+                        } else {
                         // v2: the pills are inset 16 dp from BOTH screen edges (measured on all five
                         // v2 references: the left pill starts at x 16.3 and the right-hand pill ends at
                         // x 375.3 of a 392 dp screen). One padding here places both sides.
@@ -662,6 +681,7 @@ fun GratisApp(
                                     modifier = Modifier.testTag("screen_title")
                                 )
                             }
+                        }
                         }
                     }
                 }
@@ -1109,6 +1129,137 @@ private fun EmptySectionScreen(title: String, message: String) {
         )
     }
 }
+
+/**
+ * U2 + U3: THE EMPTY CHAT'S HEADER CONTENT (owner's order, 2026-12-22, final).
+ *
+ * Only the CONTENT is new. The band is the same 52 dp `header_band` and the page keeps its 27.6 dp radius,
+ * so the page neither moves nor changes shape when the first message arrives.
+ *
+ * The owner's frame on his 1080 px screen is: left circle x 44..163, joined pill x 784..1035, both
+ * y 121..241. Read as insets that is 16 dp from each edge (44 px, and 1080 - 1035 = 45 px) and 43.3 dp tall
+ * (119 px), centred in the 52 dp band - so they are placed by the same 16 dp inset the rest of the header
+ * uses, and no absolute screen coordinate is needed.
+ *
+ * U3's pill is ONE shape with a 6 px gap: 60 px radius on the two outer ends, 22 px on the two inner
+ * corners. Neither control has an action yet: they are drawn, not wired, and carry no clickable.
+ */
+@Composable
+private fun EmptyChatHeader() {
+    val circleDp = com.gratis.app.ui.composerDpFromPx(GratisShellSpec.TopBarCirclePx).dp
+    val halfDp = com.gratis.app.ui.composerDpFromPx(GratisShellSpec.TopBarPillHalvesPx).dp
+    val gapDp = com.gratis.app.ui.composerDpFromPx(GratisShellSpec.TopBarPillGapPx).dp
+    val outerDp = com.gratis.app.ui.composerDpFromPx(GratisShellSpec.TopBarPillOuterRadiusPx).dp
+    val innerDp = com.gratis.app.ui.composerDpFromPx(GratisShellSpec.TopBarPillInnerRadiusPx).dp
+    Box(modifier = Modifier.fillMaxSize().testTag("chat_top_bar")) {
+        // ---- U2: the left circle, with its two 4 px lines ------------------------------------------
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = GratisShellSpec.HeaderPillInsetDp.dp)
+                .size(circleDp)
+                .clip(CircleShape)
+                .background(ChatTopBarFill)
+                .testTag("chat_top_circle"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.size(circleDp)) {
+                val ink = ChatTopBarInk
+                val thin = 4f / 2.75f * density
+                val w1 = 49f / 2.75f * density
+                val w2 = 30f / 2.75f * density
+                val left = size.width * 0.12f
+                val cy = size.height / 2f
+                drawRoundRect(
+                    color = ink,
+                    topLeft = Offset(left, cy - 12f / 2.75f * density - thin),
+                    size = Size(w1, thin),
+                    cornerRadius = CornerRadius(thin / 2f),
+                )
+                drawRoundRect(
+                    color = ink,
+                    topLeft = Offset(left, cy + 12f / 2.75f * density),
+                    size = Size(w2, thin),
+                    cornerRadius = CornerRadius(thin / 2f),
+                )
+            }
+        }
+        // ---- U3: one joined pill: two halves, a 6 px gap, four different corners --------------------
+        Row(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = GratisShellSpec.HeaderPillInsetDp.dp)
+                .testTag("chat_top_pill"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(width = halfDp, height = circleDp)
+                    .background(
+                        ChatTopBarFill,
+                        RoundedCornerShape(
+                            topStart = outerDp, bottomStart = outerDp, topEnd = innerDp, bottomEnd = innerDp,
+                        ),
+                    )
+                    .testTag("chat_top_search"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Canvas(Modifier.size(circleDp * 0.62f)) {
+                    val stroke = size.minDimension * 0.09f
+                    val r = size.minDimension * 0.30f
+                    val c = Offset(size.width * 0.42f, size.height * 0.42f)
+                    drawCircle(ChatTopBarInk, radius = r, center = c, style = Stroke(width = stroke))
+                    drawLine(
+                        ChatTopBarInk,
+                        start = Offset(c.x + r * 0.72f, c.y + r * 0.72f),
+                        end = Offset(size.width * 0.94f, size.height * 0.94f),
+                        strokeWidth = stroke,
+                        cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                    )
+                }
+            }
+            Spacer(Modifier.width(gapDp))
+            Box(
+                modifier = Modifier
+                    .size(width = halfDp, height = circleDp)
+                    .background(
+                        ChatTopBarFill,
+                        RoundedCornerShape(
+                            topStart = innerDp, bottomStart = innerDp, topEnd = outerDp, bottomEnd = outerDp,
+                        ),
+                    )
+                    .testTag("chat_top_ghost"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Canvas(Modifier.size(circleDp * 0.62f)) {
+                    val stroke = size.minDimension * 0.085f
+                    val w = size.width * 0.62f
+                    val h = size.height * 0.72f
+                    val left = (size.width - w) / 2f
+                    val top = (size.height - h) / 2f
+                    val path = Path().apply {
+                        addRoundRect(
+                            androidx.compose.ui.geometry.RoundRect(
+                                left = left, top = top, right = left + w, bottom = top + h,
+                                topLeftCornerRadius = CornerRadius(w * 0.5f, h * 0.40f),
+                                topRightCornerRadius = CornerRadius(w * 0.5f, h * 0.40f),
+                                bottomLeftCornerRadius = CornerRadius(w * 0.16f),
+                                bottomRightCornerRadius = CornerRadius(w * 0.16f),
+                            )
+                        )
+                    }
+                    drawPath(path, ChatTopBarInk, style = Stroke(width = stroke))
+                    drawCircle(ChatTopBarInk, stroke * 0.95f, Offset(left + w * 0.33f, top + h * 0.42f))
+                    drawCircle(ChatTopBarInk, stroke * 0.95f, Offset(left + w * 0.67f, top + h * 0.42f))
+                }
+            }
+        }
+    }
+}
+
+/** U2/U3 colours: the owner's #2E2E2E fill and a white line ink. */
+private val ChatTopBarFill = Color(0xFF2E2E2E)
+private val ChatTopBarInk = Color(0xFFF4F3EE)
 
 /**
  * One v2 header pill: a plain circle, 43.6 dp across, filled #2F2F2F, holding a single icon.
