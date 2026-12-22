@@ -1921,6 +1921,23 @@ fun VoiceComposer(
 
                         Spacer(Modifier.weight(1f))
 
+                        // B1: while the box holds text the row's right-hand trio is [waveform] [mic] [send].
+                        // THE NEW CIRCLE IS COMPOSED ONLY WHEN THE SEND ARROW IS: it sits in the very same
+                        // `text.isNotBlank()` condition the `when` below tests, so the two appear and
+                        // disappear on the same state and the same frame - no separate fade is invented for
+                        // it, because the live arrow has none and a second motion language on one row would
+                        // show. It also means the node does not exist at all on an empty draft, so there is
+                        // nothing invisible for a finger to hit.
+                        //
+                        // It is added BEFORE the mic, so the mic and the send disc keep their right-anchored
+                        // positions exactly and only the flexible gap ahead of them shrinks; the model pill
+                        // is before that gap and cannot be pushed by the new circle.
+                        if (text.isNotBlank()) {
+                            TypedWaveformCircle(onClick = ::onMicTap)
+                            // The same 12 dp = 33 px clearance the mic and the send disc already keep.
+                            Spacer(Modifier.width(12.dp))
+                        }
+
                         MicCircleButton(onClick = ::onMicTap)
                         // Measured: 33 px between the mic circle and the voice circle at 2.755 px per dp.
                         Spacer(Modifier.width(12.dp))
@@ -2019,6 +2036,68 @@ private fun VoiceModeDisc(onClick: () -> Unit, modifier: Modifier = Modifier) {
                 val h = size.height * w
                 drawRoundRect(
                     color = DiscBar,
+                    topLeft = Offset(x, centre - h / 2f),
+                    size = Size(bar, h),
+                    cornerRadius = CornerRadius(bar / 2f),
+                )
+                x += bar + gap
+            }
+        }
+    }
+}
+
+// ---- B1: the three bars of the typed-state waveform circle, in the owner's screen px -------------------
+/** B1: the two outer bars of the dark typed circle: 6 px tall, the same as the white disc's outer bars. */
+private const val TYPED_BAR_SHORT_PX = 6f
+/** B1: the middle-height bar, 20 px, which only the typed circle draws. */
+private const val TYPED_BAR_MID_PX = 20f
+/** B1: the centre bar, 49 px - the tall stroke of a plain waveform. */
+private const val TYPED_BAR_TALL_PX = 49f
+
+/**
+ * B1: the DARK voice circle that joins the row while the box has text. Same 99 px circle as the plus, the
+ * mic and the send disc, in #303030 - one step off the neighbouring `Btn` #313131, so it reads as its own
+ * key rather than a copy of the mic - and it draws a plain three-bar mini waveform.
+ *
+ * IT CALLS THE SAME ACTION AS THE WHITE DISC: `::onMicTap`, because both are the way into voice input in
+ * the box.
+ *
+ * WHEN IT EXISTS, AND WHY THERE IS NO FADE OF ITS OWN: the caller composes it inside the same
+ * `text.isNotBlank()` condition that draws the send arrow, so it is present exactly when the arrow is and
+ * it arrives on the same frame. The live composer's arrow has no fade - the row is a plain `when` swap -
+ * so "the same fade as the send arrow" is nothing to add here: a private tween would be a second motion
+ * language on one row. The superseded `ComposerBar.kt` is the only place a fade ever existed on this
+ * glyph. An empty box therefore has no `typed_waveform` node at all, not an invisible clickable one.
+ */
+@Composable
+private fun TypedWaveformCircle(onClick: () -> Unit) {
+    Box(
+        Modifier
+            // THE SAME 99 px CIRCLE as the plus, the mic and the disc: 36 dp.
+            .size(COMPOSER_CIRCLE_DP.dp)
+            .clip(CircleShape)
+            .background(Color(0xFF303030))
+            .testTag("typed_waveform")
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(24.dp)) {
+            // THE OWNER'S THREE HEIGHTS, in screen px: 6 / 20 / 49, the tall centre bar of a plain
+            // waveform. Converted with the file's one px rule so they stay 6/20/49 px at 2.75 px per dp.
+            val heights = floatArrayOf(
+                composerDpFromPx(TYPED_BAR_SHORT_PX).dp.toPx(),
+                composerDpFromPx(TYPED_BAR_MID_PX).dp.toPx(),
+                composerDpFromPx(TYPED_BAR_TALL_PX).dp.toPx(),
+            )
+            // Thin rounded ends, the same 1.45 dp stroke the white disc's bars use.
+            val bar = 1.45.dp.toPx()
+            val gap = 2.55.dp.toPx()
+            val total = heights.size * bar + (heights.size - 1) * gap
+            var x = (size.width - total) / 2f
+            val centre = size.height / 2f
+            for (h in heights) {
+                drawRoundRect(
+                    color = Fg,
                     topLeft = Offset(x, centre - h / 2f),
                     size = Size(bar, h),
                     cornerRadius = CornerRadius(bar / 2f),
