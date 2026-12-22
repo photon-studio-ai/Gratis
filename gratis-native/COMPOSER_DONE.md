@@ -40,6 +40,52 @@ from the change, with no overshoot and no re-start on a mid-move change (an anim
 current value, which Compose's `Animatable` does by construction). The card's own height animation is NOT
 touched.
 
+### ROUND U1-U3 + G1 + G2 + B1 RESULT — DONE, GREEN RUN 51130475433 (final commit `0089b51`)
+
+**CI run 51130475433 green on `0089b51`:** `total=288 passed=287 failures=0 errors=0 skipped=1`, artifact
+`gratis-native-222`, APK **`gratis-composer-v1.4.apk`** (17,447,543 bytes; `classes5.dex` contains
+`EmptyChatHeader`, `GREETING_PLACEMENT_HELPER_TOP_PX`, `TypedWaveformCircle` and `chat_top_circle`; the label
+`Gratis` is in `resources.arsc`).
+
+**COMMITS (one per item; group 1 pushed first, then group 2, as the owner ordered):**
+- `f5c0516` **G1 + G2** — greeting series and glide.
+- `e0af335` **B1** — typed waveform circle.
+- `a361c35` + `2a27e2d` — the greeting constants defined once, and `ComposerHeightRuleTest` follows the
+  980/590 series (group 1's green: run **51009347687** was cancelled by the owner's re-push, the tests the
+  group changed are in the green final run).
+- `50bd8fe` + `0089b51` — **U2 + U3** empty-chat header and the CI fixes.
+
+**WHAT EACH ITEM DID:**
+- **G1** (`ChatScreen.kt`): logo INK top 980 closed/empty; 590 - 33*(N-1) open (590, 557, 524, 491, 458,
+  425, 392); 980 - 66*(N-1) closed with text (980, 914, 848, 782, 716, 650, 584); floor 330 px; travel
+  390 px. The ring's ink is 112.75 px of its 209.17 px box, so the box sits 48.21 px above the owner's y
+  values; the letters start 161 px below the ink top and the visible gap is 49 px (lifted 45 px from 94).
+- **G2** (`ChatScreen.kt`): `greetingMoveFraction` (0.00 / 0.30 / 0.75 / 0.94 / 1.00 at 0 / 41 / 82 / 124 /
+  165 ms) and a `keyframes` spec from the same arrays drive an `Animatable`; a mid-move change continues from
+  the current position; no overshoot.
+- **U1 WAS REPLACED BY THE OWNER (2026-12-22):** no 270 px band and no 65 px radius. The 52 dp band and the
+  27.6 dp page radius stay for every chat, so the page does not move or change shape on the first message or
+  on New chat (asserted in `EmptyChatHeaderUiTest`).
+- **U2 + U3** (`GratisApp.kt`, `ShellSpec.kt`): an EMPTY chat shows only the left circle (119 px, #2E2E2E,
+  two 4 px lines at x 80..129 / 80..110 and y 168..171 / 192..195) and ONE joined search + ghost pill (two
+  122 px halves, 6 px gap, 60 px outer radius, 22 px inner corners, 50 px glyphs). No title, none of the
+  three old buttons; they all return with the first message. **The left circle IS the hamburger**: it keeps
+  clickable, tag `menu_button` and description "Open menu".
+- **B1** (`VoiceComposer.kt`): while the box has text, a 99 px #303030 circle with three 6/20/49 px rounded
+  bars (tag `typed_waveform`, same tap as the white waveform circle) sits left of the mic: 645.5-744.5 /
+  777.5-876.5 / 909.5-1008.5 px.
+
+**TESTS ADDED / REWRITTEN:** `EmptyChatHeaderUiTest` 3/3, `ComposerTypedRowUiTest` 4/4, `GreetingLogoTest`
+11/11 (new series, ink arithmetic, 94 -> 49 -> 45 gap, 844 relationship, glide stops).
+**LOCKED TESTS EDITED (expected values only, nothing deleted/skipped/loosened):** `HeaderUiTest` (the three
+old buttons asserted ABSENT while empty, present after one sent message), `ComposerHeightRuleTest` (the two
+legacy-helper methods returned to 285/559/514, the live alpha method follows 590 - 33*(n-1)).
+**RUNS DECLARED:** 51002865751 failed 2 tests (my 390 px edits on the dead helper); 51009916515 failed 38
+tests, 37 for one reason (the new left circle had no `menu_button` tag or action) and 1 in my own new test
+(wrong edge for the pill inset).
+**NOT VERIFIED ON GLASS:** the phone's real rendering of the two glyphs, the greeting glide on a real frame
+clock, and the new circle's tap are the owner's video.
+
 ## S1 — THE BOX DOES NOT FOLLOW THE CURSOR (recording 1000438894; STEP 0 written BEFORE the fix)
 
 **THE OWNER'S MEASUREMENT:** the card reaches its seven-line maximum at frame 325. At frame 378 he starts
