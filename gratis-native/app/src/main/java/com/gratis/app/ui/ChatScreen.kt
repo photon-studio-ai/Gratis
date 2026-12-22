@@ -4,8 +4,11 @@
 package com.gratis.app.ui
 
 import android.graphics.Bitmap
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.KeyframesSpec
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -513,22 +516,41 @@ fun ChatScreen(
             // POSITION fraction - the same number that moves the card's bottom edge - so idle is
             // exactly the locked logo top and every open/close frame matches the card.
             val travelDp = 285f / 2.7f
-            // F1 re-do: PLACED BY LAYOUT with fixed screen constants. 844 px idle logo top and the
-            // 285 px travel are dp constants (844/2.7, 285/2.7) converted with the real density; the
-            // only runtime input is where the content area itself starts.
+            // G1: THE SERIES AND WHERE IT COMES FROM. The idle INK top is 980 px and the open one-line
+            // INK top is 590 px, so the travel is 390 px; the open step stays 33 px per extra line and the
+            // closed step stays 66. The idle target is reached by the layout pad: the placement helper's
+            // 844 px plus GREETING_IDLE_EXTRA_PAD_DP, and then the box sits GREETING_RING_INK_INSET_PX
+            // below its own top so the INK - not the box - lands on the owner's y. Every other frame is a
+            // pure translation from there.
             val contentTopDp = if (contentTopPx > 0f) contentTopPx / densityPx else 0f
             val greetingTopPadDp = com.gratis.app.ui.greetingTopPadDp(contentTopDp)
-            val traveledPx = greetingLogoLiftPx(cardPosition, textLines, densityPx, composerHasText)
-            val greetingOffsetPx = traveledPx
+            val greetingPadDp = greetingTopPadDp + GREETING_IDLE_EXTRA_PAD_DP
+            // G2: the TARGET is the pure series; the offset that is actually drawn is a time-driven glide
+            // towards it (GREETING_MOVE_STOP_MS / greetingMoveFraction). An Animatable retargeted while it
+            // is still moving continues from the value it has reached, so a mid-move change never restarts
+            // and never overshoots. The card's own height animation is untouched.
+            val greetingTargetOffsetPx =
+                greetingLogoLiftPx(cardPosition, textLines, densityPx, composerHasText)
+            val greetingOffsetPx = remember { Animatable(greetingTargetOffsetPx) }
+            LaunchedEffect(greetingTargetOffsetPx) {
+                greetingOffsetPx.animateTo(greetingTargetOffsetPx, greetingMoveSpec())
+            }
+            val greetingOffsetNowPx = greetingOffsetPx.value
             // Screen position of the logo after the layout pad AND the travel, expressed in dp so the
-            // safety net can never compare the wrong unit.
-            // The pad already puts the logo on its 844 px target, so the travel is the only offset.
-            val logoTopScreenDp = com.gratis.app.ui.GREETING_IDLE_LOGO_DP + greetingOffsetPx / densityPx
+            // safety net can never compare the wrong unit. The pad already puts the logo on its 980 px
+            // ink target, so the travel is the only offset.
+            val logoTopScreenDp = com.gratis.app.ui.GREETING_IDLE_LOGO_DP + GREETING_IDLE_EXTRA_PAD_DP +
+                greetingOffsetNowPx / densityPx
             val greetingAlpha = com.gratis.app.ui.greetingSafetyAlpha(logoTopScreenDp)
-            LaunchedEffect(greetingAlpha, greetingOffsetPx, cardTopPx) {
+            LaunchedEffect(greetingAlpha, greetingOffsetNowPx, cardTopPx) {
+                // G1: THE LOGGED y IS THE INK TOP, because every number the owner quotes (980 closed,
+                // 590 open, ...) is the top of the ring's visible ink, while the box he is drawn in sits
+                // GREETING_RING_INK_INSET_PX = 48.21 px ABOVE it. greetsTopPx is the box edge that Compose
+                // measures, so the inset is added here - one number in the log, the one he compares.
                 android.util.Log.d(
                     "GratisGreeting",
-                    "greetTop=${(greetingTopPx + greetingOffsetPx).toInt()} greetTY=${greetingOffsetPx.toInt()} " +
+                    "greetTop=${(greetingTopPx + greetingOffsetNowPx + GREETING_RING_INK_INSET_PX).toInt()} " +
+                        "greetTY=${greetingOffsetNowPx.toInt()} " +
                         "greetAlpha=$greetingAlpha cardTop=${cardTopPx.toInt()} contentTop=${contentTopPx.toInt()}"
                 )
             }
@@ -537,7 +559,7 @@ fun ChatScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(top = greetingTopPadDp.dp)
+                    .padding(top = greetingPadDp.dp)
                     // L1: THE LOGO MUST NEVER BE SQUEEZED BY THE REMAINING HEIGHT. This Column is `weight(1f)`, so its
                     // height is the space the composer leaves; the ring is a `Canvas` with `size(76.06.dp)`, which
                     // respects the incoming max height, so as the card grew the ring was measured shorter and drew
@@ -548,7 +570,7 @@ fun ChatScreen(
                         val b = coords.boundsInRoot()
                         greetingCentrePx = (b.top + b.bottom) / 2f
                     }
-                    .graphicsLayer { translationY = greetingOffsetPx; alpha = greetingAlpha },
+                    .graphicsLayer { translationY = greetingOffsetNowPx; alpha = greetingAlpha },
                 verticalArrangement = Arrangement.Top,
                 horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
             ) {
@@ -592,6 +614,12 @@ fun ChatScreen(
                     },
                     style = GreetingItalic,
                     modifier = Modifier
+                        // G1: THE 49 px GAP. The spacer above stays exactly as it was; the letters move
+                        // up by GREETING_LETTERS_LIFT_PX (94 - 49 = 45 px) so the visible gap from the
+                        // ring's ink bottom to the glyph top comes out at the owner's 161 - 112.75 =
+                        // 48.25 px. No ascent of the italic serif is guessed anywhere: today's measured
+                        // 94 px is the whole baseline, and the delta is applied to it.
+                        .offset(y = -GREETING_LETTERS_LIFT_DP.dp)
                         .onGloballyPositioned { coords ->
                             greetingBottomPx = coords.boundsInRoot().bottom
                         }
@@ -1257,17 +1285,124 @@ private fun ScrollToBottomButton(modifier: Modifier = Modifier, onClick: () -> U
     }
 }
 
-// L1: THE GREETING LOGO'S POSITION, as one pure function of the card's position (0 = closed, 1 = open)
+// G1: THE GREETING LOGO'S POSITION, as one pure function of the card's position (0 = closed, 1 = open)
 // and the number of text lines. The owner's numbers are px on his 1080 px screen; composerDpFromPx turns
 // them into dp with the phone's real 2.75 px/dp so the rendered px match exactly. The size is a constant,
 // never a function of the line count: the logo is always drawn at full idle size and full alpha for 1..7
-// lines, and only its TOP moves - 560 - 33*(N-1) px open, 844 - 66*(N-1) px closed.
-internal val GREETING_LOGO_OPEN_TRAVEL_DP = composerDpFromPx(284f)
+// lines, and only its TOP moves:
+//   idle, keyboard CLOSED and an empty box .............. 980 px
+//   open, 1..7 lines ......... 590 - 33*(N-1) px (590, 557, 524, 491, 458, 425, 392)
+//   closed WITH text, 1..7 lines .. 980 - 66*(N-1) px (980, 914, 848, 782, 716, 650, 584)
+//   never above the 330 px floor (that floor is the only fade case and 1..7 lines never reach it)
+// The G1 series supersedes the L1 one (560 open / 844 idle) and moves the whole block 136 px down idle
+// and 30 px up open; the travel between them is 980 - 590 = 390 px.
+internal const val GREETING_LOGO_IDLE_TOP_PX = 980f
+internal const val GREETING_LOGO_OPEN_TOP_PX = 590f
+internal const val GREETING_LOGO_FLOOR_TOP_PX = 330f
+internal val GREETING_LOGO_OPEN_TRAVEL_DP = composerDpFromPx(GREETING_LOGO_IDLE_TOP_PX - GREETING_LOGO_OPEN_TOP_PX)
 internal val GREETING_LOGO_OPEN_STEP_DP = composerDpFromPx(33f)
 internal val GREETING_LOGO_CLOSED_STEP_DP = composerDpFromPx(66f)
-internal val GREETING_LOGO_IDLE_TOP_DP = composerDpFromPx(844f)
-internal val GREETING_LOGO_FLOOR_TOP_DP = composerDpFromPx(330f)
+internal val GREETING_LOGO_IDLE_TOP_DP = composerDpFromPx(GREETING_LOGO_IDLE_TOP_PX)
+internal val GREETING_LOGO_FLOOR_TOP_DP = composerDpFromPx(GREETING_LOGO_FLOOR_TOP_PX)
 internal val GREETING_LOGO_SIZE_DP = HomeSpec.RingDp
+
+// G1: THE FRAME OF EVERY "y" IN THIS SERIES - read this before changing a number.
+// THE OWNER'S y VALUES ARE TOPS OF THE RING'S VISIBLE INK, not of the 76.06 dp box that draws it. The
+// proof is his own letter gap: 161 - 49 = 112 px of ring sits between the letters' glyph top and the ring's
+// ink bottom, and the ink that GratisRing draws is HomeSpec.RingDp * 276/512 = 41.0 dp = 112.75 px at the
+// phone's 2.75 px/dp - his 112 to the pixel. The box is 209.17 px, so it carries 48.21 px (17.53 dp) of
+// empty box above and below the ink; 161 px below a BOX top would put the letters 48 px INSIDE the ink and
+// 49 px ABOVE the box bottom, which is the opposite of a gap.
+// So: the box's top is the ink top minus GREETING_RING_INK_INSET_PX, and the box's SIZE never changes.
+internal const val GREETING_LOGO_IDLE_TOP_PX = 980f
+internal const val GREETING_LOGO_OPEN_TOP_PX = 590f
+internal const val GREETING_LOGO_FLOOR_TOP_PX = 330f
+internal val GREETING_LOGO_OPEN_TRAVEL_DP = composerDpFromPx(GREETING_LOGO_IDLE_TOP_PX - GREETING_LOGO_OPEN_TOP_PX)
+internal val GREETING_LOGO_OPEN_STEP_DP = composerDpFromPx(33f)
+internal val GREETING_LOGO_CLOSED_STEP_DP = composerDpFromPx(66f)
+internal val GREETING_LOGO_IDLE_TOP_DP = composerDpFromPx(GREETING_LOGO_IDLE_TOP_PX)
+internal val GREETING_LOGO_FLOOR_TOP_DP = composerDpFromPx(GREETING_LOGO_FLOOR_TOP_PX)
+internal val GREETING_LOGO_SIZE_DP = HomeSpec.RingDp
+
+// G1: THE LETTERS, in the owner's two numbers: the greeting's glyph top sits 161 px below the ring's ink
+// TOP, and the visible gap from the ring's ink BOTTOM up to those letters is 49 px.
+internal const val GREETING_LETTERS_TOP_GAP_PX = 161f
+internal const val GREETING_LETTERS_GAP_PX = 49f
+/** The gap the owner measures today, from the ring's ink bottom to the letters: 94 px. */
+internal const val GREETING_LETTERS_GAP_TODAY_PX = 94f
+/** So the letters rise by exactly the difference, 94 - 49 = 45 px - no ascent guess anywhere. */
+internal const val GREETING_LETTERS_LIFT_PX = GREETING_LETTERS_GAP_TODAY_PX - GREETING_LETTERS_GAP_PX
+internal val GREETING_LETTERS_LIFT_DP = composerDpFromPx(GREETING_LETTERS_LIFT_PX)
+/** The ink/box ratio of GratisRing's geometry: (2 * 120 + 36) / 512. */
+internal const val GREETING_RING_INK_RATIO = 276f / 512f
+/** The ring's visible ink height in the owner's px: 76.06 dp * 276/512 * 2.75 = 112.75 px. */
+internal val GREETING_RING_INK_PX = GREETING_LOGO_SIZE_DP * GREETING_RING_INK_RATIO * COMPOSER_PX_PER_DP
+/** The box's own height in the owner's px: 76.06 dp * 2.75 = 209.17 px (NOT 112 - see the note). */
+internal val GREETING_LOGO_BOX_PX = GREETING_LOGO_SIZE_DP * COMPOSER_PX_PER_DP
+/**
+ * The empty box above (and below) the ink: (209.17 - 112.75) / 2 = 48.21 px = 17.53 dp. The owner's y
+ * values are INK tops, so the box that draws the ink has to start 48.21 px above them.
+ */
+internal val GREETING_RING_INK_INSET_PX = (GREETING_LOGO_BOX_PX - GREETING_RING_INK_PX) / 2f
+
+/**
+ * The top that `VoiceComposer`'s unchanged `greetingTopPadDp()` places the ring's BOX on, in the owner's
+ * px: (844 / 2.7 - 23) dp x 2.75 + the phone's measured 47.6 px block offset = 844.0 px. That helper is
+ * not part of G1, so the difference to the new 980 px series is added here instead. Named on purpose: no
+ * bare pixel literal belongs inside a placement formula.
+ */
+internal const val GREETING_PLACEMENT_HELPER_TOP_PX = 844f
+
+/**
+ * How far the idle block must come DOWN to put the ring's INK top on the owner's 980 px.
+ *
+ * WHERE 844 REALLY LANDED: the placement helper's pad renders the block's BOX top on 844 px (that is the
+ * number the earlier series was built from, and the phone's 47.6 px block offset is what carried an 844 px
+ * target to a real 844 px box top). Now that his 161 / 49 pair proves his y values are INK tops, the ink
+ * of that box sits 844 + 48.21 = 892.21 px, so reaching 980 px of ink needs only
+ * 980 - 48.21 - 844 = 87.79 px of extra pad: 31.925 dp at the phone's 2.75 px/dp. The ink inset is what
+ * makes this 87.79 and not 136.
+ *
+ * Read the other way round - if 844 were already an ink top - the extra pad would be the full 136 px
+ * (49.4545 dp). That single alternative is the only line this ambiguity would change.
+ */
+internal val GREETING_IDLE_EXTRA_PAD_DP =
+    composerDpFromPx(GREETING_LOGO_IDLE_TOP_PX - GREETING_PLACEMENT_HELPER_TOP_PX - GREETING_RING_INK_INSET_PX)
+
+// G2: THE GLIDE. When the greeting's target offset changes, the offset covers 0.30 / 0.75 / 0.94 / 1.00
+// of the distance in 41 / 82 / 124 / 165 ms - monotonically, with no overshoot and no re-start, because
+// an Animatable retargeted while moving continues from the value it has reached. The stops live in these
+// two arrays and nothing else, so the map below, the keyframes spec and the unit test cannot disagree.
+internal val GREETING_MOVE_STOP_MS = longArrayOf(0L, 41L, 82L, 124L, 165L)
+internal val GREETING_MOVE_STOP_FRACTION = floatArrayOf(0f, 0.30f, 0.75f, 0.94f, 1f)
+
+/** The glide as a pure map from elapsed ms to the fraction of the distance already covered. */
+internal fun greetingMoveFraction(elapsedMs: Long): Float {
+    val last = GREETING_MOVE_STOP_MS.lastIndex
+    if (elapsedMs <= GREETING_MOVE_STOP_MS[0]) return GREETING_MOVE_STOP_FRACTION[0]
+    if (elapsedMs >= GREETING_MOVE_STOP_MS[last]) return GREETING_MOVE_STOP_FRACTION[last]
+    for (i in 1..last) {
+        val t1 = GREETING_MOVE_STOP_MS[i]
+        if (elapsedMs <= t1) {
+            val t0 = GREETING_MOVE_STOP_MS[i - 1]
+            val f0 = GREETING_MOVE_STOP_FRACTION[i - 1]
+            val f1 = GREETING_MOVE_STOP_FRACTION[i]
+            val t = (elapsedMs - t0).toFloat() / (t1 - t0).toFloat()
+            return f0 + (f1 - f0) * t
+        }
+    }
+    return GREETING_MOVE_STOP_FRACTION[last]
+}
+
+/** The same four stops as an AnimationSpec, built from the arrays above - one source of truth. */
+internal fun greetingMoveSpec(): KeyframesSpec<Float> = keyframes {
+    durationMillis = GREETING_MOVE_STOP_MS.last().toInt()
+    GREETING_MOVE_STOP_FRACTION[0] at GREETING_MOVE_STOP_MS[0].toInt()
+    GREETING_MOVE_STOP_FRACTION[1] at GREETING_MOVE_STOP_MS[1].toInt()
+    GREETING_MOVE_STOP_FRACTION[2] at GREETING_MOVE_STOP_MS[2].toInt()
+    GREETING_MOVE_STOP_FRACTION[3] at GREETING_MOVE_STOP_MS[3].toInt()
+    GREETING_MOVE_STOP_FRACTION[4] at GREETING_MOVE_STOP_MS[4].toInt()
+}
 
 internal fun greetingLogoLiftPx(position: Float, lines: Int, density: Float, hasText: Boolean): Float {
     val p = position.coerceIn(0f, 1f)
