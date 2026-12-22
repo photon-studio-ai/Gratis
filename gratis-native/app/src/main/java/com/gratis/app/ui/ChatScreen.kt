@@ -1314,16 +1314,6 @@ internal val GREETING_LOGO_SIZE_DP = HomeSpec.RingDp
 // empty box above and below the ink; 161 px below a BOX top would put the letters 48 px INSIDE the ink and
 // 49 px ABOVE the box bottom, which is the opposite of a gap.
 // So: the box's top is the ink top minus GREETING_RING_INK_INSET_PX, and the box's SIZE never changes.
-internal const val GREETING_LOGO_IDLE_TOP_PX = 980f
-internal const val GREETING_LOGO_OPEN_TOP_PX = 590f
-internal const val GREETING_LOGO_FLOOR_TOP_PX = 330f
-internal val GREETING_LOGO_OPEN_TRAVEL_DP = composerDpFromPx(GREETING_LOGO_IDLE_TOP_PX - GREETING_LOGO_OPEN_TOP_PX)
-internal val GREETING_LOGO_OPEN_STEP_DP = composerDpFromPx(33f)
-internal val GREETING_LOGO_CLOSED_STEP_DP = composerDpFromPx(66f)
-internal val GREETING_LOGO_IDLE_TOP_DP = composerDpFromPx(GREETING_LOGO_IDLE_TOP_PX)
-internal val GREETING_LOGO_FLOOR_TOP_DP = composerDpFromPx(GREETING_LOGO_FLOOR_TOP_PX)
-internal val GREETING_LOGO_SIZE_DP = HomeSpec.RingDp
-
 // G1: THE LETTERS, in the owner's two numbers: the greeting's glyph top sits 161 px below the ring's ink
 // TOP, and the visible gap from the ring's ink BOTTOM up to those letters is 49 px.
 internal const val GREETING_LETTERS_TOP_GAP_PX = 161f

@@ -12,6 +12,7 @@ import com.gratis.app.ui.greetingLogoAlpha
 import com.gratis.app.ui.oneLineGreetingAlpha
 import com.gratis.app.ui.GREETING_IDLE_LOGO_DP
 import com.gratis.app.ui.GREETING_OPEN_TRAVEL_DP
+import com.gratis.app.ui.GREETING_IDLE_EXTRA_PAD_DP
 import com.gratis.app.ui.GREETING_PER_LINE_DP
 import com.gratis.app.ui.GREETING_OPEN_TRAVEL_DP
 import com.gratis.app.ui.GREETING_TOP_TRIM_DP
@@ -200,15 +201,15 @@ class ComposerHeightRuleTest {
                 "pad formula at density $d",
                 844f / 2.7f - 23f - contentTopDp, greetingTopPadDp(contentTopDp), 0.01f
             )
-            // The travel target is 285 px, converted with the phone's real 2.75 px per dp so the screen
-            // shows 285 and not 290.
-            assertEquals("one-line travel at density $d", -285f / 2.75f, greetingLiftPx(1f, 1, d) / d, 0.05f)
+            // G1 (2026-12-22): the travel is 390 px now - the owner's idle ink top 980 minus his open
+            // one-line 590 - converted with the phone's real 2.75 px per dp so the screen shows 390.
+            assertEquals("one-line travel at density $d", -390f / 2.75f, greetingLiftPx(1f, 1, d) / d, 0.05f)
             // The 33 px line step is untouched: the owner said it is already correct.
             assertEquals("per line at density $d", -33f / 2.7f, (greetingLiftPx(1f, 2, d) - greetingLiftPx(1f, 1, d)) / d, 0.05f)
             // Six lines: five extra line steps past the one-line position.
             assertEquals(
                 "six lines at density $d",
-                -(285f / 2.75f + 5f * (33f / 2.7f)), greetingLiftPx(1f, 6, d) / d, 0.1f
+                -(390f / 2.75f + 5f * (33f / 2.7f)), greetingLiftPx(1f, 6, d) / d, 0.1f
             )
         }
     }
@@ -225,9 +226,10 @@ class ComposerHeightRuleTest {
 
     @Test
     fun f1TheGreetingStaysOpaqueForOneToSixLines() {
-        // Logo top in screen dp for 1..6 lines: 207.4, 195.2, 183.0, 170.8, 158.5, 146.3.
+        // G1 (2026-12-22): the open ink tops are 590 - 33 * (i - 1) px, i.e. 590, 557, 524, 491, 458,
+        // 425 px - in screen dp (px / 2.75) 214.5, 202.5, 190.5, 178.5, 166.5, 154.5.
         for (i in 1..6) {
-            val logoTopDp = 312.6f - (285f + 33f * (i - 1)) / 2.7f
+            val logoTopDp = (590f - 33f * (i - 1)) / 2.75f
             assertEquals("alpha at $i lines", 1f, greetingSafetyAlpha(logoTopDp), 0.001f)
         }
     }
@@ -241,7 +243,9 @@ class ComposerHeightRuleTest {
         // "add 66 px to the base constant and change nothing else". The base is this trim, so it drops by
         // exactly 66 px / 2.75 = 24 dp: 47 - 24 = 23 dp.
         assertEquals(23f, GREETING_TOP_TRIM_DP, 0.001f)
-        assertEquals(285f / 2.75f, GREETING_OPEN_TRAVEL_DP, 0.001f)
+        // G1 (2026-12-22): the owner's series moved the idle ink top to 980 px and the open one-line to
+        // 590 px, so the travel is 390 px, not 285.
+        assertEquals(390f / 2.75f, GREETING_OPEN_TRAVEL_DP, 0.001f)
         // The pad formula, restated: the target minus the trim, minus where the content area starts.
         assertEquals(844f / 2.7f - 23f, 100f + greetingTopPadDp(100f), 0.01f)
         // THE BLOCK'S OWN OFFSET, FROM THE PHONE'S TWO MEASUREMENTS. The owner reads the logo's screen top
@@ -252,11 +256,11 @@ class ComposerHeightRuleTest {
         assertEquals(778f, (844f / 2.7f - 47f) * 2.75f + blockOffsetPx, 0.5f)
         // ... and with the owner's 66 px added, the SAME offset lands the idle logo on his 844 px target.
         assertEquals(844f, (844f / 2.7f - GREETING_TOP_TRIM_DP) * 2.75f + blockOffsetPx, 0.5f)
-        // The open one-line position follows from the same numbers: 844 - 285 = 559 px (his 560, one px).
-        assertEquals(559f, (844f / 2.7f - GREETING_TOP_TRIM_DP) * 2.75f + blockOffsetPx -
-            GREETING_OPEN_TRAVEL_DP * 2.75f, 0.5f)
-        // B6 also fixes the closed-with-text series: 844 minus 66 px per extra line, which is 514 px at six.
-        assertEquals(844f - 66f * 5f, 514f, 0.01f)
+        // The open one-line position follows from the same numbers: 980 - 390 = 590 px (G1's target).
+        assertEquals(590f, (844f / 2.7f - GREETING_TOP_TRIM_DP) * 2.75f + blockOffsetPx -
+            GREETING_OPEN_TRAVEL_DP * 2.75f + GREETING_IDLE_EXTRA_PAD_DP * 2.75f, 0.5f)
+        // G1 also fixes the closed-with-text series: 980 minus 66 px per extra line, which is 584 px at six.
+        assertEquals(980f - 66f * 5f, 584f, 0.01f)
     }
 
     @Test
