@@ -218,8 +218,10 @@ class GreetingFollowsBoxUiTest {
             val offPx = abs(logoP - boxP) * logoTravel
             checked++
             if (offPx > 2f) {
-                failures += "%s: box progress %.3f, logo progress %.3f -> logo %.1f px off " +
-                    "(boxTop %.1f, logoTop %.1f)".format(f.label, boxP, logoP, offPx, f.boxTop, f.logoTop)
+                failures += ("%s: box progress %.3f, logo progress %.3f -> logo %.1f px off " +
+                    "(boxTop %.1f, logoTop %.1f)").format(
+                    f.label, boxP, logoP, offPx, f.boxTop, f.logoTop
+                )
             }
         }
         assertTrue("the test must have checked the moving frames (checked $checked)", checked >= 16)

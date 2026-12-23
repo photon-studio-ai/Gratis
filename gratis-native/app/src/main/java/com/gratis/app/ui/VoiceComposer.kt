@@ -346,6 +346,60 @@ internal fun composerPageBottomGapDpFor(imePx: Int, navPx: Int, dockShown: Boole
     composerDpFromPx(composerPageBottomGapPx(imePx, navPx, dockShown))
 
 /**
+ * ROUND 3 (owner, 2026-12-23): HOW FAR THE BOX'S BOTTOM EDGE HAS TRAVELLED UP FROM ITS REST PLACE,
+ * in px, from the live keyboard inset alone - exactly the lift the box's own layout produces:
+ *   bottom(ime) = screenH - gap(ime) - ime - nav,  bottom(0) = screenH - gap(0) - nav
+ * so the lift is gap(ime) + ime - gap(0). Continuous with the gap rule above: 0 until the keyboard's
+ * top passes the box, then 1 px per px. Pure, so the greeting and the tests can read the same number.
+ */
+internal fun composerBoxLiftPx(imePx: Float, navPx: Float, dockShown: Boolean = true): Float {
+    if (imePx <= 0f) return 0f
+    // No bar: the page gap is the constant 46 px, so the box rises 1:1 with the keyboard.
+    if (!dockShown) return imePx
+    val restGap = COMPOSER_RESTING_LIFT_PX - navPx
+    val gap = maxOf(COMPOSER_OPEN_BOTTOM_GAP_PX, restGap - imePx)
+    return (gap + imePx - restGap).coerceAtLeast(0f)
+}
+
+/** The open card's height for a line count, in px: 287 px for one line, 66 px per extra line. */
+internal fun composerOpenCardHeightPx(lines: Int): Float =
+    COMPOSER_OPEN_ONE_LINE_PX + COMPOSER_LINE_STEP_PX * (lines.coerceIn(1, COMPOSER_MAX_LINES) - 1)
+
+/**
+ * ROUND 3: THE BOX'S PROGRESS FROM CLOSED TO OPEN - its TOP EDGE's travel, 0..1, the ONE number the
+ * greeting is computed from.
+ *
+ *   box top = screenH - gap(ime) - ime - nav - height(morph)
+ *   closed (rest):  bottom(0) - closedHeight
+ *   open (full keyboard): bottom(fullIme) - openHeight
+ * so progress = (lift(ime) + heightGrowth * morph) / (lift(fullIme) + heightGrowth) with
+ * heightGrowth = openHeight - closedHeight, which is the card's own open growth (132 px for one line,
+ * -1 for the grid) and 0 when the box holds text (such a box keeps its full height while the keyboard
+ * hides). [fullImePx] is the keyboard's FULL height: WindowInsets.imeAnimationTarget while it opens
+ * (known from the first animated frame), and the largest height seen while it closes.
+ *
+ * The greeting reads this in its draw phase (after the box's layout in the same frame), so the box's
+ * top and the greeting's top are the same progress in the same frame: 0 -> 980 px, 1 -> 590 px.
+ */
+internal fun composerBoxTopProgress(
+    imePx: Float,
+    navPx: Float,
+    fullImePx: Float,
+    morph: Float,
+    lines: Int,
+    hasText: Boolean,
+    dockShown: Boolean = true,
+): Float {
+    val restHeightPx = COMPOSER_CLOSED_HEIGHT_PX
+    val openHeightPx = composerOpenCardHeightPx(lines)
+    val heightGrowth = if (hasText) 0f else (openHeightPx - restHeightPx)
+    val full = composerBoxLiftPx(fullImePx, navPx, dockShown) + heightGrowth
+    if (full <= 0.01f) return 0f
+    val now = composerBoxLiftPx(imePx, navPx, dockShown) + heightGrowth * morph.coerceIn(0f, 1f)
+    return (now / full).coerceIn(0f, 1f)
+}
+
+/**
  * E: THE DOCK'S SLIDE. The dock moves down with the keyboard by exactly the lift the box gets
  * (keyboard minus gesture bar, never negative), so it leaves the screen smoothly as the keyboard rises
  * and is wholly off-screen while it is open (787 px down at the owner's 832 px keyboard = dock top 2955

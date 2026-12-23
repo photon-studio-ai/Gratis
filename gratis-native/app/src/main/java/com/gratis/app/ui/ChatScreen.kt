@@ -128,6 +128,7 @@ import androidx.compose.runtime.DisposableEffect
 // bubble has always started at, so nothing batch B measured moves.
 private val ListTopPadDp = 52.dp
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun ChatScreen(
     initialChatId: String?,
@@ -142,35 +143,26 @@ fun ChatScreen(
     onOpenDestination: (String) -> Unit = {},
     // ROUND 3 (owner, 2026-12-23): THE KEYBOARD SEAM. The app reads the keyboard's live inset from
     // WindowInsets.ime (the SAME value the box's imePadding reads). A JVM test has no real keyboard,
-    // so a test may STATE the inset; null - the default everywhere in the app - means the live
-    // keyboard decides. Nothing else changes: the box, the page gap and the greeting all read this
-    // one value. (imeTargetOverridePx states the inset the keyboard animation is heading to; the
-    // round 3 greeting fix reads it.)
+    // so a test may STATE the inset (and the inset the animation is heading to); null - the default
+    // everywhere in the app - means the live keyboard decides. Nothing else changes: the box, the
+    // page gap and the greeting all read this one value.
     imeOverridePx: Int? = null,
     imeTargetOverridePx: Int? = null,
 ) {
         // G1: the greeting block is moved ONLY by translationY, computed from the card's current top
         // edge every time it is reported - it has no animator and no timer of its own.
-        var cardTopPx by remember { mutableStateOf(0f) }
         var contentTopPx by remember { mutableStateOf(0f) }
-        var greetingCentrePx by remember { mutableStateOf(0f) }
-        var idleGreetingCentrePx by remember { mutableStateOf(0f) }
+        // The keyboard's FULL height (the largest inset seen / the animation's target), so the greeting
+        // knows the open end of the box's travel while the keyboard is still on its way up or down.
+        var keyboardFullImePx by remember { mutableStateOf(0) }
         val g1Density = androidx.compose.ui.platform.LocalDensity.current
-        // B3: the greeting block's own top and bottom (ring top .. text bottom), measured while the
-        // keyboard is down and the block is untranslated, so the rule uses real edges rather than the
-        // container's centre.
-        var greetingTopPx by remember { mutableStateOf(0f) }
-        var greetingBottomPx by remember { mutableStateOf(0f) }
-        var idleTopPx by remember { mutableStateOf(0f) }
-        var idleBottomPx by remember { mutableStateOf(0f) }
+        // ROUND 3 (owner, 2026-12-23): THE GREETING READS THE BOX'S OWN LIVE PROGRESS - no animator,
+        // no delay, no target state, no LaunchedEffect for the keyboard. The composer reports its own
+        // open morph (0 closed .. 1 open) and its live top from the layout pass; the greeting's draw
+        // phase reads them in the SAME frame together with the live keyboard inset, and computes the
+        // logo's y from the box's own top-edge progress (see composerBoxTopProgress). The old
+        // cardPosition Animatable and the 17/51/71/86/93/96/98/100 + CLOSE_Q greeting clocks are gone.
         var cardProgress by remember { mutableStateOf(0f) }
-        // E1: the card's POSITION fraction (0 idle, 1 open), reported every frame the card moves.
-        var cardPosition by remember { mutableStateOf(0f) }
-        // D1: the card top of the ONE-LINE open state, measured once while the keyboard is up and the
-        // text is a single line. Anything higher than this means the card is taller than one line.
-        var oneLineOpenCardTopPx by remember { mutableStateOf(0f) }
-        // F1: the greeting is placed against the owner's measured target, so the idle logo top is
-        // learned once and every later frame is a pure offset from it.
         var textLines by remember { mutableStateOf(1) }
         // ITEM 2: whether the box holds text. A closed box with text keeps its full height, so the greeting
         // steps 66 px per extra line instead of 33 px while it is down.
@@ -193,6 +185,7 @@ fun ChatScreen(
     // E (2026-12-23): the live insets in px that the page's bottom gap and the dock's slide are read
     // from, every frame - the resting box and the dock are positioned by these, not by a boolean.
     val imeNowPx = imeOverridePx ?: WindowInsets.ime.getBottom(g1Density)
+    val imeTargetNowPx = imeTargetOverridePx ?: WindowInsets.imeAnimationTarget.getBottom(g1Density)
     val navNowPx = WindowInsets.navigationBars.getBottom(g1Density)
     val projectRepository = remember(context) { ProjectRepository(context) }
     val voice = remember(context) { VoiceController(context) }
@@ -616,19 +609,15 @@ fun ChatScreen(
             // G1: greetingCentreY = (contentTop + cardTop) / 2 - 65 px, applied as translationY only.
             // The idle centre is remembered once when the keyboard is down, so the offset is a pure
             // difference from where the block naturally sits.
-            val imeNowPx = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(g1Density)
             val densityPx = g1Density.density
-            if (imeNowPx == 0 && greetingCentrePx > 0f) idleGreetingCentrePx = greetingCentrePx
-            if (cardProgress > 0.99f && cardTopPx > 0f && oneLineOpenCardTopPx == 0f) {
-                oneLineOpenCardTopPx = cardTopPx
+            // THE KEYBOARD'S FULL HEIGHT, known from the first animated frame: imeAnimationTarget is
+            // what the running keyboard animation is heading to (Compose sets it from
+            // onApplyWindowInsets before the animated frames), and the largest height seen is kept so
+            // the "fully open" reference stays put while the keyboard travels back down.
+            val fullImeNowPx = maxOf(imeNowPx, imeTargetNowPx, keyboardFullImePx)
+            LaunchedEffect(imeNowPx, imeTargetNowPx) {
+                if (fullImeNowPx > keyboardFullImePx) keyboardFullImePx = fullImeNowPx
             }
-            // C1: THE ONE-LINE RULE IS PURE TRAVEL, NOT A CENTRE FORMULA. With a one-line input the
-            // greeting slides up by exactly 311 px (measured: text top 1066 -> 755) and keeps alpha 1
-            // for every state; the fade only exists for a TALL card, further down.
-            // E1: travel is 285 px (105 dp) from the locked idle position, driven by the card's
-            // POSITION fraction - the same number that moves the card's bottom edge - so idle is
-            // exactly the locked logo top and every open/close frame matches the card.
-            val travelDp = 285f / 2.7f
             // G1: THE SERIES AND WHERE IT COMES FROM. The idle INK top is 980 px and the open one-line
             // INK top is 590 px, so the travel is 390 px; the open step stays 33 px per extra line and the
             // closed step stays 66. The idle target is reached by the layout pad: the placement helper's
@@ -638,57 +627,26 @@ fun ChatScreen(
             val contentTopDp = if (contentTopPx > 0f) contentTopPx / densityPx else 0f
             val greetingTopPadDp = com.gratis.app.ui.greetingTopPadDp(contentTopDp)
             val greetingPadDp = greetingTopPadDp + GREETING_IDLE_EXTRA_PAD_DP
-            // G2: the TARGET is the pure series; the offset that is actually drawn moves towards it.
-            // A (2026-12-23): THE MOVEMENT FOLLOWS THE BOX. What changed the target decides the clock:
-            //  - the keyboard (the box's own position fraction changed): the BOX'S OWN CLOCKS. OPEN uses
-            //    the owner's 8 frames (17/51/71/86/93/96/98/100 % of the distance, one per 41.7 ms); CLOSE
-            //    uses the box's close clock (CLOSE_Q, 42/83/124/165/206/247/330/412 ms). Same frames as the
-            //    typing box, so logo and text never arrive before or after it.
-            //  - a text line or the text presence changed: the G2 glide (41/82/124/165 ms, 0.30/0.75/0.94/1).
-            // EVERY keyframe is an ABSOLUTE value built from (start, target, fraction). The old spec wrote
-            // the fractions themselves as values (0.30f at 41), so the Animatable sat within 1 px of zero
-            // and the real move happened in one step at the end - the owner's recording's 934 -> 542.
-            // An Animatable retargeted mid-move continues from the value it has reached.
-            val greetingTargetOffsetPx =
-                greetingLogoLiftPx(cardPosition, textLines, densityPx, composerHasText)
-            val greetingOffsetPx = remember { Animatable(greetingTargetOffsetPx) }
-            var greetingLastPosition by remember { mutableStateOf(cardPosition) }
-            var greetingLastLines by remember { mutableStateOf(textLines) }
-            var greetingLastHasText by remember { mutableStateOf(composerHasText) }
-            LaunchedEffect(greetingTargetOffsetPx) {
-                val startPx = greetingOffsetPx.value
-                val boxMoved = cardPosition != greetingLastPosition
-                val textChanged = textLines != greetingLastLines || composerHasText != greetingLastHasText
-                greetingLastPosition = cardPosition
-                greetingLastLines = textLines
-                greetingLastHasText = composerHasText
-                if (greetingTargetOffsetPx == startPx) return@LaunchedEffect
-                val opening = greetingTargetOffsetPx < startPx
-                val spec = if (boxMoved && !textChanged) {
-                    greetingBoxMoveSpec(startPx, greetingTargetOffsetPx, opening)
-                } else {
-                    greetingLineMoveSpec(startPx, greetingTargetOffsetPx)
+            // THE LINE GLIDE (kept - the ONLY animation left in the greeting): adding or removing a
+            // text line, or typing the first character, still glides on the owner's G2 curve. The two
+            // floats are (lines - 1) and (has text ? lines - 1 : 0); the keyboard path below does not
+            // involve them at all.
+            val extraLinesFloat = (textLines - 1).coerceIn(0, COMPOSER_MAX_LINES - 1).toFloat()
+            val textLineH = if (composerHasText) extraLinesFloat else 0f
+            val lineGlideExtra = remember { Animatable(0f) }
+            val lineGlideText = remember { Animatable(0f) }
+            LaunchedEffect(extraLinesFloat) {
+                if (lineGlideExtra.value != extraLinesFloat) {
+                    lineGlideExtra.animateTo(
+                        extraLinesFloat,
+                        greetingLineMoveSpec(lineGlideExtra.value, extraLinesFloat),
+                    )
                 }
-                greetingOffsetPx.animateTo(greetingTargetOffsetPx, spec)
             }
-            val greetingOffsetNowPx = greetingOffsetPx.value
-            // Screen position of the logo after the layout pad AND the travel, expressed in dp so the
-            // safety net can never compare the wrong unit. The pad already puts the logo on its 980 px
-            // ink target, so the travel is the only offset.
-            val logoTopScreenDp = com.gratis.app.ui.GREETING_IDLE_LOGO_DP + GREETING_IDLE_EXTRA_PAD_DP +
-                greetingOffsetNowPx / densityPx
-            val greetingAlpha = com.gratis.app.ui.greetingSafetyAlpha(logoTopScreenDp)
-            LaunchedEffect(greetingAlpha, greetingOffsetNowPx, cardTopPx) {
-                // G1: THE LOGGED y IS THE INK TOP, because every number the owner quotes (980 closed,
-                // 590 open, ...) is the top of the ring's visible ink, while the box he is drawn in sits
-                // GREETING_RING_INK_INSET_PX = 48.21 px ABOVE it. greetsTopPx is the box edge that Compose
-                // measures, so the inset is added here - one number in the log, the one he compares.
-                android.util.Log.d(
-                    "GratisGreeting",
-                    "greetTop=${(greetingTopPx + greetingOffsetNowPx + GREETING_RING_INK_INSET_PX).toInt()} " +
-                        "greetTY=${greetingOffsetNowPx.toInt()} " +
-                        "greetAlpha=$greetingAlpha cardTop=${cardTopPx.toInt()} contentTop=${contentTopPx.toInt()}"
-                )
+            LaunchedEffect(textLineH) {
+                if (lineGlideText.value != textLineH) {
+                    lineGlideText.animateTo(textLineH, greetingLineMoveSpec(lineGlideText.value, textLineH))
+                }
             }
             Column(
                 // 52 dp of header band plus the 12 dp the empty state always cleared.
@@ -702,11 +660,30 @@ fun ChatScreen(
                     // smaller in both directions. `unbounded = true` measures the ring and the greeting text at their own
                     // full size; the content is placed at the top and the translation below keeps it above the card.
                     .wrapContentHeight(align = androidx.compose.ui.Alignment.Top, unbounded = true)
-                    .onGloballyPositioned { coords ->
-                        val b = coords.boundsInRoot()
-                        greetingCentrePx = (b.top + b.bottom) / 2f
-                    }
-                    .graphicsLayer { translationY = greetingOffsetNowPx; alpha = greetingAlpha },
+                    // ROUND 3 (owner, 2026-12-23): ONE SOURCE OF TRUTH. The greeting's y is computed
+                    // HERE, in the draw-time layer block, from the SAME live values that position the
+                    // box in this frame: the live keyboard inset (the state imePadding reads in its
+                    // layout pass), the height its animation is heading to, and the box's own morph
+                    // progress the composer reported from this frame's layout. The draw pass runs
+                    // after the box's layout, so the value is this frame's, and the box top and the
+                    // greeting move together. No Animatable, no delay, no target state, no
+                    // LaunchedEffect for the keyboard. (The only Animatable left is the line glide.)
+                    .graphicsLayer {
+                        val p = composerBoxTopProgress(
+                            imePx = imeNowPx.toFloat(),
+                            navPx = navNowPx.toFloat(),
+                            fullImePx = fullImeNowPx.toFloat(),
+                            morph = cardProgress,
+                            lines = textLines,
+                            hasText = composerHasText,
+                        )
+                        val liftPx = greetingLiveLiftPx(p, lineGlideExtra.value, lineGlideText.value)
+                        translationY = liftPx
+                        // The floor fade is a safety net only: 1..7 lines never reach the 330 px floor.
+                        val logoTopScreenDp = com.gratis.app.ui.GREETING_IDLE_LOGO_DP +
+                            GREETING_IDLE_EXTRA_PAD_DP + liftPx / densityPx
+                        alpha = com.gratis.app.ui.greetingSafetyAlpha(logoTopScreenDp)
+                    },
                 verticalArrangement = Arrangement.Top,
                 horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
             ) {
@@ -734,9 +711,7 @@ fun ChatScreen(
                 // their greeting, then a leaf I invented. Neither was his. His ring was in this file the whole
                 // time, orphaned by me, and putting it back is the fix.
                 GratisRing(
-                    modifier = Modifier.testTag("greeting_logo").onGloballyPositioned { coords ->
-                        greetingTopPx = coords.boundsInRoot().top
-                    }
+                    modifier = Modifier.testTag("greeting_logo")
                 )
                 Spacer(Modifier.height(10.dp))
                 Text(
@@ -756,9 +731,6 @@ fun ChatScreen(
                         // 48.25 px. No ascent of the italic serif is guessed anywhere: today's measured
                         // 94 px is the whole baseline, and the delta is applied to it.
                         .offset(y = -GREETING_LETTERS_LIFT_DP.dp)
-                        .onGloballyPositioned { coords ->
-                            greetingBottomPx = coords.boundsInRoot().bottom
-                        }
                         .testTag("home_greeting")
                 )
                 // NO "Free plan - Upgrade" PILL. The owner said plainly on 2026-12-06: "I don't need
@@ -946,9 +918,7 @@ fun ChatScreen(
         VoiceComposer(
             modelLabel = modelLabel,
             onModelClick = { showModelSheet = true },
-            onCardTop = { cardTopPx = it },
             onProgress = { cardProgress = it },
-            onPosition = { cardPosition = it },
             onTextLines = { textLines = it },
             onHasText = { composerHasText = it },
             // THE KEYBOARD MUST LIFT THE BOX. The app draws edge to edge (targetSdk 35), so the window is
@@ -1541,42 +1511,6 @@ internal fun greetingMoveFraction(elapsedMs: Long): Float {
     return GREETING_MOVE_STOP_FRACTION[last]
 }
 
-// A (2026-12-23): THE BOX-SYNCED CLOCKS. On keyboard open the logo follows the owner's measured frames,
-// ONE VALUE PER 41.7 ms, as fractions of the distance: 17, 51, 71, 86, 93, 96, 98, 100 %. On close it
-// follows the box's own close clock (VoiceComposer's CLOSE_Q: 0.22/0.52/0.74/0.87/0.92/0.96/0.99/1 at
-// 42/83/124/165/206/247/330/412 ms) - "same timing as the box". Line-count changes keep the G2 stops
-// above (GREETING_MOVE_STOP_MS / GREETING_MOVE_STOP_FRACTION).
-internal const val GREETING_OPEN_FRAME_MS = 41.7f
-internal val GREETING_OPEN_STOP_MS = longArrayOf(0L, 42L, 83L, 125L, 167L, 208L, 250L, 292L, 334L)
-internal val GREETING_OPEN_STOP_FRACTION =
-    floatArrayOf(0f, 0.17f, 0.51f, 0.71f, 0.86f, 0.93f, 0.96f, 0.98f, 1f)
-/** The box's own close clock stops (CLOSE_MS / CLOSE_Q): the fraction of the distance already covered. */
-internal val GREETING_CLOSE_STOP_MS = longArrayOf(0L, 42L, 83L, 124L, 165L, 206L, 247L, 330L, 412L)
-internal val GREETING_CLOSE_STOP_FRACTION =
-    floatArrayOf(0f, 0.22f, 0.52f, 0.74f, 0.87f, 0.92f, 0.96f, 0.99f, 1f)
-
-/** Linear lookup in a (ms, fraction) stop table; clamped outside it. */
-private fun greetingStopFraction(ms: LongArray, fractions: FloatArray, elapsedMs: Long): Float {
-    val last = ms.lastIndex
-    if (elapsedMs <= ms[0]) return fractions[0]
-    if (elapsedMs >= ms[last]) return fractions[last]
-    for (i in 1..last) {
-        if (elapsedMs <= ms[i]) {
-            val t0 = ms[i - 1]
-            val t1 = ms[i]
-            val t = (elapsedMs - t0).toFloat() / (t1 - t0).toFloat()
-            return fractions[i - 1] + (fractions[i] - fractions[i - 1]) * t
-        }
-    }
-    return fractions[last]
-}
-
-internal fun greetingOpenFractionAt(elapsedMs: Long): Float =
-    greetingStopFraction(GREETING_OPEN_STOP_MS, GREETING_OPEN_STOP_FRACTION, elapsedMs)
-
-internal fun greetingCloseFractionAt(elapsedMs: Long): Float =
-    greetingStopFraction(GREETING_CLOSE_STOP_MS, GREETING_CLOSE_STOP_FRACTION, elapsedMs)
-
 /**
  * THE ABSOLUTE VALUE AT A FRACTION OF THE WAY FROM [startPx] TO [targetPx]. This is the one line the
  * old bug was missing: the spec used to put the bare fraction (0.30, 0.75, ...) into the keyframes as if
@@ -1584,18 +1518,6 @@ internal fun greetingCloseFractionAt(elapsedMs: Long): Float =
  */
 internal fun greetingOffsetAtFraction(startPx: Float, targetPx: Float, fraction: Float): Float =
     startPx + (targetPx - startPx) * fraction.coerceIn(0f, 1f)
-
-/** Keyboard open/close: the box's clocks, written as ABSOLUTE keyframes from (start, target, fraction). */
-internal fun greetingBoxMoveSpec(startPx: Float, targetPx: Float, opening: Boolean): KeyframesSpec<Float> {
-    val ms = if (opening) GREETING_OPEN_STOP_MS else GREETING_CLOSE_STOP_MS
-    val fraction = if (opening) GREETING_OPEN_STOP_FRACTION else GREETING_CLOSE_STOP_FRACTION
-    return keyframes {
-        durationMillis = ms.last().toInt()
-        for (i in ms.indices) {
-            greetingOffsetAtFraction(startPx, targetPx, fraction[i]) at ms[i].toInt()
-        }
-    }
-}
 
 /** Line-count / text-presence changes: the G2 glide, written as ABSOLUTE keyframes from the same triple. */
 internal fun greetingLineMoveSpec(startPx: Float, targetPx: Float): KeyframesSpec<Float> {
@@ -1623,6 +1545,29 @@ internal fun greetingLogoLiftPx(position: Float, lines: Int, density: Float, has
 
 internal fun greetingLogoTopDp(lines: Int, position: Float, hasText: Boolean): Float =
     GREETING_LOGO_IDLE_TOP_DP + greetingLogoLiftPx(position, lines, 1f, hasText)
+
+// ROUND 3 (owner, 2026-12-23): THE GREETING'S LIFT (px, negative = up) AT THE BOX'S OWN PROGRESS.
+// [p] is the composer box's top-edge progress (0 closed at rest .. 1 open on the full keyboard) - the
+// SAME live number the box is positioned by (composerBoxTopProgress), read in the greeting's draw
+// phase, so there is no animator in the keyboard path. [extraLines] and [textProgress] are the float
+// forms of (lines - 1) and (has text ? lines - 1 : 0): the only two inputs that still glide (a line
+// added or removed, the first character typed), on the G2 curve. With integer inputs this is the
+// locked series to the pixel: 980 -> 590 over 390 px, 33 px per extra line open, 66 px per extra line
+// closed with text, never above the 330 px floor (lift <= 650 px).
+internal const val GREETING_LOGO_TRAVEL_PX = GREETING_LOGO_IDLE_TOP_PX - GREETING_LOGO_OPEN_TOP_PX
+internal val GREETING_LOGO_OPEN_STEP_PX = GREETING_LOGO_OPEN_STEP_DP * COMPOSER_PX_PER_DP
+internal val GREETING_LOGO_CLOSED_STEP_PX = GREETING_LOGO_CLOSED_STEP_DP * COMPOSER_PX_PER_DP
+internal const val GREETING_LOGO_FLOOR_LIFT_PX = GREETING_LOGO_IDLE_TOP_PX - GREETING_LOGO_FLOOR_TOP_PX
+
+internal fun greetingLiveLiftPx(p: Float, extraLines: Float, textProgress: Float): Float {
+    val q = p.coerceIn(0f, 1f)
+    val extra = extraLines.coerceIn(0f, (COMPOSER_MAX_LINES - 1).toFloat())
+    val h = textProgress.coerceIn(0f, 1f)
+    // per extra line: 33 px open, up to 66 px closed with text (66 + (33 - 66) * p)
+    val stepPx = GREETING_LOGO_OPEN_STEP_PX + (GREETING_LOGO_CLOSED_STEP_PX - GREETING_LOGO_OPEN_STEP_PX) * h * (1f - q)
+    val liftPx = GREETING_LOGO_TRAVEL_PX * q + stepPx * extra
+    return -minOf(liftPx, GREETING_LOGO_FLOOR_LIFT_PX)
+}
 
 // ---- C (2026-12-23): THE CHAT SCREEN'S OWN FRAME, in the owner's px --------------------------------
 // #0A0A0A from the screen top to y = 270 px (the shell band: PanelTopInsetDp 58 dp below the content

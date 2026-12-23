@@ -2,7 +2,6 @@ package com.gratis.app
 
 import com.gratis.app.ui.COMPOSER_MAX_LINES
 import com.gratis.app.ui.COMPOSER_PX_PER_DP
-import com.gratis.app.ui.GREETING_CLOSE_STOP_MS
 import com.gratis.app.ui.GREETING_IDLE_EXTRA_PAD_DP
 import com.gratis.app.ui.GREETING_IDLE_LOGO_DP
 import com.gratis.app.ui.GREETING_LETTERS_GAP_PX
@@ -14,17 +13,16 @@ import com.gratis.app.ui.GREETING_LOGO_OPEN_TRAVEL_DP
 import com.gratis.app.ui.GREETING_LOGO_SIZE_DP
 import com.gratis.app.ui.GREETING_MOVE_STOP_FRACTION
 import com.gratis.app.ui.GREETING_MOVE_STOP_MS
-import com.gratis.app.ui.GREETING_OPEN_STOP_FRACTION
-import com.gratis.app.ui.GREETING_OPEN_STOP_MS
 import com.gratis.app.ui.GREETING_RING_INK_PX
 import com.gratis.app.ui.GREETING_RING_INK_INSET_PX
 import com.gratis.app.ui.GREETING_TOP_TRIM_DP
 import com.gratis.app.ui.HomeSpec
-import com.gratis.app.ui.greetingCloseFractionAt
+import com.gratis.app.ui.composerBoxTopProgress
 import com.gratis.app.ui.greetingLogoTopDp
 import com.gratis.app.ui.greetingMoveFraction
 import com.gratis.app.ui.greetingOffsetAtFraction
-import com.gratis.app.ui.greetingOpenFractionAt
+import com.gratis.app.ui.greetingLiveLiftPx
+import com.gratis.app.ui.greetingLogoLiftPx
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -271,55 +269,101 @@ class GreetingLogoTest {
         assertEquals(165L, GREETING_MOVE_STOP_MS.last())
     }
 
+    // ---- ROUND 3 (owner, 2026-12-23): THE GREETING IS THE BOX'S OWN PROGRESS ------------------------
+    // The owner's order: "No separate animator, delay, target state or LaunchedEffect for keyboard
+    // open/close. Remove the 17/51/71/86/93/96/98/100 timing I gave before. Progress of the box from
+    // closed to open = progress of the logo from 980 to 590, in the same frame." The three tests that
+    // pinned the removed box-synced greeting clocks (the 8 open frames one per 41.7 ms, the close
+    // table, the absolute keyframes of those clocks) are REPLACED by the tests of the new contract:
     @Test
-    fun aTheOpenClockIsTheOwnersEightFramesOnePer41Point7Ms() {
-        // Owner, item A: "Open: 17, 51, 71, 86, 93, 96, 98, 100% of the distance, one value per 41.7 ms."
-        val expected = listOf(
-            42L to 0.17f, 83L to 0.51f, 125L to 0.71f, 167L to 0.86f,
-            208L to 0.93f, 250L to 0.96f, 292L to 0.98f, 334L to 1.00f
-        )
-        for ((ms, fraction) in expected) {
+    fun aTheBoxTopProgressIsTheBoxesOwnTravelAtEveryKeyboardStage() {
+        // The box's own layout rule, written out: top = 2400 - gap(ime) - ime - nav - height, with the
+        // closed bar 155 px, the one-line open card 287 px, the gesture bar 45 px (the owner's numbers)
+        // and his 832 px keyboard. Progress = how far the top edge has travelled from closed to open.
+        val screen = 2400f
+        val nav = 45f
+        val kb = 832f
+        fun top(ime: Float, morph: Float): Float {
+            val restGap = 232f - nav
+            val gap = if (ime <= 0f) restGap else maxOf(46f, restGap - ime)
+            val height = 155f + (287f - 155f) * morph
+            return screen - gap - ime - nav - height
+        }
+        val topClosed = top(0f, 0f)
+        val topOpen = top(kb, 1f)
+        assertEquals("the closed box top is 2400 - 232 - 155 = 2013 px", 2013f, topClosed, 0.01f)
+        assertEquals("the open box top is 2400 - 46 - 832 - 45 - 287 = 1190 px", 1190f, topOpen, 0.01f)
+        // At the settled stages the card is fully open (morph 1) - and the box's measured top progress
+        // must equal the pure progress the greeting is computed from, to the pixel.
+        for (pc in intArrayOf(0, 25, 50, 75, 100)) {
+            val ime = kb * pc / 100f
+            val morph = if (pc == 0) 0f else 1f
+            val boxProgress = (topClosed - top(ime, morph)) / (topClosed - topOpen)
             assertEquals(
-                "at $ms ms the logo must have covered $fraction of the distance",
-                fraction, greetingOpenFractionAt(ms), 0.02f
+                "keyboard $pc%: composerBoxTopProgress must be the box top's own progress",
+                boxProgress, composerBoxTopProgress(ime, nav, kb, morph, 1, hasText = false), 0.002f
             )
-        }
-        assertEquals("at 0 ms nothing has moved", 0f, greetingOpenFractionAt(0), 0.001f)
-        assertEquals("it finishes and stays finished", 1f, greetingOpenFractionAt(500), 0.001f)
-        var previous = greetingOpenFractionAt(0)
-        for (ms in 1..400) {
-            val now = greetingOpenFractionAt(ms.toLong())
-            assertTrue("the open glide must never go backwards at ${ms}ms: $now after $previous", now >= previous - 0.0001f)
-            assertTrue("the open glide must never pass 1.0 at ${ms}ms: $now", now <= 1.0001f)
-            previous = now
-        }
-        // One value per 41.7 ms: the eight stops really are the owner's frame times (rounded to ms).
-        assertEquals(9, GREETING_OPEN_STOP_MS.size)
-        assertEquals(9, GREETING_OPEN_STOP_FRACTION.size)
-        for (frame in 1..8) {
-            assertEquals("frame $frame is ${41.7f * frame} ms", 41.7f * frame, GREETING_OPEN_STOP_MS[frame].toFloat(), 1f)
         }
     }
 
     @Test
-    fun aTheCloseClockIsTheBoxesOwnCloseClock() {
-        // Owner, item A: "Close: same timing as the box." The box's close is VoiceComposer's CLOSE_Q:
-        // q = 0.22/0.52/0.74/0.87/0.92/0.96/0.99/1 at 42/83/124/165/206/247/330/412 ms. The greeting's
-        // close fraction is the same q - the share of the distance from open back to closed covered so far.
-        val moves = listOf(
-            0L to 0f, 42L to 0.22f, 83L to 0.52f, 124L to 0.74f, 165L to 0.87f,
-            206L to 0.92f, 247L to 0.96f, 330L to 0.99f, 412L to 1f
+    fun aTheLogoMovesOneToOneWithTheBoxTopProgress() {
+        // 0, 25, 50, 75 and 100 % of the keyboard movement, both directions (open and close): the logo's
+        // progress from 980 to 590 equals the box's progress from its closed top to its open top.
+        val nav = 45f
+        val kb = 832f
+        val stages = listOf(
+            0 to 0f, 25 to 0.25f, 50 to 0.5f, 75 to 0.75f, 100 to 1f,
         )
-        for ((ms, fraction) in moves) {
+        for ((pc, stage) in stages) {
+            // OPEN: the keyboard is at stage and the card is already open (its morph is not part of
+            // the keyboard's own travel); the greeting follows the box's TOP, which includes that morph.
+            val pOpen = composerBoxTopProgress(kb * stage, nav, kb, 1f, 1, hasText = false)
+            val logoOpen = 980f + greetingLiveLiftPx(pOpen, 0f, 0f)
+            // CLOSE: the keyboard is coming down from the full height, the card is closing (morph 1 - stage).
+            val pClose = composerBoxTopProgress(kb * (1f - stage), nav, kb, 1f - stage, 1, hasText = false)
+            val logoClose = 980f + greetingLiveLiftPx(pClose, 0f, 0f)
+            // the box's measured top progress at the same moments (the layout rule of
+            // aTheBoxTopProgressIsTheBoxesOwnTravelAtEveryKeyboardStage)
+            val restGap = 232f - nav
+            fun top(ime: Float, morph: Float): Float {
+                val gap = if (ime <= 0f) restGap else maxOf(46f, restGap - ime)
+                return 2400f - gap - ime - nav - (155f + 132f * morph)
+            }
+            val boxOpen = (top(0f, 0f) - top(kb * stage, 1f)) / (top(0f, 0f) - top(kb, 1f))
+            val boxClose = (top(0f, 0f) - top(kb * (1f - stage), 1f - stage)) / (top(0f, 0f) - top(kb, 1f))
             assertEquals(
-                "close: at $ms ms the distance covered must be $fraction",
-                fraction, greetingCloseFractionAt(ms), 0.02f
+                "open $pc%: the logo's progress must equal the box's progress within 2 px",
+                boxOpen * 390f, (980f - logoOpen), 2f
+            )
+            assertEquals(
+                "close $pc%: the logo's progress must equal the box's progress within 2 px",
+                boxClose * 390f, (980f - logoClose), 2f
             )
         }
-        assertEquals("close ends at the box's 412 ms", 1f, greetingCloseFractionAt(412), 0.001f)
-        assertEquals("and stays closed", 1f, greetingCloseFractionAt(1000), 0.001f)
-        assertEquals(9, GREETING_CLOSE_STOP_MS.size)
-        assertEquals(412L, GREETING_CLOSE_STOP_MS.last())
+        // and the two end positions the owner locked: 980 closed, 590 open
+        assertEquals(980f, 980f + greetingLiveLiftPx(0f, 0f, 0f), 0.01f)
+        assertEquals(590f, 980f + greetingLiveLiftPx(1f, 0f, 0f), 0.01f)
+    }
+
+    @Test
+    fun aGreetingLiveLiftEqualsTheLockedSeriesForIntegerInputs() {
+        // The float inputs (the line glide) must not change the locked end positions or the steps:
+        // for every line count and every position the live lift equals greetingLogoLiftPx.
+        for (lines in 1..COMPOSER_MAX_LINES) {
+            for (p in listOf(0f, 0.25f, 0.5f, 0.75f, 1f)) {
+                for (hasText in listOf(false, true)) {
+                    val extra = (lines - 1).toFloat()
+                    val h = if (hasText) extra else 0f
+                    assertEquals(
+                        "lines $lines, p $p, hasText $hasText: the live lift must equal the locked series",
+                        greetingLogoLiftPx(p, lines, COMPOSER_PX_PER_DP, hasText),
+                        greetingLiveLiftPx(p, extra, h),
+                        0.01f
+                    )
+                }
+            }
+        }
     }
 
     @Test
@@ -332,11 +376,10 @@ class GreetingLogoTest {
     }
 
     @Test
-    fun aTheKeyframesCarryAbsolutePixelsNotFractionNumbers() {
-        // THE CAUSE OF THE ONE-STEP JUMP: the old spec wrote 0.30 / 0.75 / 0.94 / 1.00 into the keyframes
-        // as if a FRACTION were a POSITION, so an Animatable holding about -390 px only ever reached
-        // about 1 px and the real move happened in one step at the end (the recording's 934 -> 542).
-        // The builder now converts a fraction of the distance into the real offset: 17 % of 390 is 66.3.
+    fun aTheLineGlideKeyframesCarryAbsoluteValuesNotFractionNumbers() {
+        // THE CAUSE OF THE OLD ONE-STEP JUMP: a spec once wrote 0.30 / 0.75 / 0.94 / 1.00 into the
+        // keyframes as if a FRACTION were a POSITION. The builder converts a fraction of the distance
+        // into the real value - for the line glide (kept for a line added or removed).
         assertEquals(-66.3f, greetingOffsetAtFraction(0f, -390f, 0.17f), 0.01f)
         assertEquals(-198.9f, greetingOffsetAtFraction(0f, -390f, 0.51f), 0.01f)
         assertEquals(-335.4f, greetingOffsetAtFraction(0f, -390f, 0.86f), 0.01f)
