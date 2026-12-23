@@ -1146,8 +1146,12 @@ internal fun TitleFadeInLeftToRight(text: String, progress: Float, modifier: Mod
                     drawContent()
                 } else if (p > 0f) {
                     val reveal = size.width * (p * 1.25f).coerceAtMost(1f)
+                    // clipRect's lambda is a plain DrawScope, so the content draw is called through the
+                    // outer ContentDrawScope receiver explicitly (an implicit drawContent() there does
+                    // not compile: CI 51340398186).
+                    val content = this
                     clipRect(left = 0f, top = 0f, right = reveal, bottom = size.height) {
-                        drawContent()
+                        content.drawContent()
                     }
                 }
             }
