@@ -26,12 +26,30 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // ROUND 2 BUILD (owner, 2026-12-23): A RELEASE APK, debuggable=false, signed with ONE FIXED KEY kept
+    // in CI secrets and NEVER committed. The key is staged by the workflow OUTSIDE the repository (the
+    // path comes in through GRATIS_RELEASE_KEYSTORE, and the passwords/alias through the three other
+    // GRATIS_RELEASE_* environment variables fed from repository secrets). When those secrets are not
+    // set the release build falls back to the CI debug key, which is what this project can do today -
+    // the build tells the owner which key signed the APK in the CI log and summary.
+    val releaseKeystorePath: String? = System.getenv("GRATIS_RELEASE_KEYSTORE")
+    val hasReleaseKey = !releaseKeystorePath.isNullOrBlank() && file(releaseKeystorePath).exists()
+    if (hasReleaseKey) {
+        signingConfigs.create("release") {
+            storeFile = file(releaseKeystorePath!!)
+            storePassword = System.getenv("GRATIS_RELEASE_STORE_PASSWORD")
+            keyAlias = System.getenv("GRATIS_RELEASE_KEY_ALIAS")
+            keyPassword = System.getenv("GRATIS_RELEASE_KEY_PASSWORD")
+        }
+    }
+
     buildTypes {
         release {
-            // SIGNED WITH THE DEBUG KEY ON PURPOSE: the release build exists so the animation can be
-            // measured without the debug tooling in the way (the owner's own instruction). It is installed
-            // on this phone only and is never uploaded anywhere.
-            signingConfig = signingConfigs.getByName("debug")
+            // A RELEASE build: isDebuggable = false is stated rather than relied on, and the CI checks the
+            // built APK's manifest for it. Signed with the fixed release key when its secrets exist,
+            // otherwise with the debug key (and the report says so).
+            isDebuggable = false
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
