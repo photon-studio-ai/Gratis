@@ -75,10 +75,20 @@ class ChatScrollClipUiTest {
                 "One more sentence makes the list tall enough for the check. " +
                 "And the final line ends the reply here."
         )
-        repository.addMessage(chat.id, "user", "A second question that adds one more bubble to the list.")
-        repository.addMessage(chat.id, "assistant", "A second answer, short but enough to keep growing the list.")
-        repository.addMessage(chat.id, "user", "A third question, so the content is taller than the window.")
-        repository.addMessage(chat.id, "assistant", "A third answer that stays on screen while the top scrolls away.")
+        // Three more long answers, so the list is taller than the window and can really scroll.
+        repeat(3) { round ->
+            repository.addMessage(chat.id, "user", "A follow-up question number $round that adds a bubble to the list.")
+            repository.addMessage(
+                chat.id,
+                "assistant",
+                "Answer $round keeps the list growing so there are many lines to scroll through. " +
+                    "Every sentence here wraps onto the next line inside the page. " +
+                    "The content is now taller than the phone window and the list can scroll. " +
+                    "Old lines travel up and must disappear at the rounded page top. " +
+                    "Nothing of them may stay visible in the dark band above the page. " +
+                    "This is the end of answer $round and the list goes on below it."
+            )
+        }
     }
 
     private fun captureRoot(): Bitmap {
