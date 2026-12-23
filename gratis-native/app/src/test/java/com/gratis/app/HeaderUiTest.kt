@@ -1,6 +1,5 @@
 package com.gratis.app
 
-import android.content.Context
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -8,11 +7,8 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
-import androidx.test.core.app.ApplicationProvider
-import com.gratis.app.data.ChatRepository
 import com.gratis.app.ui.GratisApp
 import com.gratis.app.ui.theme.GratisTheme
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,45 +22,7 @@ class HeaderUiTest {
     val compose = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
     /** ROUND 2 ITEM 4: wait for the reply to START, then let the header animation settle. */
-    private fun waitForReplyStart() {
-        // Wait until the offline demo has actually STREAMED a reply into the repository (a word every
-        // 30 ms on a real timer). Reading the repository is independent of semantics merging/visibility.
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val repository = ChatRepository(context)
-        val deadline = System.currentTimeMillis() + 6000
-        while (System.currentTimeMillis() < deadline) {
-            compose.waitForIdle()
-            val replied = repository.list().any { chat ->
-                chat.messages.any { it.role == "assistant" && it.text.isNotBlank() }
-            }
-            if (replied) break
-            Thread.sleep(40)
-        }
-        // The header swaps only now; let the ~150+150 ms pill swap and the 300+200 ms title fade finish
-        // (the compose test clock advances only while the test drives it).
-        compose.mainClock.advanceTimeBy(900)
-        compose.waitForIdle()
-        val diagNode = compose.onNodeWithTag("header_new_chat").fetchSemanticsNode()
-        val decorRect = android.graphics.Rect()
-        val decorVisible = compose.activity.window.decorView.getGlobalVisibleRect(decorRect)
-        val contentView = compose.activity.findViewById<android.view.View>(android.R.id.content)
-        val composeView = (contentView as? android.view.ViewGroup)?.getChildAt(0)
-        val viewLoc = intArrayOf(0, 0)
-        composeView?.getLocationInWindow(viewLoc)
-        val viewRect = android.graphics.Rect()
-        val viewVisible = composeView?.getGlobalVisibleRect(viewRect) ?: false
-        assertTrue(
-            "DIAG header_new_chat: boundsInRoot=${diagNode.boundsInRoot} boundsInWindow=${diagNode.boundsInWindow} " +
-                "placed=${diagNode.layoutInfo.isPlaced} parentPlaced=${diagNode.layoutInfo.parentInfo?.isPlaced} " +
-                "viewClass=${composeView?.javaClass?.name} viewSize=${composeView?.width}x${composeView?.height} " +
-                "viewLoc=${viewLoc.toList()} viewVisible=$viewVisible viewRect=$viewRect " +
-                "decorVisible=$decorVisible decorRect=$decorRect " +
-                "decorSize=${compose.activity.window.decorView.width}x${compose.activity.window.decorView.height} " +
-                "windowVisible=${composeView?.windowVisibility} visibility=${composeView?.visibility} " +
-                "attached=${composeView?.isAttachedToWindow} focus=${composeView?.hasWindowFocus()}",
-            false
-        )
-    }
+    private fun waitForReplyStart() = waitForMessageHeader(compose)
 
     @Test
     fun homeShowsGratisPrivateMarkAndChatShowsActions() {

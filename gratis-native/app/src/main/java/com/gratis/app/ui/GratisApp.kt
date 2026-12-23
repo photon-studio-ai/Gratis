@@ -26,8 +26,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextOverflow
@@ -1122,47 +1121,37 @@ internal const val CHAT_TITLE_REVEAL_DELAY_MS = 300
 internal const val CHAT_TITLE_REVEAL_MS = 200
 
 /**
- * ITEM 4: THE TITLE'S LEFT-TO-RIGHT FADE. [progress] 0 = invisible, 0.5 = the left part is in while the
- * right part has not arrived, 1 = whole. The "fade" is the TEXT's own paint brush: a horizontal gradient
- * from the ink (opaque) on the left to the same ink at alpha 0 on the right, with the soft edge moving
- * from left to right as progress rises. A brush on the TextStyle needs no blend mode and no offscreen
- * layer, so the title stays an ordinary Text: its semantics, its measured layout and the screen reader
- * all work, and every pixel of the fade is drawn by the text itself.
+ * ITEM 4: THE TITLE'S LEFT-TO-RIGHT FADE. [progress] 0 = invisible, 0.5 = the left part is in while
+ * the right part has not arrived, 1 = whole. Implemented with the platform's own drawing primitives
+ * only, so it cannot depend on colour resolution or blend modes:
+ *   - the ink is the header white at alpha = progress (the title brightens as it comes in);
+ *   - the text is clipped to a reveal edge that travels from left to right slightly ahead of the
+ *     brightness (right = width * progress * 1.25), so each word is uncovered in turn from the left.
+ * At progress 0 nothing is drawn at all; at progress 1 the clip is skipped and the text is the full
+ * opaque header white. The node stays an ordinary Text: its semantics, its measured layout and
+ * `GetTextLayoutResult` (used by the header tests) all work as before.
  */
-internal fun chatTitleRevealBrush(progress: Float, ink: Color): Brush {
-    val p = progress.coerceIn(0f, 1f)
-    if (p >= 1f) return androidx.compose.ui.graphics.SolidColor(ink)
-    if (p <= 0f) return androidx.compose.ui.graphics.SolidColor(ink.copy(alpha = 0f))
-    val soft = 0.28f
-    val stops: Array<Pair<Float, Color>> = if (p >= soft) {
-        arrayOf(
-            0f to ink,
-            (p - soft) to ink,
-            p to ink.copy(alpha = 0f),
-            1f to ink.copy(alpha = 0f),
-        )
-    } else {
-        arrayOf(
-            0f to ink,
-            p to ink.copy(alpha = 0f),
-            1f to ink.copy(alpha = 0f),
-        )
-    }
-    return Brush.horizontalGradient(*stops)
-}
-
 @Composable
 internal fun TitleFadeInLeftToRight(text: String, progress: Float, modifier: Modifier = Modifier) {
+    val p = progress.coerceIn(0f, 1f)
     Text(
         text = text,
-        // TextStyle.copy has two overloads (one with `brush`, one with `color`); the brush overload is
-        // the one to call - it sets the colour to Unspecified so the brush paints the text.
-        style = com.gratis.app.ui.theme.HeaderTitle.copy(
-            brush = chatTitleRevealBrush(progress, ChatTopBarInk),
-        ),
+        color = ChatTopBarInk.copy(alpha = p),
+        style = com.gratis.app.ui.theme.HeaderTitle,
         maxLines = 1,
         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-        modifier = modifier.testTag("screen_title"),
+        modifier = modifier
+            .drawWithContent {
+                if (p >= 1f) {
+                    drawContent()
+                } else if (p > 0f) {
+                    val reveal = size.width * (p * 1.25f).coerceAtMost(1f)
+                    clipRect(left = 0f, top = 0f, right = reveal, bottom = size.height) {
+                        drawContent()
+                    }
+                }
+            }
+            .testTag("screen_title"),
     )
 }
 

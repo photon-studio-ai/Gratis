@@ -225,13 +225,16 @@ class ChatHeaderFlowUiTest {
         )
 
         compose.runOnUiThread { phase.value = ChatHeaderPhase.MESSAGE }
-        // ONE frame first: the recomposition happens on it and the AnimatedContent transition starts.
-        // (advanceTimeBy alone jumped straight to its end when no frame was pending yet, which is why the
-        //  earlier reading at 90 ms was still the untouched pill.)
+        // FIRST let the recomposition run with the frozen clock (waitForIdle spends no clock time, the
+        // same pattern as ComposerMotionFramesUiTest): without it the header had not seen the new phase
+        // at all when the clock was advanced, which is why the earlier reading was still the old pill.
+        compose.waitForIdle()
+        // ONE frame to start the AnimatedContent transition on the animation clock.
         compose.mainClock.advanceTimeByFrame()
-        // ~160 ms in: the outgoing search+ghost has faded out and the incoming pill has only just begun
-        // its DELAYED 150 ms fade+grow, so nothing in the pill is fully visible.
-        compose.mainClock.advanceTimeBy(160)
+        compose.waitForIdle()
+        // ~115 ms in: the outgoing search+ghost is more than half-way out and the incoming pill is still
+        // held by its 150 ms delay, so nothing in the pill is at full strength.
+        compose.mainClock.advanceTimeBy(100)
         val mid = capture("chat_top_pill")
         val midMax = maxLuma(mid, 0, 250, 0, 119)
         val stateDiag = "phase=${phase.value} newChatNodes=" +
@@ -239,7 +242,7 @@ class ChatHeaderFlowUiTest {
             " searchNodes=" + compose.onAllNodesWithTag("chat_top_search", useUnmergedTree = true).fetchSemanticsNodes().size +
             " ghostNodes=" + compose.onAllNodesWithTag("chat_top_ghost", useUnmergedTree = true).fetchSemanticsNodes().size
         assertTrue(
-            "at ~160 ms nothing may be fully visible (outgoing fading out, incoming not yet in): " +
+            "at ~115 ms nothing may be fully visible (outgoing fading out, incoming not yet in): " +
                 "brightest $midMax ($stateDiag)",
             midMax in 35..180
         )
@@ -247,30 +250,30 @@ class ChatHeaderFlowUiTest {
         val earlyTitle = capture("screen_title")
         val earlyMax = maxLuma(earlyTitle, 0, earlyTitle.width, 0, earlyTitle.height)
         assertTrue(
-            "at ~160 ms the title must not have appeared yet (it waits 300 ms): brightest $earlyMax",
+            "at ~115 ms the title must not have appeared yet (it waits 300 ms): brightest $earlyMax",
             earlyMax < 60
         )
-        // ~220 ms in: the incoming new-chat+dots is part-way through its fade+grow.
-        compose.mainClock.advanceTimeBy(60)
+        // ~235 ms in: the incoming new-chat+dots is part-way through its fade+grow.
+        compose.mainClock.advanceTimeBy(120)
         val rising = capture("chat_top_pill")
         val risingMax = maxLuma(rising, 0, 250, 0, 119)
         assertTrue(
-            "at ~220 ms the new-chat/dots pill must be partly visible (mid fade+grow), not at full " +
+            "at ~235 ms the new-chat/dots pill must be partly visible (mid fade+grow), not at full " +
                 "strength yet: brightest $risingMax",
             risingMax in 50..225
         )
-        // ~820 ms in: the swap is complete and the title is whole.
+        // ~835 ms in: the swap is complete and the title is whole.
         compose.mainClock.advanceTimeBy(600)
         val settled = capture("chat_top_pill")
         val settledMax = maxLuma(settled, 0, 250, 0, 119)
         assertTrue(
-            "at ~820 ms the new-chat/dots pill must be fully visible, brightest $settledMax",
+            "at ~835 ms the new-chat/dots pill must be fully visible, brightest $settledMax",
             settledMax >= 200
         )
         val wholeTitle = capture("screen_title")
         val wholeMax = maxLuma(wholeTitle, 0, wholeTitle.width, 0, wholeTitle.height)
         assertTrue(
-            "at ~820 ms the title must be fully readable (300 ms delay + 200 ms fade), brightest $wholeMax",
+            "at ~835 ms the title must be fully readable (300 ms delay + 200 ms fade), brightest $wholeMax",
             wholeMax >= 180
         )
         assertEquals("the fade is the owner's ~150 ms", 150, CHAT_HEADER_FADE_MS)
@@ -312,9 +315,11 @@ class ChatHeaderFlowUiTest {
         compose.runOnUiThread { progress.value = 0.5f }
         compose.waitForIdle()
         val half = capture("screen_title")
-        val leftInk = brightCount(half, 0, half.width / 3, 0, half.height)
-        val rightInk = brightCount(half, half.width * 2 / 3, half.width, 0, half.height)
-        val wholeInk = brightCount(half, 0, half.width, 0, half.height)
+        // Half-way through the reveal the ink is at 50 % alpha (composite luma ~127 on the dark band),
+        // so the ink threshold here is 80 instead of the default 120.
+        val leftInk = brightCount(half, 0, half.width / 3, 0, half.height, threshold = 80)
+        val rightInk = brightCount(half, half.width * 2 / 3, half.width, 0, half.height, threshold = 80)
+        val wholeInk = brightCount(half, 0, half.width, 0, half.height, threshold = 80)
         val rootHalf = captureRoot()
         val rootLeftInk = brightCount(rootHalf, 0, rootHalf.width / 3, 0, 80)
         assertTrue(
