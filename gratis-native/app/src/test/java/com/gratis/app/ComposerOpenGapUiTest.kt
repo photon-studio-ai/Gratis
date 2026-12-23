@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import com.gratis.app.ui.COMPOSER_BOTTOM_GAP_PX
 import com.gratis.app.ui.COMPOSER_OPEN_BOTTOM_GAP_DP
 import com.gratis.app.ui.COMPOSER_OPEN_BOTTOM_GAP_PX
+import com.gratis.app.ui.COMPOSER_RESTING_LIFT_PX
 import com.gratis.app.ui.COMPOSER_SIDE_INSET_PX
 import com.gratis.app.ui.VoiceComposer
 import com.gratis.app.ui.composerDpFromPx
@@ -135,9 +136,12 @@ class ComposerOpenGapUiTest {
             composerPageBottomGapDp(open = true),
             0.0001f
         )
+        // E (2026-12-23) REPLACES THIS EXPECTED VALUE: the resting box moved up to y 2168 (232 px above
+        // the screen bottom) to make room for the bottom dock, so the closed page gap is the resting
+        // lift, not the open card's 46 px. The open gap above is unchanged.
         assertEquals(
-            "the closed page gap is still the resting constant, to the pixel",
-            composerDpFromPx(COMPOSER_BOTTOM_GAP_PX),
+            "the closed page gap is the resting lift (232 px = 84.36 dp)",
+            composerDpFromPx(COMPOSER_RESTING_LIFT_PX),
             composerPageBottomGapDp(open = false),
             0.0001f
         )
@@ -189,10 +193,11 @@ class ComposerOpenGapUiTest {
             boundsDp("composer_pill").height * pxPerDp,
             2f
         )
-        // Its gap to the keyboard's top is the resting constant, to the pixel - E4 is an open-state change.
+        // E (2026-12-23) REPLACES THIS EXPECTED VALUE: the closed bar now rests on y 2014..2168, i.e.
+        // 232 px above the page's bottom edge (the resting lift) instead of 46 px. Its height stays 155 px.
         assertEquals(
-            "the closed bar's gap is unchanged",
-            composerDpFromPx(COMPOSER_BOTTOM_GAP_PX),
+            "the closed bar's gap to the page's bottom edge is the resting lift",
+            composerDpFromPx(COMPOSER_RESTING_LIFT_PX),
             gapToKeyboardPx() / pxPerDp,
             0.05f
         )

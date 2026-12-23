@@ -426,7 +426,9 @@ fun GratisApp(
                                     onChatCreated = { selectedChatId = it; revision++ },
                                     onChanged = { revision++ },
                                     autoFocusComposer = autoFocusComposer,
-                                    onComposerAutoFocused = { autoFocusComposer = false }
+                                    onComposerAutoFocused = { autoFocusComposer = false },
+                                    // E: the bottom dock's icons open the same screens the drawer rows do.
+                                    onOpenDestination = { destination -> navigate(destination) }
                                 )
                             }
                         } else {

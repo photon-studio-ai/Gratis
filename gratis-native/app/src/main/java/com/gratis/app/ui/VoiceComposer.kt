@@ -301,12 +301,50 @@ internal const val COMPOSER_OPEN_BOTTOM_GAP_PX = 46f
 internal val COMPOSER_OPEN_BOTTOM_GAP_DP: Float = composerDpFromPx(COMPOSER_OPEN_BOTTOM_GAP_PX)
 
 /**
+ * From the screen's bottom edge up to the CLOSED box's outer bottom edge: 2400 - 2168 = 232 px
+ * (84.36 dp at the phone's 2.75 px/dp). The dock fills the 232 px below the resting box; its own height
+ * is this same constant, so the box's bottom edge IS the dock's top edge.
+ */
+internal const val COMPOSER_RESTING_LIFT_PX = 232f
+
+/**
  * E4: WHICH bottom gap the page uses, as one pure rule so the closed bar and the open card can never be
  * confused for each other. While the keyboard is up the page uses the open card's 46 px; while it is down
- * the page keeps exactly the value it has always used, so the resting bar does not move by a single pixel.
+ * the page uses the resting lift (item E, 2026-12-23: the box now rests on y 2168 above the bottom dock,
+ * 232 px above the screen bottom). This boolean form is the full-screen, no-gesture-bar value the E4
+ * layout test measures; the app reads the live inset-aware form below.
  */
 internal fun composerPageBottomGapDp(open: Boolean): Float =
-    if (open) COMPOSER_OPEN_BOTTOM_GAP_DP else composerDpFromPx(COMPOSER_BOTTOM_GAP_PX)
+    if (open) COMPOSER_OPEN_BOTTOM_GAP_DP else composerDpFromPx(COMPOSER_RESTING_LIFT_PX)
+
+/**
+ * E: THE PAGE'S BOTTOM GAP AS A LIVE FUNCTION OF THE KEYBOARD AND THE GESTURE BAR, in px.
+ *
+ * The composer sits above the page's bottom edge and pads itself by the gesture bar (`navBarOnlyDp`), so
+ *   card bottom = screenBottom - gap - ime - nav      (ime = 0 while the keyboard is down).
+ * Closed the card must rest on 2168 px = 2400 - 232: gap = 232 - nav (187 px with the owner's 45 px
+ * gesture bar). Open the card keeps its locked place: gap = 46 px and the box rides the keyboard.
+ * In between the gap shrinks with the keyboard, so the card does NOT move until the keyboard's top
+ * passes it (232 - nav - ime), and only then rises with the keyboard. The rule is continuous for every
+ * ime, so the first keyboard frame cannot jump the box.
+ */
+internal fun composerPageBottomGapPx(imePx: Int, navPx: Int): Float {
+    val resting = COMPOSER_RESTING_LIFT_PX - navPx
+    return if (imePx <= 0) resting else maxOf(COMPOSER_OPEN_BOTTOM_GAP_PX, resting - imePx)
+}
+
+/** The live rule above, in dp for the page's padding. */
+internal fun composerPageBottomGapDpFor(imePx: Int, navPx: Int): Float =
+    composerDpFromPx(composerPageBottomGapPx(imePx, navPx))
+
+/**
+ * E: THE DOCK'S SLIDE. The dock moves down with the keyboard by exactly the lift the box gets
+ * (keyboard minus gesture bar, never negative), so it leaves the screen smoothly as the keyboard rises
+ * and is wholly off-screen while it is open (787 px down at the owner's 832 px keyboard = dock top 2955
+ * px, past the 2400 px screen bottom).
+ */
+internal fun composerDockLiftPx(imePx: Int, navPx: Int): Float =
+    (imePx - navPx).coerceAtLeast(0).toFloat()
 
 // ---- ITEM 8: the ICON INK, which is what the owner measures, not the icon's box. -------------------
 // A vector drawable paints its ink inside a 24-unit viewport, and the caller gives it a box in dp. So

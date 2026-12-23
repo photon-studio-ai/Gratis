@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
@@ -131,7 +132,9 @@ fun ChatScreen(
     // A brand-new chat takes focus and opens the keyboard, as the owner's new-chat recording shows.
     // One-shot flags, cleared through onComposerAutoFocused so re-entering the chat does not steal focus.
     autoFocusComposer: Boolean = false,
-    onComposerAutoFocused: () -> Unit = {}
+    onComposerAutoFocused: () -> Unit = {},
+    // E (2026-12-23): the bottom dock's four icons open what the same side-menu (drawer) rows open.
+    onOpenDestination: (String) -> Unit = {}
 ) {
         // G1: the greeting block is moved ONLY by translationY, computed from the card's current top
         // edge every time it is reported - it has no animator and no timer of its own.
@@ -170,6 +173,10 @@ fun ChatScreen(
     val agent = remember(context, provider) { NativeAgentLoop(provider, WorkspaceToolExecutor(WorkspaceStore(context), AgentPermissions(NativePreferences(context)))) }
     val preferences = remember(context) { NativePreferences(context) }
     val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    // E (2026-12-23): the live insets in px that the page's bottom gap and the dock's slide are read
+    // from, every frame - the resting box and the dock are positioned by these, not by a boolean.
+    val imeNowPx = WindowInsets.ime.getBottom(g1Density)
+    val navNowPx = WindowInsets.navigationBars.getBottom(g1Density)
     val projectRepository = remember(context) { ProjectRepository(context) }
     val voice = remember(context) { VoiceController(context) }
     DisposableEffect(voice) { onDispose { voice.release() } }
@@ -487,6 +494,9 @@ fun ChatScreen(
         )
     }
 
+    // E: one Box holds the page and the bottom dock, so the dock can sit in the 232 px below the
+    // resting box and slide with the keyboard without moving a single measured page bound.
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(
         // C3: the screen starts at the very top of the content area, because the message list has to
         // run under the header band; the band is 52 dp and the list carries that as its first spacer.
@@ -539,7 +549,9 @@ fun ChatScreen(
             // is up, and the resting bar's unchanged constant while it is down - so the open card and the
             // closed bar can never be moved by the same number again. The open value is the owner's 46 px
             // (16.73 dp, his rounded 17.0 dp); the closed one is untouched.
-            .padding(top = 0.dp, bottom = composerPageBottomGapDp(keyboardOpen).dp)
+            // E: the resting box now sits on y 2168 above the bottom dock; the live rule keeps the open
+            // card exactly where it was (46 px + keyboard) and is continuous as the keyboard rises.
+            .padding(top = 0.dp, bottom = composerPageBottomGapDpFor(imeNowPx, navNowPx).dp)
             .testTag("home_root"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -909,6 +921,18 @@ fun ChatScreen(
             )
         }
 
+    }
+    // E (2026-12-23): THE BOTTOM DOCK. It sits in the 232 px below the resting box (its top is the box's
+    // bottom, 2168 px), slides down with the keyboard by the box's own lift and is off-screen while the
+    // keyboard is open. "Chats" is the selected row on the chat screen.
+    val dockLiftPx = composerDockLiftPx(imeNowPx, navNowPx)
+    ChatBottomDock(
+        selected = "chats",
+        onSelect = onOpenDestination,
+        modifier = Modifier
+            .align(androidx.compose.ui.Alignment.BottomCenter)
+            .graphicsLayer { translationY = dockLiftPx },
+    )
     }
 }
 
