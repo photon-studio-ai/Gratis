@@ -155,12 +155,16 @@ jobs:
             "https://repo.maven.apache.org/maven2/org/robolectric/android-all-instrumented/14-robolectric-10818077-i7/android-all-instrumented-14-robolectric-10818077-i7.jar" \
             "https://maven-central.storage-download.googleapis.com/maven2/org/robolectric/android-all-instrumented/14-robolectric-10818077-i7/android-all-instrumented-14-robolectric-10818077-i7.jar" \
             "https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/14-robolectric-10818077-i7/android-all-instrumented-14-robolectric-10818077-i7.jar"; do
-            for i in 1 2 3; do
-              if curl -fsSL --retry 2 --retry-delay 5 -o "$JAR.part" "$URL" && mv "$JAR.part" "$JAR"; then
+            # Run 51342958031: without a cap, a stalled download held the whole job in this step for
+            # over 15 minutes. Every attempt is bounded now; if they all fail the tests fetch the jar
+            # themselves (Gradle has its own retries and the repo URL is set for Robolectric).
+            for i in 1 2; do
+              if curl -fsSL --connect-timeout 15 --max-time 150 --retry 1 --retry-delay 3 -o "$JAR.part" "$URL" && mv "$JAR.part" "$JAR"; then
                 echo "pre-fetched from $URL ($(stat -c%s "$JAR") bytes)"
                 exit 0
               fi
-              sleep 5
+              rm -f "$JAR.part"
+              sleep 3
             done
           done
           echo "pre-fetch failed (not fatal): the tests will fetch the jar themselves"

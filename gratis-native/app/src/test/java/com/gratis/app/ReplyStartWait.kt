@@ -1,12 +1,14 @@
 package com.gratis.app
 
 import android.content.Context
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import org.junit.Assert.fail
+import org.robolectric.Shadows.shadowOf
 
 /**
  * ROUND 2 ITEM 4 (owner, 2026-12-23): wait until the app has reached the REPLY-START header.
@@ -25,13 +27,21 @@ import org.junit.Assert.fail
 internal fun waitForMessageHeader(rule: AndroidComposeTestRule<*, ComponentActivity>) {
     val deadline = System.currentTimeMillis() + 12000
     while (System.currentTimeMillis() < deadline) {
+        // The offline demo's words arrive as Handler posts on the main looper from a background timer
+        // thread (OfflineStream -> defaultSchedule). Robolectric's main looper is paused: its queue is
+        // drained here explicitly, every round, so the words really land before the tree is read - this
+        // is what the three legacy-graphics test classes were missing (the reply stayed at zero words,
+        // the header stayed in search+ghost, CI 51341072522).
+        shadowOf(Looper.getMainLooper()).idle()
         rule.waitForIdle()
+        shadowOf(Looper.getMainLooper()).idle()
         val swapped = rule.onAllNodesWithTag("header_new_chat", useUnmergedTree = true)
             .fetchSemanticsNodes().isNotEmpty()
         if (swapped) break
         Thread.sleep(60)
     }
     rule.mainClock.advanceTimeBy(900)
+    shadowOf(Looper.getMainLooper()).idle()
     rule.waitForIdle()
     val nodes = rule.onAllNodesWithTag("header_new_chat", useUnmergedTree = true).fetchSemanticsNodes()
     if (nodes.size != 1) {

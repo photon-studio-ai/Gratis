@@ -26,9 +26,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w393dp-h873dp-440dpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class EmptyChatHeaderUiTest {
 
     @get:Rule
