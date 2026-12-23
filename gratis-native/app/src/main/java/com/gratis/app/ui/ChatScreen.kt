@@ -46,7 +46,15 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -488,7 +496,43 @@ fun ChatScreen(
         // literal here. 44 px side margin = exactly 16 dp; 47 px of clearance under the card (the owner
         // gives 46 in item 0 and 48 in item 3, and 47 is the one value inside both). The page padding is
         // what produces the gap, because the composer's bottom edge is this Column's bottom edge.
-        modifier = Modifier.fillMaxSize().background(Color(0xFF191919))
+        modifier = Modifier.fillMaxSize()
+            // C (2026-12-23): THE CHAT FRAME. #0A0A0A from the top of the screen down to the page's top
+            // edge (GratisShellSpec.PanelTopInsetDp = 58 dp below the content top; on the owner's phone
+            // that is status bar 34 dp + 6 dp shift + 58 dp = 98 dp = 269.5 px = his y 270), then the page
+            // #181818 with a 65 px rounded top and a faint 1 px edge. Before this the whole chat painted
+            // #191919 over the shell band and the panel, which is why the recording shows 0..269 px as
+            // #0A0A0A only by accident of the status bar and then a flat #171717 page.
+            .drawBehind {
+                val pageTopPx = GratisShellSpec.PanelTopInsetDp.dp.toPx()
+                drawRect(
+                    GratisPalette.ShellDark,
+                    topLeft = Offset.Zero,
+                    size = Size(size.width, pageTopPx)
+                )
+                val radiusPx = CHAT_PAGE_RADIUS_DP.dp.toPx()
+                val pagePath = Path().apply {
+                    addRoundRect(
+                        RoundRect(
+                            left = 0f,
+                            top = pageTopPx,
+                            right = size.width,
+                            bottom = size.height,
+                            topLeftCornerRadius = CornerRadius(radiusPx, radiusPx),
+                            topRightCornerRadius = CornerRadius(radiusPx, radiusPx),
+                            bottomRightCornerRadius = CornerRadius.Zero,
+                            bottomLeftCornerRadius = CornerRadius.Zero,
+                        )
+                    )
+                }
+                drawPath(pagePath, GratisPalette.PanelDark)
+                // The faint 1 px edge, drawn INSIDE the page and clipped to it, so the band above stays
+                // exactly #0A0A0A right up to the rounded line.
+                val edgePx = CHAT_PAGE_EDGE_DP.dp.toPx()
+                clipPath(pagePath) {
+                    drawPath(pagePath, ChatPageEdge, style = Stroke(width = edgePx * 2f))
+                }
+            }
             .onGloballyPositioned { contentTopPx = it.boundsInRoot().top }
             .padding(horizontal = composerDpFromPx(COMPOSER_SIDE_INSET_PX).dp)
             // E4: the page's bottom gap follows ONE rule - the open card's own constant while the keyboard
@@ -1486,3 +1530,17 @@ internal fun greetingLogoLiftPx(position: Float, lines: Int, density: Float, has
 
 internal fun greetingLogoTopDp(lines: Int, position: Float, hasText: Boolean): Float =
     GREETING_LOGO_IDLE_TOP_DP + greetingLogoLiftPx(position, lines, 1f, hasText)
+
+// ---- C (2026-12-23): THE CHAT SCREEN'S OWN FRAME, in the owner's px --------------------------------
+// #0A0A0A from the screen top to y = 270 px (the shell band: PanelTopInsetDp 58 dp below the content
+// top, i.e. 34 dp status bar + 6 dp shift + 58 dp = 98 dp = 269.5 px on the phone), then the page at
+// #181818 (GratisPalette.PanelDark) with 65 px rounded TOP corners and a faint 1 px edge. The page's
+// radius is the owner's px converted once, so it renders as 65.0 px at the phone's 2.75 px/dp.
+internal const val CHAT_PAGE_RADIUS_PX = 65f
+internal val CHAT_PAGE_RADIUS_DP = composerDpFromPx(CHAT_PAGE_RADIUS_PX)
+internal const val CHAT_PAGE_EDGE_PX = 1f
+internal val CHAT_PAGE_EDGE_DP = composerDpFromPx(CHAT_PAGE_EDGE_PX)
+/** The faint edge: one step above #181818 so it reads as a line, not as a border. */
+internal val ChatPageEdge = Color(0xFF242424)
+/** The page fill: #181818, the same surface the shell panel uses. */
+internal val ChatPageFill = Color(0xFF181818)
