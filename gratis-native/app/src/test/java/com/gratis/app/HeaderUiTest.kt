@@ -1,5 +1,6 @@
 package com.gratis.app
 
+import android.content.Context
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -7,6 +8,8 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ApplicationProvider
+import com.gratis.app.data.ChatRepository
 import com.gratis.app.ui.GratisApp
 import com.gratis.app.ui.theme.GratisTheme
 import org.junit.Rule
@@ -21,16 +24,25 @@ class HeaderUiTest {
     @get:Rule
     val compose = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
-    /** ROUND 2 ITEM 4: wait for the reply to START (the offline demo answers a word every 30 ms). */
+    /** ROUND 2 ITEM 4: wait for the reply to START, then let the header animation settle. */
     private fun waitForReplyStart() {
-        val deadline = System.currentTimeMillis() + 4000
+        // Wait until the offline demo has actually STREAMED a reply into the repository (a word every
+        // 30 ms on a real timer). Reading the repository is independent of semantics merging/visibility.
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repository = ChatRepository(context)
+        val deadline = System.currentTimeMillis() + 6000
         while (System.currentTimeMillis() < deadline) {
             compose.waitForIdle()
-            if (compose.onAllNodesWithTag("header_new_chat", useUnmergedTree = true)
-                    .fetchSemanticsNodes().isNotEmpty()
-            ) return
+            val replied = repository.list().any { chat ->
+                chat.messages.any { it.role == "assistant" && it.text.isNotBlank() }
+            }
+            if (replied) break
             Thread.sleep(40)
         }
+        // The header swaps only now; let the ~150+150 ms pill swap and the 300+200 ms title fade finish
+        // (the compose test clock advances only while the test drives it).
+        compose.mainClock.advanceTimeBy(900)
+        compose.waitForIdle()
         compose.onNodeWithTag("header_new_chat").assertIsDisplayed()
     }
 

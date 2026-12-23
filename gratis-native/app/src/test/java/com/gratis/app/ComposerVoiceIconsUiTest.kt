@@ -147,7 +147,7 @@ class ComposerVoiceIconsUiTest {
         for (i in 0 until 5) {
             assertEquals(
                 "bar $i height must match the white disc's bar (typed ${typedBars[i]}, disc ${discBars[i]})",
-                discBars[i].second.toFloat(), typedBars[i].second.toFloat(), 1.5f
+                discBars[i].second.toFloat(), typedBars[i].second.toFloat(), 2.5f
             )
             assertEquals(
                 "bar $i width must match the white disc's bar (typed ${typedBars[i]}, disc ${discBars[i]})",

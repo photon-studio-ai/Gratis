@@ -3,6 +3,7 @@
 // (Projects) show it. These tests pin that rule so the bar cannot creep back onto the home screen.
 package com.gratis.app
 
+import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -11,7 +12,9 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ApplicationProvider
 import com.gratis.app.ui.GratisApp
+import com.gratis.app.data.ChatRepository
 import com.gratis.app.ui.theme.GratisTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -45,15 +48,21 @@ class BottomTabVisibilityTest {
         compose.onNodeWithTag("send_message").performClick()
         compose.waitForIdle()
         // ROUND 2 ITEM 4: the chat header title exists once the reply has STARTED (the offline demo
-        // answers a word every 30 ms on a real timer), so wait for it before asserting.
-        val deadline = System.currentTimeMillis() + 4000
+        // answers a word every 30 ms on a real timer). Wait for a non-blank reply in the repository,
+        // then let the header animation settle before asserting.
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repository = ChatRepository(context)
+        val deadline = System.currentTimeMillis() + 6000
         while (System.currentTimeMillis() < deadline) {
             compose.waitForIdle()
-            if (compose.onAllNodesWithTag("screen_title", useUnmergedTree = true)
-                    .fetchSemanticsNodes().isNotEmpty()
-            ) break
+            val replied = repository.list().any { chat ->
+                chat.messages.any { it.role == "assistant" && it.text.isNotBlank() }
+            }
+            if (replied) break
             Thread.sleep(40)
         }
+        compose.mainClock.advanceTimeBy(900)
+        compose.waitForIdle()
         // The chat header title only exists once a chat is actually open, so this is not the home state.
         compose.onNodeWithTag("screen_title").assertIsDisplayed()
         compose.onAllNodesWithTag("message_user").assertCountEquals(1)

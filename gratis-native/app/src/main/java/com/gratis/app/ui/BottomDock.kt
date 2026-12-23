@@ -181,24 +181,24 @@ internal fun DrawScope.drawDockIcon(key: String, tint: Color, cut: Color) {
         }
         else -> {
             // TWO OVERLAPPING, SLIGHTLY TILTED CARDS: the back card up-right tilted +10 degrees clockwise,
-            // the front card down-left tilted 8 degrees the other way; each 28 x 36 px, corner radius
-            // 7 px, 4 px outline. The pivots are the cards' own centres, so the tilt is about the card
-            // itself; the ink stays inside the 57 px box (x 0.6..56, y 0.8..56).
-            rotate(degrees = 10f, pivot = Offset(39f * s, 21f * s)) {
+            // the front card down-left tilted 8 degrees the other way; each 26 x 34 px, corner radius
+            // 6 px, 4 px outline. The pivots are the cards' own centres, so the tilt is about the card
+            // itself, and the whole ink stays inside the 57 px box (x 0.5..55, y 1..56).
+            rotate(degrees = 10f, pivot = Offset(38f * s, 21f * s)) {
                 drawRoundRect(
                     color = tint,
-                    topLeft = Offset(25f * s, 3f * s),
-                    size = Size(28f * s, 36f * s),
-                    cornerRadius = CornerRadius(7f * s, 7f * s),
+                    topLeft = Offset(25f * s, 4f * s),
+                    size = Size(26f * s, 34f * s),
+                    cornerRadius = CornerRadius(6f * s, 6f * s),
                     style = Stroke(width = stroke),
                 )
             }
             rotate(degrees = -8f, pivot = Offset(17f * s, 36f * s)) {
                 drawRoundRect(
                     color = tint,
-                    topLeft = Offset(3f * s, 18f * s),
-                    size = Size(28f * s, 36f * s),
-                    cornerRadius = CornerRadius(7f * s, 7f * s),
+                    topLeft = Offset(4f * s, 19f * s),
+                    size = Size(26f * s, 34f * s),
+                    cornerRadius = CornerRadius(6f * s, 6f * s),
                     style = Stroke(width = stroke),
                 )
             }

@@ -137,8 +137,12 @@ class ChatScrollClipUiTest {
         // 2. The rounded corner: at the very left columns the page has not started yet (the quarter
         //    circle of radius 65 px reaches the left edge 57 px below the page top), and that whole corner
         //    area must still be the band colour - no text painted over the arc.
-        for (y in pageTopPx.toInt() until pageTopPx.toInt() + 45) {
-            for (x in 0..6) {
+        // Columns 0..2 are inside the band for the first 40 rows: the arc reaches the left edge only
+        // 8 px below the page top (65 - sqrt(65^2 - 64.5^2) = 8.05), and at row +40 the arc boundary is
+        // at x = 5, so x 0..2 is safely band. (At x 6 the boundary pixel is a band/page blend, which is
+        // the frame itself, not text.)
+        for (y in pageTopPx.toInt() until pageTopPx.toInt() + 40) {
+            for (x in 0..2) {
                 val r = red(bmp, x, y)
                 assertTrue(
                     "$where: the corner area at ($x, $y) must still be the #0A0A0A band, was red $r",

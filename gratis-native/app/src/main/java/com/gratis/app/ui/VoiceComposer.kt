@@ -2279,11 +2279,14 @@ private fun CircleButton(
             // (typed row, 1080x2400): stem from y 10.5 to 57.5 px, arms from (±17.5, 28.5) to the tip,
             // stroke 4 px, round caps - a long thin stem with rounded ends.
             Canvas(Modifier.size(24.dp)) {
+                // Ink = path extent + the round caps: tip 11.5 to bottom 55.5 = 44 px + 4 px stroke =
+                // 48 px tall; arms at +-16 px = 32 px + 4 px stroke = 36 px wide (the owner's reference:
+                // 48 x 36 px of ink, arms 18 px below the tip, stem stroke 4 px).
                 val cx = size.width / 2f
-                val tipY = composerDpFromPx(10.5f).dp.toPx()
-                val bottomY = composerDpFromPx(57.5f).dp.toPx()
-                val armY = composerDpFromPx(28.5f).dp.toPx()
-                val armHalf = composerDpFromPx(17.5f).dp.toPx()
+                val tipY = composerDpFromPx(11.5f).dp.toPx()
+                val bottomY = composerDpFromPx(55.5f).dp.toPx()
+                val armY = composerDpFromPx(29.5f).dp.toPx()
+                val armHalf = composerDpFromPx(16f).dp.toPx()
                 val stroke = composerDpFromPx(4f).dp.toPx()
                 drawLine(tint, Offset(cx, bottomY), Offset(cx, tipY), strokeWidth = stroke, cap = StrokeCap.Round)
                 drawLine(tint, Offset(cx - armHalf, armY), Offset(cx, tipY), strokeWidth = stroke, cap = StrokeCap.Round)
