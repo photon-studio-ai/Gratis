@@ -4,6 +4,7 @@ import com.gratis.app.ui.COMPOSER_MAX_LINES
 import com.gratis.app.ui.COMPOSER_PX_PER_DP
 import com.gratis.app.ui.GREETING_CLOSE_STOP_MS
 import com.gratis.app.ui.GREETING_IDLE_EXTRA_PAD_DP
+import com.gratis.app.ui.GREETING_IDLE_LOGO_DP
 import com.gratis.app.ui.GREETING_LETTERS_GAP_PX
 import com.gratis.app.ui.GREETING_LETTERS_GAP_TODAY_PX
 import com.gratis.app.ui.GREETING_LETTERS_LIFT_PX
@@ -17,6 +18,7 @@ import com.gratis.app.ui.GREETING_OPEN_STOP_FRACTION
 import com.gratis.app.ui.GREETING_OPEN_STOP_MS
 import com.gratis.app.ui.GREETING_RING_INK_PX
 import com.gratis.app.ui.GREETING_RING_INK_INSET_PX
+import com.gratis.app.ui.GREETING_TOP_TRIM_DP
 import com.gratis.app.ui.HomeSpec
 import com.gratis.app.ui.greetingCloseFractionAt
 import com.gratis.app.ui.greetingLogoTopDp
@@ -204,28 +206,32 @@ class GreetingLogoTest {
     }
 
     @Test
-    fun g1TheIdleSeriesIsReachedFromThePlacementHelpersEightHundredFortyFour() {
-        // The placement helper in VoiceComposer.kt is NOT part of G1 and still lands the block on 844 px,
-        // so the missing distance is added here. Asserted as a RELATIONSHIP - 844 + the extra pad, with
-        // the box's ink inset inside it, is 980 - so the series is proven without freezing a formula that
-        // lives in another file.
-        val extraPadPx = GREETING_IDLE_EXTRA_PAD_DP * COMPOSER_PX_PER_DP
+    fun g1TheIdleSeriesIsPlacedByTheBoxTopNotByTheOld844Note() {
+        // B (owner's recording 2026-12-23): the greeting landed at 933/934 px closed and 543 px open
+        // (owner: 980 and 590). The old equation assumed 844 px was a BOX top; it is not - the helper
+        // places the block at (GREETING_IDLE_LOGO_DP - GREETING_TOP_TRIM_DP + extraPad) dp, so the box
+        // top is what must be checked, and the ink top is the box top plus the ink inset.
+        val boxTopPx = (GREETING_IDLE_LOGO_DP - GREETING_TOP_TRIM_DP + GREETING_IDLE_EXTRA_PAD_DP) * COMPOSER_PX_PER_DP
         assertEquals(
-            "844 px of box top + the extra pad must reach the ink on 980: " +
-                "844 + $extraPadPx + ${GREETING_RING_INK_INSET_PX} must be 980",
-            980f, 844f + extraPadPx + GREETING_RING_INK_INSET_PX, 1f
+            "the box top must be 980 - 48.21 = 931.79 px so the INK lands on 980: " +
+                "(${GREETING_IDLE_LOGO_DP} - ${GREETING_TOP_TRIM_DP} + ${GREETING_IDLE_EXTRA_PAD_DP}) x $COMPOSER_PX_PER_DP = $boxTopPx",
+            931.79f, boxTopPx, 0.5f
+        )
+        assertEquals(
+            "and the ink top is box top + 48.21 px = 980 px",
+            980f, boxTopPx + GREETING_RING_INK_INSET_PX, 0.5f
         )
         assertEquals(
             "and the open one-line top is the same series: 980 - 390 = 590 px",
             590f, 980f - 390f, 0.001f
         )
-        // A LOOSE BOUND ON PURPOSE: this pad comes out of the unchanged helper's 23 dp trim, so pinning it
-        // to the last decimal would make this test fail every time that file's own numbers are tuned. The
-        // bound still fails on a wrong sign (negative pad) or a doubled inset (around 64 dp).
+        // A LOOSE BOUND ON PURPOSE: the pad is derived from the unchanged helper's 23 dp trim, so the
+        // bound pins the correction (the old 31.93 dp pad was 47.6 px / 17.31 dp short) without pinning
+        // the last decimal of another file's constants.
         assertTrue(
-            "the extra idle pad is $GREETING_IDLE_EXTRA_PAD_DP dp; it must sit in 31.5..32.5 dp " +
-                "(the 136 px move minus the 48.21 px ink inset = 87.79 px = 31.93 dp)",
-            GREETING_IDLE_EXTRA_PAD_DP >= 31.5f && GREETING_IDLE_EXTRA_PAD_DP <= 32.5f
+            "the extra idle pad is $GREETING_IDLE_EXTRA_PAD_DP dp; it must sit in 48.5..50.0 dp " +
+                "(338.833 dp of box top minus the helper's 289.593 dp = 49.240 dp; the old 31.93 dp was 47.6 px high)",
+            GREETING_IDLE_EXTRA_PAD_DP >= 48.5f && GREETING_IDLE_EXTRA_PAD_DP <= 50.0f
         )
     }
 

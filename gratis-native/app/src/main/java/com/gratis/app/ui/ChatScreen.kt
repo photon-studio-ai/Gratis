@@ -621,7 +621,7 @@ fun ChatScreen(
                 // their greeting, then a leaf I invented. Neither was his. His ring was in this file the whole
                 // time, orphaned by me, and putting it back is the fix.
                 GratisRing(
-                    modifier = Modifier.onGloballyPositioned { coords ->
+                    modifier = Modifier.testTag("greeting_logo").onGloballyPositioned { coords ->
                         greetingTopPx = coords.boundsInRoot().top
                     }
                 )
@@ -1359,28 +1359,25 @@ internal val GREETING_LOGO_BOX_PX = GREETING_LOGO_SIZE_DP * COMPOSER_PX_PER_DP
 internal val GREETING_RING_INK_INSET_PX = (GREETING_LOGO_BOX_PX - GREETING_RING_INK_PX) / 2f
 
 /**
- * The top that `VoiceComposer`'s unchanged `greetingTopPadDp()` places the ring's BOX on, in the owner's
- * px: (844 / 2.7 - 23) dp x 2.75 + the phone's measured 47.6 px block offset = 844.0 px. That helper is
- * not part of G1, so the difference to the new 980 px series is added here instead. Named on purpose: no
- * bare pixel literal belongs inside a placement formula.
+ * B (owner's recording 2026-12-23): THE BOX TOP IS PLACED DIRECTLY, NOT THROUGH THE 844 px NOTE.
+ *
+ * The recording measured the ring's INK top at 933/934 px closed and 543 px open (owner: 980 and 590).
+ * Why: `greetingTopPadDp` places the block at `GREETING_IDLE_LOGO_DP - trim + extraPad` dp, and with the
+ * old pad that was (844/2.7 - 23 + 31.925) x 2.75 = 884.2 px of BOX top, so the ink landed 48.21 px lower
+ * at 932.4 - the recording's 933/934. The earlier note's "47.6 px block offset" was never applied; the
+ * only thing that matters is the box top, which is the ink top minus the ink inset.
+ *
+ * Fix: the box top is `GREETING_LOGO_IDLE_TOP_PX - GREETING_RING_INK_INSET_PX` = 980 - 48.21 = 931.79 px
+ * = 338.833 dp at the phone's 2.75 px/dp, so the extra pad is that minus what the unchanged helper
+ * already gives: (844/2.7 - 23) = 289.593 dp. Extra pad = 49.240 dp. Rendering it: 931.79 px of box top,
+ * 48.21 px of ink inset, ink top 980.0 px, and the open one-line target 980 - 390 = 590.0 px.
+ * The old helper constant is kept only as a named reference for the legacy `greetingLiftPx` tests.
  */
 internal const val GREETING_PLACEMENT_HELPER_TOP_PX = 844f
 
-/**
- * How far the idle block must come DOWN to put the ring's INK top on the owner's 980 px.
- *
- * WHERE 844 REALLY LANDED: the placement helper's pad renders the block's BOX top on 844 px (that is the
- * number the earlier series was built from, and the phone's 47.6 px block offset is what carried an 844 px
- * target to a real 844 px box top). Now that his 161 / 49 pair proves his y values are INK tops, the ink
- * of that box sits 844 + 48.21 = 892.21 px, so reaching 980 px of ink needs only
- * 980 - 48.21 - 844 = 87.79 px of extra pad: 31.925 dp at the phone's 2.75 px/dp. The ink inset is what
- * makes this 87.79 and not 136.
- *
- * Read the other way round - if 844 were already an ink top - the extra pad would be the full 136 px
- * (49.4545 dp). That single alternative is the only line this ambiguity would change.
- */
 internal val GREETING_IDLE_EXTRA_PAD_DP =
-    composerDpFromPx(GREETING_LOGO_IDLE_TOP_PX - GREETING_PLACEMENT_HELPER_TOP_PX - GREETING_RING_INK_INSET_PX)
+    composerDpFromPx(GREETING_LOGO_IDLE_TOP_PX - GREETING_RING_INK_INSET_PX) -
+        (GREETING_IDLE_LOGO_DP - GREETING_TOP_TRIM_DP)
 
 // G2: THE GLIDE. When the greeting's target offset changes, the offset covers 0.30 / 0.75 / 0.94 / 1.00
 // of the distance in 41 / 82 / 124 / 165 ms - monotonically, with no overshoot and no re-start, because
