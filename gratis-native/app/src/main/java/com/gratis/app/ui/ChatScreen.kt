@@ -513,7 +513,9 @@ fun ChatScreen(
             // #191919 over the shell band and the panel, which is why the recording shows 0..269 px as
             // #0A0A0A only by accident of the status bar and then a flat #171717 page.
             .drawBehind {
-                val pageTopPx = GratisShellSpec.PanelTopInsetDp.dp.toPx()
+                // Rounded to the pixel row: a 159.5 px boundary put the edge on a half pixel and the
+                // renderer painted it at 25 % coverage (CI 51279296501 measured 27 instead of 36).
+                val pageTopPx = GratisShellSpec.PanelTopInsetDp.dp.roundToPx().toFloat()
                 drawRect(
                     GratisPalette.ShellDark,
                     topLeft = Offset.Zero,
@@ -556,6 +558,14 @@ fun ChatScreen(
                     )
                 }
                 drawPath(edgePath, ChatPageEdge, style = Stroke(width = edgePx))
+                // The straight top edge as one crisp full-coverage pixel row; the stroke above covers the
+                // two rounded corners and the sides. (A stroked horizontal line at a .5 boundary is
+                // antialiased to 25-50 %, which is why the row is filled here.)
+                drawRect(
+                    ChatPageEdge,
+                    topLeft = Offset(radiusPx, pageTopPx),
+                    size = Size((size.width - radiusPx * 2f).coerceAtLeast(0f), edgePx)
+                )
             }
             .onGloballyPositioned { contentTopPx = it.boundsInRoot().top }
             .padding(horizontal = composerDpFromPx(COMPOSER_SIDE_INSET_PX).dp)

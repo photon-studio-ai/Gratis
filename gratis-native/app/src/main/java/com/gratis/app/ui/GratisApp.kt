@@ -1263,7 +1263,7 @@ private fun EmptyChatHeader(onOpenMenu: () -> Unit) {
                     val s = size.width / GratisShellSpec.TopBarGlyphPx
                     val stroke = GratisShellSpec.TopBarGlyphStrokePx * s
                     val w = 40f * s
-                    val h = 38f * s
+                    val h = 34f * s
                     val left = (size.width - w) / 2f
                     val top = 3f * s
                     val bottom = top + h
@@ -1273,11 +1273,13 @@ private fun EmptyChatHeader(onOpenMenu: () -> Unit) {
                         cubicTo(left, top + h * 0.14f, left + w * 0.22f, top, left + w * 0.5f, top)
                         cubicTo(left + w * 0.78f, top, left + w, top + h * 0.14f, left + w, top + h * 0.42f)
                         lineTo(left + w, bottom)
-                        // THE WAVY BOTTOM: three waves from right to left (control point 11 units down
-                        // puts each crest 5.5 units below the valleys).
-                        quadraticBezierTo(left + w * 0.833f, bottom + 11f * s, left + w * 0.667f, bottom)
-                        quadraticBezierTo(left + w * 0.5f, bottom + 11f * s, left + w * 0.333f, bottom)
-                        quadraticBezierTo(left + w * 0.167f, bottom + 11f * s, left, bottom)
+                        // THE WAVY BOTTOM: FOUR waves from right to left, each 10 units wide. The control
+                        // point 16 units down puts each crest 8 units (22 px at the phone's 2.75) below the
+                        // valleys: a 3 px spread measured with a 5.5 unit wave was too shallow.
+                        quadraticBezierTo(left + w * 0.875f, bottom + 16f * s, left + w * 0.75f, bottom)
+                        quadraticBezierTo(left + w * 0.625f, bottom + 16f * s, left + w * 0.5f, bottom)
+                        quadraticBezierTo(left + w * 0.375f, bottom + 16f * s, left + w * 0.25f, bottom)
+                        quadraticBezierTo(left + w * 0.125f, bottom + 16f * s, left, bottom)
                         close()
                     }
                     drawPath(
