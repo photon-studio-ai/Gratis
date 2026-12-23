@@ -51,6 +51,23 @@ class EmptyChatHeaderUiTest {
     private fun nothing(tag: String) =
         compose.onAllNodesWithTag(tag, useUnmergedTree = true).assertCountEquals(0)
 
+    /**
+     * ROUND 2 ITEM 4: the reply-start bar (new-chat + three-dot pill and the title) appears when the
+     * reply STARTS - the first streamed words - not when the user's message is stored. The offline demo
+     * answers a word every 30 ms on a real timer, so wait (up to a few seconds) for the reply to start.
+     */
+    private fun waitForReplyStart() {
+        val deadline = System.currentTimeMillis() + 4000
+        while (System.currentTimeMillis() < deadline) {
+            compose.waitForIdle()
+            if (compose.onAllNodesWithTag("header_new_chat", useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+            ) return
+            Thread.sleep(40)
+        }
+        compose.onNodeWithTag("header_new_chat").assertIsDisplayed()
+    }
+
     /** Send the first message the way a person does: type it, then tap the send circle. */
     private fun sendFirstMessage() {
         compose.onNodeWithTag("chat_composer").performTextInput("hello there")
@@ -108,15 +125,22 @@ class EmptyChatHeaderUiTest {
         val rootBefore = boundsDp("home_root")
 
         sendFirstMessage()
-        compose.waitForIdle()
+        waitForReplyStart()
 
-        // The old bar is back, whole.
+        // ROUND 2 ITEM 4 (owner, 2026-12-23): once the reply starts the right pill becomes ONE joined
+        // new-chat + three-dot pill, in the SAME place and size as the search+ghost pill; the title is
+        // shown; the file button is NO LONGER in the bar (its copy action is in the three-dot menu).
+        // Expected values replaced here, line by line: header_copy_chat displayed -> absent from the bar;
+        // nothing(chat_top_circle) -> the left circle stays (count 1); nothing(chat_top_pill) -> the
+        // joined pill stays (count 1); search and ghost are the halves that are gone.
         compose.onNodeWithTag("header_new_chat").assertIsDisplayed()
-        compose.onNodeWithTag("header_copy_chat").assertIsDisplayed()
         compose.onNodeWithTag("header_chat_menu").assertIsDisplayed()
         compose.onNodeWithTag("screen_title").assertIsDisplayed()
-        nothing("chat_top_circle")
-        nothing("chat_top_pill")
+        nothing("header_copy_chat")
+        compose.onAllNodesWithTag("chat_top_circle", useUnmergedTree = true).assertCountEquals(1)
+        compose.onAllNodesWithTag("chat_top_pill", useUnmergedTree = true).assertCountEquals(1)
+        nothing("chat_top_search")
+        nothing("chat_top_ghost")
 
         // ... AND THE PAGE DID NOT MOVE OR CHANGE SHAPE. Same band, same page top, same radius (the
         // radius is a constant of the panel, so the panel's own bounds are the check that it is the same
@@ -141,7 +165,7 @@ class EmptyChatHeaderUiTest {
         val panelEmpty = boundsDp("shell_panel")
 
         sendFirstMessage()
-        compose.waitForIdle()
+        waitForReplyStart()
         compose.onNodeWithTag("header_new_chat").assertIsDisplayed()
 
         // New chat: a brand-new, empty conversation -> the new bar again.

@@ -6,7 +6,11 @@ package com.gratis.app.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -21,6 +25,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,6 +83,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -93,6 +101,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.painterResource
+import com.gratis.app.data.ChatMessageRecord
 import com.gratis.app.data.ChatRecord
 import com.gratis.app.data.ChatRepository
 import com.gratis.app.data.ProjectRepository
@@ -495,25 +504,38 @@ fun GratisApp(
                             .height(HeaderHeightDp)
                             .testTag("header_band")
                     ) {
-                        // U2 + U3 (owner's order, 2026-12-22, final): the EMPTY chat wears ONLY the left
-                        // circle and the joined search + ghost pill - no title and none of the three old
-                        // buttons. The moment a message exists the OLD bar returns whole, with its title,
-                        // its copy pill, its new-chat pencil and its menu, all working. The page frame
-                        // (52 dp band, 27.6 dp radius) is IDENTICAL in both states, so nothing moves or
-                        // changes shape when the first message is sent. `revision` is bumped by
-                        // ChatScreen's onChanged on every conversation change, so this recomposes then.
-                        val chatHasNoMessages = remember(revision, selectedChatId) {
-                            selectedChatId?.let { repository.get(it)?.messages.orEmpty().isEmpty() } ?: true
+                        // ROUND 2 ITEM 4 (owner, 2026-12-23): THE CHAT HEADER IS ITS OWN COMPOSABLE.
+                        // Every other route keeps the old header (below) untouched. The chat route now
+                        // has: the left circle (hamburger) in every state; one joined pill whose two
+                        // halves are search+ghost in an empty/sending chat and new-chat+dots once the
+                        // reply has started - the same size and place for both, 122 px halves with a
+                        // 6 px gap; and the short topic title, which fades in left to right AFTER the
+                        // pill swap. The old file button (copy conversation) is gone from the bar and
+                        // lives in the three-dot menu instead. The phase is derived from the chat's own
+                        // messages: EMPTY (none), SENDING (its last message is the blank assistant
+                        // placeholder that send() creates), MESSAGE (a reply has started or exists).
+                        val selectedMessages = remember(revision, selectedChatId) {
+                            selectedChatId?.let { repository.get(it)?.messages }.orEmpty()
                         }
-                        if (route == CHAT && chatHasNoMessages) {
-                            // The left circle IS the hamburger, restyled to the owner's U2 numbers (two
-                            // lines in a circle): it keeps its drawer action, its tag and its description,
-                            // because that is the old behaviour and nothing in U2 asks to remove it.
-                            EmptyChatHeader(onOpenMenu = { scope.launch { drawerState.open() } })
+                        if (route == CHAT) {
+                            ChatHeader(
+                                title = selectedChatTitle,
+                                phase = chatHeaderPhase(selectedMessages),
+                                onOpenMenu = { scope.launch { drawerState.open() } },
+                                onNewChat = { newChat() },
+                                onCopyConversation = {
+                                    val chat = selectedChatId?.let { repository.get(it) }
+                                    val transcript = chat?.messages.orEmpty().joinToString("\n\n") { m ->
+                                        val who = if (m.role == "user") "You" else "Gratis"
+                                        "$who: ${m.text}"
+                                    }
+                                    if (transcript.isNotBlank()) {
+                                        headerClipboard.setText(AnnotatedString(transcript))
+                                    }
+                                },
+                                onDeleteChat = { confirmDeleteCurrentChat = true },
+                            )
                         } else {
-                        // v2: the pills are inset 16 dp from BOTH screen edges (measured on all five
-                        // v2 references: the left pill starts at x 16.3 and the right-hand pill ends at
-                        // x 375.3 of a 392 dp screen). One padding here places both sides.
                         when (route) {
                             // The Notifications sub-page wears the same back pill as Settings, but it
                             // returns to SETTINGS, which is the page it was opened from.
@@ -586,71 +608,6 @@ fun GratisApp(
                                         )
                                     }
                                 }
-                                route == CHAT -> {
-                                    // THE COPY-CONVERSATION PILL. The owner's Claude recording shows THREE
-                                    // pills on the right of a chat header; the first carries a folded-corner
-                                    // page. The action is real: it copies the whole conversation to the
-                                    // clipboard as text, one line per message, which is exactly what that
-                                    // glyph means. With no messages the tap does nothing (nothing to copy),
-                                    // so it never claims a feature that is not there.
-                                    HeaderPill(shape = RoundedCornerShape(GratisShellSpec.HeaderPillCornerDp.dp)) {
-                                        IconButton(
-                                            onClick = {
-                                                val chat = selectedChatId?.let { repository.get(it) }
-                                                val transcript = chat?.messages.orEmpty().joinToString("\n\n") { m ->
-                                                    val who = if (m.role == "user") "You" else "Gratis"
-                                                    "$who: ${m.text}"
-                                                }
-                                                if (transcript.isNotBlank()) {
-                                                    headerClipboard.setText(AnnotatedString(transcript))
-                                                }
-                                            },
-                                            modifier = Modifier.testTag("header_copy_chat")
-                                        ) {
-                                            Icon(
-                                                painterResource(com.gratis.app.R.drawable.ic_document_thin),
-                                                contentDescription = "Copy conversation",
-                                                tint = Color(0xFFECECEC),
-                                                modifier = Modifier.size(22.dp).testTag("header_copy_icon")
-                                            )
-                                        }
-                                    }
-                                    HeaderPill(shape = RoundedCornerShape(GratisShellSpec.HeaderPillCornerDp.dp)) {
-                                        IconButton(onClick = { newChat() }, modifier = Modifier.testTag("header_new_chat")) {
-                                            Icon(
-                                                painterResource(com.gratis.app.R.drawable.ic_edit_thin),
-                                                contentDescription = "New chat",
-                                                tint = Color(0xFFECECEC),
-                                                modifier = Modifier.size(22.dp).testTag("header_edit_icon")
-                                            )
-                                        }
-                                    }
-                                    // The DropdownMenu stays OUTSIDE the pill. Nesting it inside would
-                                    // put a popup inside a 43.6 dp circle; the pill only paints the
-                                    // surface behind the three-dot button.
-                                    HeaderPill(shape = RoundedCornerShape(GratisShellSpec.HeaderPillCornerDp.dp)) {
-                                        IconButton(onClick = { chatMenuExpanded = true }, modifier = Modifier.testTag("header_chat_menu")) {
-                                            Icon(
-                                                painterResource(com.gratis.app.R.drawable.ic_more_vertical_thin),
-                                                contentDescription = "Chat menu",
-                                                tint = Color(0xFFECECEC),
-                                                modifier = Modifier.size(22.dp).testTag("header_more_icon")
-                                            )
-                                        }
-                                    }
-                                    Box {
-                                        DropdownMenu(expanded = chatMenuExpanded, onDismissRequest = { chatMenuExpanded = false }) {
-                                            DropdownMenuItem(
-                                                text = { Text("Delete chat") },
-                                                modifier = Modifier.testTag("header_delete_chat"),
-                                                onClick = {
-                                                    chatMenuExpanded = false
-                                                    confirmDeleteCurrentChat = true
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
                             }
                         }
                         // align(Center) is what puts the title on the icon line: without it a Box child
@@ -660,7 +617,7 @@ fun GratisApp(
                         // v2-03-chat and the owner's own Claude recording both put the CHAT header's title LEFT-aligned right
                         // after the hamburger, ink starting at x 73.3 dp - not centred. List and settings
                         // screens keep their centred title, because that is what their own pictures show.
-                        val chatHeaderTitle = route == CHAT
+                        val chatHeaderTitle = false // non-chat routes only; ChatHeader owns the chat title
                         Box(
                             modifier = Modifier
                                 .align(if (chatHeaderTitle) Alignment.CenterStart else Alignment.Center)
@@ -1137,32 +1094,132 @@ private fun EmptySectionScreen(title: String, message: String) {
     }
 }
 
+/** ROUND 2 ITEM 4: WHICH HEADER A CHAT SHOWS, decided from the chat's own messages. */
+internal enum class ChatHeaderPhase { EMPTY, SENDING, MESSAGE }
+
 /**
- * U2 + U3: THE EMPTY CHAT'S HEADER CONTENT (owner's order, 2026-12-22, final).
- *
- * Only the CONTENT is new. The band is the same 52 dp `header_band` and the page keeps its 27.6 dp radius,
- * so the page neither moves nor changes shape when the first message arrives.
- *
- * The owner's frame on his 1080 px screen is: left circle x 44..163, joined pill x 784..1035, both
- * y 121..241. Read as insets that is 16 dp from each edge (44 px, and 1080 - 1035 = 45 px) and 43.3 dp tall
- * (119 px), centred in the 52 dp band - so they are placed by the same 16 dp inset the rest of the header
- * uses, and no absolute screen coordinate is needed.
- *
- * U3's pill is ONE shape with a 6 px gap: 60 px radius on the two outer ends, 22 px on the two inner
- * corners. Neither control has an action yet: they are drawn, not wired, and carry no clickable.
+ * EMPTY: no messages at all - the new chat's empty bar: left circle + joined search/ghost pill, no title.
+ * SENDING: the user's message is sent and the reply has NOT started. send() adds the blank assistant
+ *          placeholder, so the last message is that blank assistant one: the bar is still search+ghost,
+ *          with the ghost at 40 % and not tappable.
+ * MESSAGE: the reply has started (its first words landed) or an earlier conversation is on screen - the
+ *          joined new-chat + three-dot pill, and the short topic title fading in left to right.
+ */
+internal fun chatHeaderPhase(messages: List<ChatMessageRecord>): ChatHeaderPhase {
+    if (messages.isEmpty()) return ChatHeaderPhase.EMPTY
+    val last = messages.last()
+    return if (last.role == "assistant" && last.text.isBlank()) ChatHeaderPhase.SENDING
+    else ChatHeaderPhase.MESSAGE
+}
+
+/** ITEM 4 timing: search+ghost fade out, then new-chat+dots fade and grow in - about 150 ms each. */
+internal const val CHAT_HEADER_FADE_MS = 150
+internal const val CHAT_HEADER_GROW_FROM = 0.85f
+/** ITEM 4: on send the ghost dims to 40 %. */
+internal const val CHAT_GHOST_SENDING_ALPHA = 0.4f
+/** ITEM 4: the title appears AFTER the pill swap, then fades in left to right. */
+internal const val CHAT_TITLE_REVEAL_DELAY_MS = 300
+internal const val CHAT_TITLE_REVEAL_MS = 200
+
+/**
+ * ITEM 4: THE TITLE'S LEFT-TO-RIGHT FADE as pure drawing. [progress] 0 = invisible, 0.5 = the left part
+ * is in while the right part has not arrived, 1 = whole. A horizontal gradient is used as the alpha
+ * mask (BlendMode.DstIn): black keeps the text, transparent clears it, so each letter fades in as the
+ * edge passes it from left to right.
  */
 @Composable
-private fun EmptyChatHeader(onOpenMenu: () -> Unit) {
-    val circleDp = com.gratis.app.ui.composerDpFromPx(GratisShellSpec.TopBarCirclePx).dp
-    val halfDp = com.gratis.app.ui.composerDpFromPx(GratisShellSpec.TopBarPillHalvesPx).dp
-    val gapDp = com.gratis.app.ui.composerDpFromPx(GratisShellSpec.TopBarPillGapPx).dp
-    val outerDp = com.gratis.app.ui.composerDpFromPx(GratisShellSpec.TopBarPillOuterRadiusPx).dp
-    val innerDp = com.gratis.app.ui.composerDpFromPx(GratisShellSpec.TopBarPillInnerRadiusPx).dp
+internal fun TitleFadeInLeftToRight(text: String, progress: Float, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        style = com.gratis.app.ui.theme.HeaderTitle,
+        maxLines = 1,
+        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        modifier = modifier
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                val p = progress.coerceIn(0f, 1f)
+                if (p <= 0f) {
+                    drawRect(Color.Transparent, blendMode = BlendMode.DstIn)
+                } else if (p < 1f) {
+                    val soft = 0.28f
+                    val stops: Array<Pair<Float, Color>> = if (p >= soft) {
+                        arrayOf(
+                            0f to Color.Black,
+                            (p - soft) to Color.Black,
+                            p to Color.Transparent,
+                            1f to Color.Transparent,
+                        )
+                    } else {
+                        arrayOf(
+                            0f to Color.Black,
+                            p to Color.Transparent,
+                            1f to Color.Transparent,
+                        )
+                    }
+                    drawRect(brush = Brush.horizontalGradient(*stops), blendMode = BlendMode.DstIn)
+                }
+            }
+            .testTag("screen_title"),
+    )
+}
+
+/**
+ * ROUND 2 ITEM 4 (owner, 2026-12-23): THE CHAT HEADER, in every state.
+ *
+ * Only the chat route uses this composable; the other screens keep the old header untouched. The left
+ * circle (the two-line hamburger) is the same in every state and still opens the drawer. On the right
+ * ONE joined pill - the owner's U3 shape: two 122 px halves, a 6 px gap, 60 px outer / 22 px inner
+ * corners, ending 16 dp from the right edge:
+ *   EMPTY / SENDING -> search half + ghost half (the ghost dims to 40 % while sending);
+ *   MESSAGE         -> new-chat half + three-dot half, the SAME size and place, fading+growing in about
+ *                      150 ms after search+ghost have faded out (150 ms).
+ * The three-dot menu carries "Copy conversation" (moved out of the bar - the file button is gone) and
+ * "Delete chat". The title (a short topic) is composed once the reply has started and fades in left to
+ * right 300 ms later, over 200 ms.
+ */
+@Composable
+internal fun ChatHeader(
+    title: String,
+    phase: ChatHeaderPhase,
+    onOpenMenu: () -> Unit,
+    onNewChat: () -> Unit,
+    onCopyConversation: () -> Unit,
+    onDeleteChat: () -> Unit,
+) {
+    val circleDp = composerDpFromPx(GratisShellSpec.TopBarCirclePx).dp
+    val halfDp = composerDpFromPx(GratisShellSpec.TopBarPillHalvesPx).dp
+    val gapDp = composerDpFromPx(GratisShellSpec.TopBarPillGapPx).dp
+    val outerDp = composerDpFromPx(GratisShellSpec.TopBarPillOuterRadiusPx).dp
+    val innerDp = composerDpFromPx(GratisShellSpec.TopBarPillInnerRadiusPx).dp
+    val glyphDp = composerDpFromPx(GratisShellSpec.TopBarGlyphPx).dp
+    val leftShape = RoundedCornerShape(
+        topStart = outerDp, bottomStart = outerDp, topEnd = innerDp, bottomEnd = innerDp,
+    )
+    val rightShape = RoundedCornerShape(
+        topStart = innerDp, bottomStart = innerDp, topEnd = outerDp, bottomEnd = outerDp,
+    )
+    val messageMode = phase == ChatHeaderPhase.MESSAGE
+    var chatMenuExpanded by remember { mutableStateOf(false) }
+    val ghostAlpha by animateFloatAsState(
+        targetValue = if (phase == ChatHeaderPhase.SENDING) CHAT_GHOST_SENDING_ALPHA else 1f,
+        animationSpec = tween(durationMillis = 120),
+        label = "ghost dim",
+    )
+    val titleReveal = remember { Animatable(0f) }
+    LaunchedEffect(phase, title) {
+        if (phase == ChatHeaderPhase.MESSAGE) {
+            titleReveal.snapTo(0f)
+            titleReveal.animateTo(
+                1f,
+                tween(durationMillis = CHAT_TITLE_REVEAL_MS, delayMillis = CHAT_TITLE_REVEAL_DELAY_MS),
+            )
+        } else {
+            titleReveal.snapTo(0f)
+        }
+    }
     Box(modifier = Modifier.fillMaxSize().testTag("chat_top_bar")) {
-        // ---- U2: the LEFT CIRCLE, which is the hamburger, restyled ----------------------------------
-        // It keeps the old behaviour: tapping it opens the drawer ("menu_button" + "Open menu"), and U2
-        // only restyles it - the two lines ARE the hamburger mark, at the owner's x 80..129 and 80..110,
-        // y 168..171 and 192..195 inside the 44..163 / 121..241 circle.
+        // ---- the LEFT CIRCLE: the hamburger, the same in every state -----------------------------
         Box(
             modifier = Modifier
                 .align(Alignment.CenterStart)
@@ -1176,28 +1233,22 @@ private fun EmptyChatHeader(onOpenMenu: () -> Unit) {
             contentAlignment = Alignment.Center,
         ) {
             Box(Modifier.fillMaxSize().testTag("chat_top_circle"))
-            Canvas(Modifier.size(circleDp)) {
-                // Every number is the owner's px relative to the circle's own 119 px box, so the lines
-                // scale with the circle at any density: 36 px in from the circle's left edge, 49 and
-                // 30 px wide, 4 px tall, tops 47 and 71 px below the circle's top.
-                val s = size.width / GratisShellSpec.TopBarCirclePx
+            // The two lines of the mark, drawn in the owner's 49 x 28 px ink box (36..85 and 30 px wide
+            // at y 47..51 / 71..75 inside the 119 px circle). The node's own bounds are that ink box, so
+            // a test measures the ink's left edge at 44 + 36 = 80 px = 29.1 dp, as the old bar did.
+            Canvas(
+                Modifier
+                    .size(width = composerDpFromPx(49f).dp, height = composerDpFromPx(28f).dp)
+                    .testTag("header_menu_icon")
+            ) {
+                val s = size.width / 49f
                 val ink = ChatTopBarInk
                 val thin = 4f * s
-                drawRoundRect(
-                    color = ink,
-                    topLeft = Offset((80f - 44f) * s, (168f - 121f) * s),
-                    size = Size(49f * s, thin),
-                    cornerRadius = CornerRadius(thin / 2f),
-                )
-                drawRoundRect(
-                    color = ink,
-                    topLeft = Offset((80f - 44f) * s, (192f - 121f) * s),
-                    size = Size(30f * s, thin),
-                    cornerRadius = CornerRadius(thin / 2f),
-                )
+                drawRoundRect(ink, Offset(0f, 0f), Size(49f * s, thin), CornerRadius(thin / 2f))
+                drawRoundRect(ink, Offset(0f, 24f * s), Size(30f * s, thin), CornerRadius(thin / 2f))
             }
         }
-        // ---- U3: one joined pill: two halves, a 6 px gap, four different corners --------------------
+        // ---- the RIGHT JOINED PILL: search+ghost, or new-chat+dots, at the same size and place -----
         Row(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
@@ -1205,92 +1256,180 @@ private fun EmptyChatHeader(onOpenMenu: () -> Unit) {
                 .testTag("chat_top_pill"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(width = halfDp, height = circleDp)
-                    .background(
-                        ChatTopBarFill,
-                        RoundedCornerShape(
-                            topStart = outerDp, bottomStart = outerDp, topEnd = innerDp, bottomEnd = innerDp,
-                        ),
-                    )
-                    .testTag("chat_top_search"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Canvas(
-                    Modifier
-                        .size(com.gratis.app.ui.composerDpFromPx(GratisShellSpec.TopBarGlyphPx).dp)
-                        .testTag("chat_top_search_glyph")
-                ) {
-                    // D (2026-12-23): drawn by us, in the owner's 50 px box, with a 5 px rounded white
-                    // stroke. The old glyph was 66 px across with a 6.6 px stroke (measured in the
-                    // recording). All geometry is relative to the 50 px box so it scales with density.
-                    val s = size.width / GratisShellSpec.TopBarGlyphPx
-                    val stroke = GratisShellSpec.TopBarGlyphStrokePx * s
-                    val c = Offset(19f * s, 19f * s)
-                    val r = 15.5f * s
-                    drawCircle(ChatTopBarInk, radius = r, center = c, style = Stroke(width = stroke, cap = StrokeCap.Round))
-                    drawLine(
-                        ChatTopBarInk,
-                        start = Offset(c.x + r * 0.7071f, c.y + r * 0.7071f),
-                        end = Offset(46.5f * s, 46.5f * s),
-                        strokeWidth = stroke,
-                        cap = StrokeCap.Round,
-                    )
+            AnimatedContent(
+                targetState = messageMode,
+                transitionSpec = {
+                    (fadeOut(tween(durationMillis = CHAT_HEADER_FADE_MS)) +
+                        scaleOut(tween(durationMillis = CHAT_HEADER_FADE_MS), targetScale = 0.92f)) togetherWith
+                        (fadeIn(
+                            tween(
+                                durationMillis = CHAT_HEADER_FADE_MS,
+                                delayMillis = CHAT_HEADER_FADE_MS,
+                            )
+                        ) + scaleIn(
+                            tween(
+                                durationMillis = CHAT_HEADER_FADE_MS,
+                                delayMillis = CHAT_HEADER_FADE_MS,
+                            ),
+                            initialScale = CHAT_HEADER_GROW_FROM,
+                        ))
+                },
+                label = "chat header pill",
+            ) { message ->
+                if (!message) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(halfDp, circleDp)
+                                .background(ChatTopBarFill, leftShape)
+                                .testTag("chat_top_search"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Canvas(Modifier.size(glyphDp).testTag("chat_top_search_glyph")) {
+                                // D (2026-12-23): drawn by us, in the owner's 50 px box, with a 5 px
+                                // rounded white stroke: a circle and a handle.
+                                val s = size.width / GratisShellSpec.TopBarGlyphPx
+                                val stroke = GratisShellSpec.TopBarGlyphStrokePx * s
+                                val c = Offset(19f * s, 19f * s)
+                                val r = 15.5f * s
+                                drawCircle(
+                                    ChatTopBarInk,
+                                    radius = r,
+                                    center = c,
+                                    style = Stroke(width = stroke, cap = StrokeCap.Round),
+                                )
+                                drawLine(
+                                    ChatTopBarInk,
+                                    start = Offset(c.x + r * 0.7071f, c.y + r * 0.7071f),
+                                    end = Offset(46.5f * s, 46.5f * s),
+                                    strokeWidth = stroke,
+                                    cap = StrokeCap.Round,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(gapDp))
+                        Box(
+                            modifier = Modifier
+                                .size(halfDp, circleDp)
+                                // ITEM 4: on send the ghost dims to 40 %; the ghost has no click action
+                                // in this app, so it also cannot be tapped while sending.
+                                .graphicsLayer { alpha = ghostAlpha }
+                                .background(ChatTopBarFill, rightShape)
+                                .testTag("chat_top_ghost"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Canvas(Modifier.size(glyphDp).testTag("chat_top_ghost_glyph")) {
+                                // D (2026-12-23): our own ghost in the owner's 50 px box: a 5 px rounded
+                                // white stroke, a domed head, two small eyes, and a WAVY bottom.
+                                val s = size.width / GratisShellSpec.TopBarGlyphPx
+                                val stroke = GratisShellSpec.TopBarGlyphStrokePx * s
+                                val w = 40f * s
+                                val h = 34f * s
+                                val left = (size.width - w) / 2f
+                                val top = 3f * s
+                                val bottom = top + h
+                                val path = Path().apply {
+                                    moveTo(left, bottom)
+                                    lineTo(left, top + h * 0.42f)
+                                    cubicTo(left, top + h * 0.14f, left + w * 0.22f, top, left + w * 0.5f, top)
+                                    cubicTo(left + w * 0.78f, top, left + w, top + h * 0.14f, left + w, top + h * 0.42f)
+                                    lineTo(left + w, bottom)
+                                    quadraticBezierTo(left + w * 0.875f, bottom + 16f * s, left + w * 0.75f, bottom)
+                                    quadraticBezierTo(left + w * 0.625f, bottom + 16f * s, left + w * 0.5f, bottom)
+                                    quadraticBezierTo(left + w * 0.375f, bottom + 16f * s, left + w * 0.25f, bottom)
+                                    quadraticBezierTo(left + w * 0.125f, bottom + 16f * s, left, bottom)
+                                    close()
+                                }
+                                drawPath(
+                                    path,
+                                    ChatTopBarInk,
+                                    style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                                )
+                                drawCircle(ChatTopBarInk, radius = 2.5f * s, center = Offset(left + w * 0.32f, top + h * 0.38f))
+                                drawCircle(ChatTopBarInk, radius = 2.5f * s, center = Offset(left + w * 0.68f, top + h * 0.38f))
+                            }
+                        }
+                    }
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(halfDp, circleDp)
+                                .background(ChatTopBarFill, leftShape)
+                                .testTag("chat_top_new_chat"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            IconButton(onClick = onNewChat, modifier = Modifier.testTag("header_new_chat")) {
+                                Icon(
+                                    painterResource(com.gratis.app.R.drawable.ic_edit_thin),
+                                    contentDescription = "New chat",
+                                    tint = Color(0xFFECECEC),
+                                    modifier = Modifier.size(22.dp).testTag("header_edit_icon"),
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(gapDp))
+                        Box(
+                            modifier = Modifier
+                                .size(halfDp, circleDp)
+                                .background(ChatTopBarFill, rightShape)
+                                .testTag("chat_top_menu"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            IconButton(
+                                onClick = { chatMenuExpanded = true },
+                                modifier = Modifier.testTag("header_chat_menu"),
+                            ) {
+                                Icon(
+                                    painterResource(com.gratis.app.R.drawable.ic_more_vertical_thin),
+                                    contentDescription = "Chat menu",
+                                    tint = Color(0xFFECECEC),
+                                    modifier = Modifier.size(22.dp).testTag("header_more_icon"),
+                                )
+                            }
+                            // ITEM 4: the file button is GONE from the bar; its action - copy the whole
+                            // conversation - has moved in here, above Delete chat.
+                            Box {
+                                DropdownMenu(
+                                    expanded = chatMenuExpanded,
+                                    onDismissRequest = { chatMenuExpanded = false },
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Copy conversation") },
+                                        modifier = Modifier.testTag("header_copy_chat"),
+                                        onClick = {
+                                            chatMenuExpanded = false
+                                            onCopyConversation()
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Delete chat") },
+                                        modifier = Modifier.testTag("header_delete_chat"),
+                                        onClick = {
+                                            chatMenuExpanded = false
+                                            onDeleteChat()
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
-            Spacer(Modifier.width(gapDp))
+        }
+        // ---- the TITLE: only when the reply has started; fades in left to right after the pill -------
+        if (messageMode) {
             Box(
                 modifier = Modifier
-                    .size(width = halfDp, height = circleDp)
-                    .background(
-                        ChatTopBarFill,
-                        RoundedCornerShape(
-                            topStart = innerDp, bottomStart = innerDp, topEnd = outerDp, bottomEnd = outerDp,
-                        ),
-                    )
-                    .testTag("chat_top_ghost"),
-                contentAlignment = Alignment.Center,
+                    .align(Alignment.CenterStart)
+                    .fillMaxWidth()
+                    .padding(
+                        start = GratisShellSpec.ChatTitleStartDp.dp,
+                        end = GratisShellSpec.ChatTitleEndPadDp.dp,
+                    ),
+                contentAlignment = Alignment.CenterStart,
             ) {
-                Canvas(
-                    Modifier
-                        .size(com.gratis.app.ui.composerDpFromPx(GratisShellSpec.TopBarGlyphPx).dp)
-                        .testTag("chat_top_ghost_glyph")
-                ) {
-                    // D (2026-12-23): our own ghost in the owner's 50 px box: a 5 px rounded white stroke,
-                    // a domed head, two small eyes, and a WAVY bottom (three waves - the old glyph had a
-                    // flat rounded bottom). All geometry is relative to the 50 px box.
-                    val s = size.width / GratisShellSpec.TopBarGlyphPx
-                    val stroke = GratisShellSpec.TopBarGlyphStrokePx * s
-                    val w = 40f * s
-                    val h = 34f * s
-                    val left = (size.width - w) / 2f
-                    val top = 3f * s
-                    val bottom = top + h
-                    val path = Path().apply {
-                        moveTo(left, bottom)
-                        lineTo(left, top + h * 0.42f)
-                        cubicTo(left, top + h * 0.14f, left + w * 0.22f, top, left + w * 0.5f, top)
-                        cubicTo(left + w * 0.78f, top, left + w, top + h * 0.14f, left + w, top + h * 0.42f)
-                        lineTo(left + w, bottom)
-                        // THE WAVY BOTTOM: FOUR waves from right to left, each 10 units wide. The control
-                        // point 16 units down puts each crest 8 units (22 px at the phone's 2.75) below the
-                        // valleys: a 3 px spread measured with a 5.5 unit wave was too shallow.
-                        quadraticBezierTo(left + w * 0.875f, bottom + 16f * s, left + w * 0.75f, bottom)
-                        quadraticBezierTo(left + w * 0.625f, bottom + 16f * s, left + w * 0.5f, bottom)
-                        quadraticBezierTo(left + w * 0.375f, bottom + 16f * s, left + w * 0.25f, bottom)
-                        quadraticBezierTo(left + w * 0.125f, bottom + 16f * s, left, bottom)
-                        close()
-                    }
-                    drawPath(
-                        path,
-                        ChatTopBarInk,
-                        style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                    )
-                    // The two eyes: small filled dots, inside the body.
-                    drawCircle(ChatTopBarInk, radius = 2.5f * s, center = Offset(left + w * 0.32f, top + h * 0.38f))
-                    drawCircle(ChatTopBarInk, radius = 2.5f * s, center = Offset(left + w * 0.68f, top + h * 0.38f))
-                }
+                TitleFadeInLeftToRight(text = title, progress = titleReveal.value)
             }
         }
     }

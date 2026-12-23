@@ -18,6 +18,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -143,6 +144,16 @@ class ChatFrameUiTest {
         compose.waitForIdle()
         compose.onNodeWithTag("send_message").performClick()
         compose.waitForIdle()
+        // ROUND 2 ITEM 4: the title exists once the reply has STARTED (the offline demo answers on a
+        // real 30 ms timer), so wait for it to appear instead of assuming it is there on the next idle.
+        val deadline = System.currentTimeMillis() + 4000
+        while (System.currentTimeMillis() < deadline) {
+            compose.waitForIdle()
+            if (compose.onAllNodesWithTag("screen_title", useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+            ) break
+            Thread.sleep(40)
+        }
         compose.onNodeWithTag("screen_title").assertExists()
         assertFrame(captureRoot(), "chat with a message")
     }

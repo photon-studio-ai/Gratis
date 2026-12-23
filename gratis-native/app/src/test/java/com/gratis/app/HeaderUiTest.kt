@@ -21,6 +21,19 @@ class HeaderUiTest {
     @get:Rule
     val compose = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
+    /** ROUND 2 ITEM 4: wait for the reply to START (the offline demo answers a word every 30 ms). */
+    private fun waitForReplyStart() {
+        val deadline = System.currentTimeMillis() + 4000
+        while (System.currentTimeMillis() < deadline) {
+            compose.waitForIdle()
+            if (compose.onAllNodesWithTag("header_new_chat", useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+            ) return
+            Thread.sleep(40)
+        }
+        compose.onNodeWithTag("header_new_chat").assertIsDisplayed()
+    }
+
     @Test
     fun homeShowsGratisPrivateMarkAndChatShowsActions() {
         compose.setContent { GratisTheme(darkTheme = true) { GratisApp() } }
@@ -42,10 +55,19 @@ class HeaderUiTest {
         compose.waitForIdle()
         compose.onNodeWithTag("send_message").performClick()
         compose.waitForIdle()
+        waitForReplyStart()
+        // ROUND 2 ITEM 4: the reply-start bar keeps the left circle and the joined pill (same tags as
+        // the empty bar), with the new-chat and three-dot buttons inside the pill; the file button is
+        // gone from the bar. Expected value replaced: chat_top_circle count 0 -> 1.
         compose.onNodeWithTag("header_new_chat").assertIsDisplayed()
         compose.onNodeWithTag("header_chat_menu").assertIsDisplayed()
-        compose.onAllNodesWithTag("chat_top_circle", useUnmergedTree = true).assertCountEquals(0)
+        compose.onAllNodesWithTag("chat_top_circle", useUnmergedTree = true).assertCountEquals(1)
+        compose.onNodeWithTag("chat_top_pill").assertIsDisplayed()
+        compose.onAllNodesWithTag("header_copy_chat", useUnmergedTree = true).assertCountEquals(0)
         compose.onNodeWithTag("header_chat_menu").performClick()
+        compose.waitForIdle()
+        // ITEM 4: the copy action now lives in the three-dot menu.
+        compose.onNodeWithTag("header_copy_chat").assertExists()
         // By tag: the tag is the stable handle. The menu is a one-row popup again (the four-row in-page
         // panel is reverted - see PhoneScreenshotTest.phoneChatMenu for the full reason), and this row
         // still carries the tag both this test and BatchCTest already use.

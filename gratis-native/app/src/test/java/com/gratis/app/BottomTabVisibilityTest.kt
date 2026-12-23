@@ -44,6 +44,16 @@ class BottomTabVisibilityTest {
         compose.onNodeWithTag("chat_composer").performTextInput("Where is the tab bar")
         compose.onNodeWithTag("send_message").performClick()
         compose.waitForIdle()
+        // ROUND 2 ITEM 4: the chat header title exists once the reply has STARTED (the offline demo
+        // answers a word every 30 ms on a real timer), so wait for it before asserting.
+        val deadline = System.currentTimeMillis() + 4000
+        while (System.currentTimeMillis() < deadline) {
+            compose.waitForIdle()
+            if (compose.onAllNodesWithTag("screen_title", useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+            ) break
+            Thread.sleep(40)
+        }
         // The chat header title only exists once a chat is actually open, so this is not the home state.
         compose.onNodeWithTag("screen_title").assertIsDisplayed()
         compose.onAllNodesWithTag("message_user").assertCountEquals(1)

@@ -118,12 +118,22 @@ class ChatRepository(
         return true
     }
 
-    // C3e. "First five words, at most thirty characters, no trailing punctuation", and the whole word is
-    // dropped rather than cut in half when the limit lands inside it.
+    // C3e. "...at most thirty characters, no trailing punctuation", and the whole word is dropped
+    // rather than cut in half when the limit lands inside it.
+    //
+    // ROUND 2 ITEM 4 (owner, 2026-12-23): the chat title is a SHORT TOPIC, not the opening of the raw
+    // message: "Greeting" for hi / hello, otherwise the first THREE words. The owner's own recording of
+    // his reference shows a message "Hi" titled "Greeting"; the old rule kept five words and named it
+    // "Hi". The same function names the chat in the list and in the chat header, so both agree.
     private fun shortTitle(text: String): String {
         val flat = text.replace(Regex("\\s+"), " ").trim()
         if (flat.isEmpty()) return ""
-        var short = flat.split(' ').take(SHORT_TITLE_WORDS).joinToString(" ")
+        val firstWord = flat.substringBefore(' ')
+            .trimEnd('.', ',', ';', ':', '!', '?', '…', '-', '—', '"', '\'')
+        if (firstWord.equals("hi", ignoreCase = true) || firstWord.equals("hello", ignoreCase = true)) {
+            return TOPIC_GREETING_TITLE
+        }
+        var short = flat.split(' ').take(TOPIC_TITLE_WORDS).joinToString(" ")
         if (short.length > SHORT_TITLE_CHARS) {
             short = short.take(SHORT_TITLE_CHARS)
             val cut = short.lastIndexOf(' ')
@@ -285,7 +295,10 @@ class ChatRepository(
     companion object {
         private const val STORAGE_KEY = "chats.v1"
         private const val MAX_TITLE = 80
-        private const val SHORT_TITLE_WORDS = 5
+        // ROUND 2 ITEM 4: first THREE words, and "Greeting" for hi / hello. The 30-character cap stays
+        // so a run of long words cannot overflow the header or the list row.
+        private const val TOPIC_TITLE_WORDS = 3
+        internal const val TOPIC_GREETING_TITLE = "Greeting"
         private const val SHORT_TITLE_CHARS = 30
     }
 }

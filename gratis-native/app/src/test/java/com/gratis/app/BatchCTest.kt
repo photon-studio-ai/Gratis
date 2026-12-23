@@ -287,12 +287,13 @@ class BatchCTest {
         compose.onNodeWithTag("drawer_row_chats").performClick()
         compose.waitForIdle()
         val title = compose.onNodeWithTag("chat_row_title_$id", useUnmergedTree = true)
-        // five words is 33 characters, so the 30 character limit wins and the last whole word is dropped
-        title.assertTextEquals("explain recursion in simple")
-        // and the same short title is what the chat's own header shows
+        // ROUND 2 ITEM 4 (owner, 2026-12-23): the title is a short TOPIC - the first THREE words, not
+        // five ("Greeting" for hi/hello). Both expected values are replaced by that item.
+        title.assertTextEquals("explain recursion in")
+        // and the same short title is what the chat's own header shows (it fades in after the reply start)
         compose.onNodeWithTag("chat_row_$id").performClick()
         compose.waitForIdle()
-        compose.onNodeWithTag("screen_title", useUnmergedTree = true).assertTextEquals("explain recursion in simple")
+        compose.onNodeWithTag("screen_title", useUnmergedTree = true).assertTextEquals("explain recursion in")
     }
 
     // ------------------------------------------------------------------ C3

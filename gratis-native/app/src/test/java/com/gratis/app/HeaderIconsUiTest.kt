@@ -10,6 +10,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -206,13 +207,24 @@ class HeaderIconsUiTest {
 
     @Test
     fun dTheOldBarReturnsWithItsOwnIconsAfterTheFirstMessage() {
-        // D is the EMPTY chat's search + ghost; the moment a message exists the old bar is back, unchanged.
+        // D is the EMPTY chat's search + ghost; once the reply STARTS the pill swaps to new-chat + dots
+        // and the search/ghost glyphs are gone. (ROUND 2 ITEM 4: the swap is at reply start, not at the
+        // user's send, and the file button moved into the three-dot menu - the expected tag checked here
+        // is header_new_chat instead of header_copy_chat, after waiting for the reply to start.)
         setup()
         compose.onNodeWithTag("chat_composer").performTextInput("hello there")
         compose.waitForIdle()
         compose.onNodeWithTag("send_message").performClick()
-        compose.waitForIdle()
-        compose.onNodeWithTag("header_copy_chat").assertExists()
+        val deadline = System.currentTimeMillis() + 4000
+        while (System.currentTimeMillis() < deadline) {
+            compose.waitForIdle()
+            if (compose.onAllNodesWithTag("header_new_chat", useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+            ) break
+            Thread.sleep(40)
+        }
+        compose.onNodeWithTag("header_new_chat").assertExists()
+        compose.onNodeWithTag("header_chat_menu").assertExists()
         compose.onNodeWithTag("chat_top_search_glyph", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithTag("chat_top_ghost_glyph", useUnmergedTree = true).assertDoesNotExist()
     }
