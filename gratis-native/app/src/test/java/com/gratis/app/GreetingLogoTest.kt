@@ -2,6 +2,7 @@ package com.gratis.app
 
 import com.gratis.app.ui.COMPOSER_MAX_LINES
 import com.gratis.app.ui.COMPOSER_PX_PER_DP
+import com.gratis.app.ui.GREETING_CLOSE_STOP_MS
 import com.gratis.app.ui.GREETING_IDLE_EXTRA_PAD_DP
 import com.gratis.app.ui.GREETING_LETTERS_GAP_PX
 import com.gratis.app.ui.GREETING_LETTERS_GAP_TODAY_PX
@@ -12,11 +13,16 @@ import com.gratis.app.ui.GREETING_LOGO_OPEN_TRAVEL_DP
 import com.gratis.app.ui.GREETING_LOGO_SIZE_DP
 import com.gratis.app.ui.GREETING_MOVE_STOP_FRACTION
 import com.gratis.app.ui.GREETING_MOVE_STOP_MS
+import com.gratis.app.ui.GREETING_OPEN_STOP_FRACTION
+import com.gratis.app.ui.GREETING_OPEN_STOP_MS
 import com.gratis.app.ui.GREETING_RING_INK_PX
 import com.gratis.app.ui.GREETING_RING_INK_INSET_PX
 import com.gratis.app.ui.HomeSpec
+import com.gratis.app.ui.greetingCloseFractionAt
 import com.gratis.app.ui.greetingLogoTopDp
 import com.gratis.app.ui.greetingMoveFraction
+import com.gratis.app.ui.greetingOffsetAtFraction
+import com.gratis.app.ui.greetingOpenFractionAt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -257,5 +263,83 @@ class GreetingLogoTest {
         assertEquals(41L, GREETING_MOVE_STOP_MS[1])
         assertEquals(0.75f, GREETING_MOVE_STOP_FRACTION[2], 0.001f)
         assertEquals(165L, GREETING_MOVE_STOP_MS.last())
+    }
+
+    @Test
+    fun aTheOpenClockIsTheOwnersEightFramesOnePer41Point7Ms() {
+        // Owner, item A: "Open: 17, 51, 71, 86, 93, 96, 98, 100% of the distance, one value per 41.7 ms."
+        val expected = listOf(
+            42L to 0.17f, 83L to 0.51f, 125L to 0.71f, 167L to 0.86f,
+            208L to 0.93f, 250L to 0.96f, 292L to 0.98f, 334L to 1.00f
+        )
+        for ((ms, fraction) in expected) {
+            assertEquals(
+                "at $ms ms the logo must have covered $fraction of the distance",
+                fraction, greetingOpenFractionAt(ms), 0.02f
+            )
+        }
+        assertEquals("at 0 ms nothing has moved", 0f, greetingOpenFractionAt(0), 0.001f)
+        assertEquals("it finishes and stays finished", 1f, greetingOpenFractionAt(500), 0.001f)
+        var previous = greetingOpenFractionAt(0)
+        for (ms in 1..400) {
+            val now = greetingOpenFractionAt(ms.toLong())
+            assertTrue("the open glide must never go backwards at ${ms}ms: $now after $previous", now >= previous - 0.0001f)
+            assertTrue("the open glide must never pass 1.0 at ${ms}ms: $now", now <= 1.0001f)
+            previous = now
+        }
+        // One value per 41.7 ms: the eight stops really are the owner's frame times (rounded to ms).
+        assertEquals(9, GREETING_OPEN_STOP_MS.size)
+        assertEquals(9, GREETING_OPEN_STOP_FRACTION.size)
+        for (frame in 1..8) {
+            assertEquals("frame $frame is ${41.7f * frame} ms", 41.7f * frame, GREETING_OPEN_STOP_MS[frame].toFloat(), 1f)
+        }
+    }
+
+    @Test
+    fun aTheCloseClockIsTheBoxesOwnCloseClock() {
+        // Owner, item A: "Close: same timing as the box." The box's close is VoiceComposer's CLOSE_Q:
+        // q = 0.22/0.52/0.74/0.87/0.92/0.96/0.99/1 at 42/83/124/165/206/247/330/412 ms. The greeting's
+        // close fraction is the same q - the share of the distance from open back to closed covered so far.
+        val moves = listOf(
+            0L to 0f, 42L to 0.22f, 83L to 0.52f, 124L to 0.74f, 165L to 0.87f,
+            206L to 0.92f, 247L to 0.96f, 330L to 0.99f, 412L to 1f
+        )
+        for ((ms, fraction) in moves) {
+            assertEquals(
+                "close: at $ms ms the distance covered must be $fraction",
+                fraction, greetingCloseFractionAt(ms), 0.02f
+            )
+        }
+        assertEquals("close ends at the box's 412 ms", 1f, greetingCloseFractionAt(412), 0.001f)
+        assertEquals("and stays closed", 1f, greetingCloseFractionAt(1000), 0.001f)
+        assertEquals(9, GREETING_CLOSE_STOP_MS.size)
+        assertEquals(412L, GREETING_CLOSE_STOP_MS.last())
+    }
+
+    @Test
+    fun aLineChangesStillUseTheG2Curve() {
+        // Owner, item A: "Line changes keep the G2 curve." The G2 stops are untouched.
+        val expected = listOf(0L to 0f, 41L to 0.30f, 82L to 0.75f, 124L to 0.94f, 165L to 1.00f)
+        for ((ms, fraction) in expected) {
+            assertEquals("G2 at $ms ms", fraction, greetingMoveFraction(ms), 0.02f)
+        }
+    }
+
+    @Test
+    fun aTheKeyframesCarryAbsolutePixelsNotFractionNumbers() {
+        // THE CAUSE OF THE ONE-STEP JUMP: the old spec wrote 0.30 / 0.75 / 0.94 / 1.00 into the keyframes
+        // as if a FRACTION were a POSITION, so an Animatable holding about -390 px only ever reached
+        // about 1 px and the real move happened in one step at the end (the recording's 934 -> 542).
+        // The builder now converts a fraction of the distance into the real offset: 17 % of 390 is 66.3.
+        assertEquals(-66.3f, greetingOffsetAtFraction(0f, -390f, 0.17f), 0.01f)
+        assertEquals(-198.9f, greetingOffsetAtFraction(0f, -390f, 0.51f), 0.01f)
+        assertEquals(-335.4f, greetingOffsetAtFraction(0f, -390f, 0.86f), 0.01f)
+        assertEquals(-390f, greetingOffsetAtFraction(0f, -390f, 1f), 0.001f)
+        assertEquals(0f, greetingOffsetAtFraction(0f, -390f, 0f), 0.001f)
+        // Closing from -390 back to 0: 22 % of the way back is -304.2 px, never 0.22 px.
+        assertEquals(-304.2f, greetingOffsetAtFraction(-390f, 0f, 0.22f), 0.01f)
+        // Clamped into [0,1]: no keyframe can overshoot the target.
+        assertEquals(-390f, greetingOffsetAtFraction(0f, -390f, 1.7f), 0.001f)
+        assertEquals(0f, greetingOffsetAtFraction(0f, -390f, -0.4f), 0.001f)
     }
 }

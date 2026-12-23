@@ -525,15 +525,38 @@ fun ChatScreen(
             val contentTopDp = if (contentTopPx > 0f) contentTopPx / densityPx else 0f
             val greetingTopPadDp = com.gratis.app.ui.greetingTopPadDp(contentTopDp)
             val greetingPadDp = greetingTopPadDp + GREETING_IDLE_EXTRA_PAD_DP
-            // G2: the TARGET is the pure series; the offset that is actually drawn is a time-driven glide
-            // towards it (GREETING_MOVE_STOP_MS / greetingMoveFraction). An Animatable retargeted while it
-            // is still moving continues from the value it has reached, so a mid-move change never restarts
-            // and never overshoots. The card's own height animation is untouched.
+            // G2: the TARGET is the pure series; the offset that is actually drawn moves towards it.
+            // A (2026-12-23): THE MOVEMENT FOLLOWS THE BOX. What changed the target decides the clock:
+            //  - the keyboard (the box's own position fraction changed): the BOX'S OWN CLOCKS. OPEN uses
+            //    the owner's 8 frames (17/51/71/86/93/96/98/100 % of the distance, one per 41.7 ms); CLOSE
+            //    uses the box's close clock (CLOSE_Q, 42/83/124/165/206/247/330/412 ms). Same frames as the
+            //    typing box, so logo and text never arrive before or after it.
+            //  - a text line or the text presence changed: the G2 glide (41/82/124/165 ms, 0.30/0.75/0.94/1).
+            // EVERY keyframe is an ABSOLUTE value built from (start, target, fraction). The old spec wrote
+            // the fractions themselves as values (0.30f at 41), so the Animatable sat within 1 px of zero
+            // and the real move happened in one step at the end - the owner's recording's 934 -> 542.
+            // An Animatable retargeted mid-move continues from the value it has reached.
             val greetingTargetOffsetPx =
                 greetingLogoLiftPx(cardPosition, textLines, densityPx, composerHasText)
             val greetingOffsetPx = remember { Animatable(greetingTargetOffsetPx) }
+            var greetingLastPosition by remember { mutableStateOf(cardPosition) }
+            var greetingLastLines by remember { mutableStateOf(textLines) }
+            var greetingLastHasText by remember { mutableStateOf(composerHasText) }
             LaunchedEffect(greetingTargetOffsetPx) {
-                greetingOffsetPx.animateTo(greetingTargetOffsetPx, greetingMoveSpec())
+                val startPx = greetingOffsetPx.value
+                val boxMoved = cardPosition != greetingLastPosition
+                val textChanged = textLines != greetingLastLines || composerHasText != greetingLastHasText
+                greetingLastPosition = cardPosition
+                greetingLastLines = textLines
+                greetingLastHasText = composerHasText
+                if (greetingTargetOffsetPx == startPx) return@LaunchedEffect
+                val opening = greetingTargetOffsetPx < startPx
+                val spec = if (boxMoved && !textChanged) {
+                    greetingBoxMoveSpec(startPx, greetingTargetOffsetPx, opening)
+                } else {
+                    greetingLineMoveSpec(startPx, greetingTargetOffsetPx)
+                }
+                greetingOffsetPx.animateTo(greetingTargetOffsetPx, spec)
             }
             val greetingOffsetNowPx = greetingOffsetPx.value
             // Screen position of the logo after the layout pad AND the travel, expressed in dp so the
@@ -1384,14 +1407,71 @@ internal fun greetingMoveFraction(elapsedMs: Long): Float {
     return GREETING_MOVE_STOP_FRACTION[last]
 }
 
-/** The same four stops as an AnimationSpec, built from the arrays above - one source of truth. */
-internal fun greetingMoveSpec(): KeyframesSpec<Float> = keyframes {
-    durationMillis = GREETING_MOVE_STOP_MS.last().toInt()
-    GREETING_MOVE_STOP_FRACTION[0] at GREETING_MOVE_STOP_MS[0].toInt()
-    GREETING_MOVE_STOP_FRACTION[1] at GREETING_MOVE_STOP_MS[1].toInt()
-    GREETING_MOVE_STOP_FRACTION[2] at GREETING_MOVE_STOP_MS[2].toInt()
-    GREETING_MOVE_STOP_FRACTION[3] at GREETING_MOVE_STOP_MS[3].toInt()
-    GREETING_MOVE_STOP_FRACTION[4] at GREETING_MOVE_STOP_MS[4].toInt()
+// A (2026-12-23): THE BOX-SYNCED CLOCKS. On keyboard open the logo follows the owner's measured frames,
+// ONE VALUE PER 41.7 ms, as fractions of the distance: 17, 51, 71, 86, 93, 96, 98, 100 %. On close it
+// follows the box's own close clock (VoiceComposer's CLOSE_Q: 0.22/0.52/0.74/0.87/0.92/0.96/0.99/1 at
+// 42/83/124/165/206/247/330/412 ms) - "same timing as the box". Line-count changes keep the G2 stops
+// above (GREETING_MOVE_STOP_MS / GREETING_MOVE_STOP_FRACTION).
+internal const val GREETING_OPEN_FRAME_MS = 41.7f
+internal val GREETING_OPEN_STOP_MS = longArrayOf(0L, 42L, 83L, 125L, 167L, 208L, 250L, 292L, 334L)
+internal val GREETING_OPEN_STOP_FRACTION =
+    floatArrayOf(0f, 0.17f, 0.51f, 0.71f, 0.86f, 0.93f, 0.96f, 0.98f, 1f)
+/** The box's own close clock stops (CLOSE_MS / CLOSE_Q): the fraction of the distance already covered. */
+internal val GREETING_CLOSE_STOP_MS = longArrayOf(0L, 42L, 83L, 124L, 165L, 206L, 247L, 330L, 412L)
+internal val GREETING_CLOSE_STOP_FRACTION =
+    floatArrayOf(0f, 0.22f, 0.52f, 0.74f, 0.87f, 0.92f, 0.96f, 0.99f, 1f)
+
+/** Linear lookup in a (ms, fraction) stop table; clamped outside it. */
+private fun greetingStopFraction(ms: LongArray, fractions: FloatArray, elapsedMs: Long): Float {
+    val last = ms.lastIndex
+    if (elapsedMs <= ms[0]) return fractions[0]
+    if (elapsedMs >= ms[last]) return fractions[last]
+    for (i in 1..last) {
+        if (elapsedMs <= ms[i]) {
+            val t0 = ms[i - 1]
+            val t1 = ms[i]
+            val t = (elapsedMs - t0).toFloat() / (t1 - t0).toFloat()
+            return fractions[i - 1] + (fractions[i] - fractions[i - 1]) * t
+        }
+    }
+    return fractions[last]
+}
+
+internal fun greetingOpenFractionAt(elapsedMs: Long): Float =
+    greetingStopFraction(GREETING_OPEN_STOP_MS, GREETING_OPEN_STOP_FRACTION, elapsedMs)
+
+internal fun greetingCloseFractionAt(elapsedMs: Long): Float =
+    greetingStopFraction(GREETING_CLOSE_STOP_MS, GREETING_CLOSE_STOP_FRACTION, elapsedMs)
+
+/**
+ * THE ABSOLUTE VALUE AT A FRACTION OF THE WAY FROM [startPx] TO [targetPx]. This is the one line the
+ * old bug was missing: the spec used to put the bare fraction (0.30, 0.75, ...) into the keyframes as if
+ * it were a position, so an Animatable holding roughly -390 px only ever reached 1.0 px.
+ */
+internal fun greetingOffsetAtFraction(startPx: Float, targetPx: Float, fraction: Float): Float =
+    startPx + (targetPx - startPx) * fraction.coerceIn(0f, 1f)
+
+/** Keyboard open/close: the box's clocks, written as ABSOLUTE keyframes from (start, target, fraction). */
+internal fun greetingBoxMoveSpec(startPx: Float, targetPx: Float, opening: Boolean): KeyframesSpec<Float> {
+    val ms = if (opening) GREETING_OPEN_STOP_MS else GREETING_CLOSE_STOP_MS
+    val fraction = if (opening) GREETING_OPEN_STOP_FRACTION else GREETING_CLOSE_STOP_FRACTION
+    return keyframes {
+        durationMillis = ms.last().toInt()
+        for (i in ms.indices) {
+            greetingOffsetAtFraction(startPx, targetPx, fraction[i]) at ms[i].toInt()
+        }
+    }
+}
+
+/** Line-count / text-presence changes: the G2 glide, written as ABSOLUTE keyframes from the same triple. */
+internal fun greetingLineMoveSpec(startPx: Float, targetPx: Float): KeyframesSpec<Float> {
+    return keyframes {
+        durationMillis = GREETING_MOVE_STOP_MS.last().toInt()
+        for (i in GREETING_MOVE_STOP_MS.indices) {
+            greetingOffsetAtFraction(startPx, targetPx, GREETING_MOVE_STOP_FRACTION[i]) at
+                GREETING_MOVE_STOP_MS[i].toInt()
+        }
+    }
 }
 
 internal fun greetingLogoLiftPx(position: Float, lines: Int, density: Float, hasText: Boolean): Float {
