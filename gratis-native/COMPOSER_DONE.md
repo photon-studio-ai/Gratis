@@ -1430,3 +1430,136 @@ detail), then the fixes one at a time.
 - The release APK is `debuggable=false` and signed with the runner's debug key (the agent's token
   cannot write Actions secrets - 403), so the owner must UNINSTALL the old app first: a different
   debug key signs each run.
+
+## ROUND 3 (owner, 2026-12-23, 22:31) — THE LOGO MOVES WITH THE CHAT BOX
+
+Owner's order: "Fix ONE thing: the logo and greeting text move AFTER the chat box when the keyboard
+opens or closes. They must move WITH it. Everything else is LOCKED. ... First log box top and logo top
+for every frame and state the cause (file and line). Then fix. Test: at 0, 25, 50, 75 and 100% of
+keyboard movement, logo progress equals box progress within 2px. The test must fail on the current
+code. Never weaken a test. Build the RELEASE APK with the same signing key, get CI green."
+
+### THE CAUSE (file and line, as the old code stood)
+1. `ChatScreen.kt` (old lines ~642-664): the greeting's offset was a SEPARATE `Animatable`:
+   `val greetingOffsetPx = remember { Animatable(greetingTargetOffsetPx) }` +
+   `LaunchedEffect(greetingTargetOffsetPx) { greetingOffsetPx.animateTo(target, greetingBoxMoveSpec(...)) }`.
+2. The target came from `cardPosition` -> `greetingLogoLiftPx(cardPosition, textLines, ...)`, and
+   `cardPosition` was `positionFraction = liftPx / maxLiftPx` reported by `VoiceComposer`'s
+   `onGloballyPositioned { onPosition(positionFraction) }` (old `VoiceComposer.kt` ~line 1606). A state
+   write made in the LAYOUT pass is seen by the composition one frame later, and the `LaunchedEffect`
+   only then starts the Animatable: that is the owner's "the logo starts about 1 frame after the box".
+3. The Animatable then ran its own clock - `greetingBoxMoveSpec` = the 17/51/71/86/93/96/98/100 % open
+   frames (8 x 41.7 ms) and the CLOSE_Q close table (412 ms) - independent of the box's `imePadding()`
+   travel, so it finished AFTER the box had stopped: that is the owner's "then takes about 200 ms more".
+4. On the first open `maxLiftPx` is learned from the first frame (`maxOf(1f, liftPx)`), so
+   `positionFraction` jumped straight to 1 on the first keyboard frame; the greeting's target was the
+   full -390 px at once, which made pass 1 differ from later passes ("every time").
+
+### THE FIX (one source of truth)
+- `VoiceComposer.kt`: new pure functions `composerBoxLiftPx(ime, nav, dockShown)` and
+  `composerBoxTopProgress(ime, nav, fullIme, morph, lines, hasText)` = the box's own top-edge travel,
+  0 (closed at rest) .. 1 (open on the full keyboard): the same gap rule (`composerPageBottomGapPx`),
+  the same keyboard inset the box's `imePadding()` reads, and the card's own open morph that its
+  `layout {}` uses to set the height. Also `composerOpenCardHeightPx(lines)`.
+- `ChatScreen.kt`: the greeting's y is now computed in its draw-time `graphicsLayer` block from that
+  one progress - `translationY = greetingLiveLiftPx(p, lineGlideExtra.value, lineGlideText.value)` -
+  reading the live `imeNowPx`, the animation's target inset (`WindowInsets.imeAnimationTarget`), the
+  largest inset seen (`keyboardFullImePx`), the box's morph progress the composer reports from THIS
+  frame's layout (`cardProgress`), and the line state. `greetingLiveLiftPx` maps the progress 1:1 to
+  the locked 390 px travel (980 -> 590) and the 33/66 px line steps. The keyboard `Animatable`, the
+  `LaunchedEffect(greetingTargetOffsetPx)`, `greetingBoxMoveSpec`, `GREETING_OPEN_STOP_*`,
+  `GREETING_CLOSE_STOP_*`, `greetingOpenFractionAt` and `greetingCloseFractionAt` are REMOVED. The ONLY
+  animation left in the greeting is the line glide (`greetingLineMoveSpec`, the G2 curve), kept for a
+  line added or removed as the owner asked.
+- `ChatScreen.kt` / `VoiceComposer.kt`: the keyboard seam `imeOverridePx` / `imeTargetOverridePx`
+  (null everywhere in the app = the live WindowInsets; a test may state the inset, and then the box's
+  bottom travel is that exact inset instead of `imePadding()`). This is the same kind of seam
+  `keyboardVisibleOverride` already was, and changes nothing when null.
+
+### THE FRAME TABLE (run 51410155391, the test on the OLD code, 42 ms frames, real 1080 x 2400 px)
+| frame | keyboard inset px | box top px | logo ink top px |
+| rest | 0 | 2013 | 980 |
+| open 25% | 208 | 1991 | 980 |
+| open 50% | 416 | 1752 | 895 |
+| open 75% | 624 | 1507 | 757 |
+| open 100% | 832 | 1271 | 677 |
+| open settled | 832 | 1235 | 590 |
+| close 75% | 624 | 1443 | 590 |
+| close 50% | 416 | 1686 | 607 |
+| close 25% | 208 | 1937 | 637 |
+| close 0% | 0 | 1987 | 678 |
+| close settled | 0 | 2013 | 980 |
+The box is already at 1235 while the logo is still at 677 (it needs 590), and when the keyboard is
+fully down the box is at 1987 while the logo is still 678 (it needs 980): the logo lags the box by
+about one frame at the start and then keeps settling after the box has stopped - the owner's
+recording, reproduced as data. The same table after the fix has the two columns in step (asserted).
+
+### THE TEST (owner's rule)
+`GreetingFollowsBoxUiTest` (new): renders the REAL `ChatScreen` (empty chat, greeting visible), drives
+the keyboard inset (0/25/50/75/100 %, then back down) frame by frame on a held clock (42 ms), captures
+the root bitmap each frame, measures the box's top edge (`composer_pill` bounds) and the ring's ink top
+(topmost clay pixel), prints every frame, and asserts at 0/25/50/75/100 % of keyboard movement - open
+AND close, two passes - that |logo progress - box progress| x 390 px <= 2 px. On the old code it FAILS
+(run 51410155391: 331 tests, 329 passed, 1 failed - this one; the first mismatch branch fires at the
+25 % frame; the failure message formatter itself had a bug - `"..." + "(...)".format(...)` bound the
+format to the second literal - fixed in the next commit, so the printed exception in that run is
+`IllegalFormatConversionException`, not the AssertionError; the table above is the assertion's
+evidence).
+`GreetingLogoTest`: the three tests that pinned the removed box-synced greeting clocks (the 8 open
+frames, the close table, the absolute keyframes of those clocks) are REPLACED by three tests of the
+new contract: `aTheBoxTopProgressIsTheBoxesOwnTravelAtEveryKeyboardStage` (the pure progress equals
+the box's own layout-top travel at 0/25/50/75/100 %), `aTheLogoMovesOneToOneWithTheBoxTopProgress`
+(logo progress = box progress within 2 px, open and close, at the five stages), and
+`aGreetingLiveLiftEqualsTheLockedSeriesForIntegerInputs` (the live lift equals the locked 980/590/33/66
+series, float inputs included). The end positions and the G2 curve tests are unchanged.
+`GreetingMotionTest`: the box-synced clock tests are replaced by line-glide tests under a held clock
+(a line added / removed glides on the G2 curve, a retarget mid-move continues from the current value).
+
+### RUNS
+- 51410155391 (`65ae97a`) FAILURE 1 of 331: the new test on the OLD greeting code (the proof it fails
+  before the fix). Everything else passed.
+- 51411367525 (`9407886`) FAILURE compile: `WindowInsets.imeAnimationTarget` unresolved - the
+  extension property on `WindowInsets.Companion` needs its own import (`ime` and `navigationBars`
+  were already imported); fixed in `16b6e6d`.
+- 51411917229 (`16b6e6d`) 332 tests, 1 failed: **`GreetingFollowsBoxUiTest` PASSED** - the fix works
+  (frame table: box 2013->1991->1752->1507->1271->1235 and logo 980->969->849->727->608->590, in
+  step; close: box 1443/1686/1937/1987 and logo 695/816/942/967, in step). The one failure was my
+  new `GreetingMotionTest.aLineAddedGlidesOnTheG2CurveInsteadOfJumping`: the held clock's first
+  sample landed at ~77 ms (G2 0.73) not 42 ms (0.30), so its fixed sample-index expectation was
+  wrong, not the app (the G2 curve itself was 0.728/0.946/1.0 = the owner's stops at ~82/124/165 ms).
+- 51413415875 (`a903ac1`) **SUCCESS**: `total=332 passed=331 failures=0 errors=0 skipped=1` (the one
+  skip is the pre-existing `BottomNavigationUiTest.selectedTabIsClippedIntoOneRoundedPillInsideSingleOutline`),
+  release APK 11,511,378 bytes, `debuggable` attribute absent (false), V2 signer = Android Debug key
+  (`CN=Android Debug`, SHA-256 `f3f6f89b...5991f28255`), artifact `gratis-native-246`.
+
+### REPLACED EXPECTED VALUES / REPLACED TESTS, LINE BY LINE
+- `GreetingLogoTest`: the three tests of the REMOVED box-synced greeting clocks
+  (`aTheOpenClockIsTheOwnersEightFramesOnePer41Point7Ms`, `aTheCloseClockIsTheBoxesOwnCloseClock`,
+  `aTheKeyframesCarryAbsolutePixelsNotFractionNumbers`) are replaced by
+  `aTheBoxTopProgressIsTheBoxesOwnTravelAtEveryKeyboardStage`,
+  `aTheLogoMovesOneToOneWithTheBoxTopProgress` and
+  `aGreetingLiveLiftEqualsTheLockedSeriesForIntegerInputs`; `aLineChangesStillUseTheG2Curve`,
+  `greetingTheGlideFractionsAreTheOwnersStops`, the end-position series and the floor tests are kept
+  verbatim. The removed helpers (`greetingBoxMoveSpec`, `GREETING_OPEN_STOP_*`, `GREETING_CLOSE_STOP_*`,
+  `greetingOpenFractionAt`, `greetingCloseFractionAt`) no longer exist in `ChatScreen.kt`.
+- `GreetingMotionTest`: the three box-clock Animatable tests are replaced by line-glide tests (a
+  line added, a line removed, a retarget mid-move), asserting the shape of the glide on the held
+  clock (>= 2 real intermediate samples, monotone, no overshoot, target reached; the exact sample
+  phase is not asserted because the effect's first frame lands where the held clock puts it).
+- `GreetingFollowsBoxUiTest` (new) is the owner's test; no other test file changed in round 3.
+
+### WHAT IS PROVED AND WHAT IS NOT
+- Proved in the JVM (Robolectric, 1080 x 2400 at 2.75 px/dp, 42 ms frames): with the live keyboard
+  inset going 0/25/50/75/100 % up and back down, the box top and the ring's ink top move with the
+  same progress in the same frame - at every stage |logo progress - box progress| x 390 px <= 2 px,
+  two passes ("every time"); the rest positions are 2013 (box) / 980 (logo) and the open positions
+  1235 / 590, exactly the locked series. The old code fails this test with the lag table above.
+- NOT verified on glass: the real keyboard's animation frames on the phone (Robolectric has none),
+  the feel of the follower on the real IME, the greeting's look while moving. The owner's recording
+  remains the last word. `imePadding()` is unchanged when the keyboard seam is null.
+
+### LOCKED THINGS UNTOUCHED
+Logo art/size, greeting words/font/colours, the 980/590/33/66 end positions, the G2 line glide, the
+composer's size/growth/outline/fill, its `imePadding()` keyboard travel (unchanged when the seam is
+null), tap handling/keyboard/focus, the card height, the header, every other screen. One new hoisted
+seam (the keyboard inset) - the same pattern as `keyboardVisibleOverride`.
