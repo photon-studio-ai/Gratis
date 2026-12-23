@@ -92,9 +92,10 @@ class ChatFrameUiTest {
         assertTrue("$where: just above the page must be #0A0A0A, was ${red(bmp, 540, 170)}", isBand(bmp, 540, 170))
         assertTrue("$where: the header area must be #0A0A0A, was ${red(bmp, 540, 120)}", isBand(bmp, 540, 120))
 
-        // The page below: #181818 in the body and near the bottom, not #191919.
-        assertTrue("$where: the page must be #181818, was ${red(bmp, 540, 600)}", isPage(bmp, 540, 600))
-        assertTrue("$where: the page near the bottom must be #181818, was ${red(bmp, 540, 1900)}", isPage(bmp, 540, 1900))
+        // The page below: #181818 in the body and near the bottom, not #191919. Sampled near the right
+        // edge (x=1060, outside the 44 px page inset) so no bubble, title or error line can be hit.
+        assertTrue("$where: the page must be #181818, was ${red(bmp, 1060, 600)}", isPage(bmp, 1060, 600))
+        assertTrue("$where: the page near the bottom must be #181818, was ${red(bmp, 1060, 1900)}", isPage(bmp, 1060, 1900))
 
         // The page starts at the panel line, and the first row at the centre is the faint edge
         // (#242424 = 36): brighter than the #181818 fill, darker than any icon or text.
