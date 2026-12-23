@@ -53,15 +53,17 @@ class GreetingPlacementUiTest {
         val density = compose.activity.resources.displayMetrics.density
         assertEquals("the canvas must be the phone's 2.75 px per dp", pxPerDp, density, 0.01f)
 
+        // boundsInRoot is ALREADY in pixels (root coordinates); the density check above proves the canvas
+        // is the phone's 2.75 px/dp, so these numbers are the owner's screen px directly.
         val box = compose.onNodeWithTag("greeting_logo", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
         // Full-screen y of the ring's box top, plus the box's own transparent margin above the ink:
         // (209.17 - 112.75) / 2 = 48.21 px. This is the INK top the owner measures.
-        val boxTopPx = box.top * density
+        val boxTopPx = box.top
         val inkTopPx = boxTopPx + GREETING_RING_INK_INSET_PX
 
         // The 76.06 dp box is 209.17 px tall; it must be the whole ring.
-        assertEquals("the ring box must be 209.17 px tall", 209.17f, box.height * density, 0.5f)
+        assertEquals("the ring box must be 209.17 px tall", 209.17f, box.height, 0.5f)
         assertEquals(
             "closed, empty: the ring ink top must be 980 px from the top of the screen" +
                 " (the v1.4 recording measured 933/934 px; 980 - 934 = 46/47 px too high)",
@@ -72,9 +74,9 @@ class GreetingPlacementUiTest {
         val greeting = compose.onNodeWithTag("home_greeting", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
         assertTrue(
-            "the greeting text must sit below the logo ink bottom: text box top ${greeting.top * density}," +
+            "the greeting text must sit below the logo ink bottom: text box top ${greeting.top}," +
                 " ink top $inkTopPx",
-            greeting.top * density + 161f > inkTopPx + 112.75f
+            greeting.top + 161f > inkTopPx + 112.75f
         )
     }
 }

@@ -55,7 +55,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -536,12 +535,27 @@ fun ChatScreen(
                     )
                 }
                 drawPath(pagePath, GratisPalette.PanelDark)
-                // The faint 1 px edge, drawn INSIDE the page and clipped to it, so the band above stays
-                // exactly #0A0A0A right up to the rounded line.
+                // The faint 1 px edge, drawn fully INSIDE the page: the stroke path sits half an edge in
+                // from the page's own boundary, so the stroke's 1 px lands on rows pageTop..pageTop+1 and
+                // the band above stays exactly #0A0A0A. (A stroke centred ON the boundary was clipped in
+                // half by the page - CI 51278021142 measured 27 instead of the edge's 36.)
                 val edgePx = CHAT_PAGE_EDGE_DP.dp.toPx()
-                clipPath(pagePath) {
-                    drawPath(pagePath, ChatPageEdge, style = Stroke(width = edgePx * 2f))
+                val edgeRadius = (radiusPx - edgePx / 2f).coerceAtLeast(0f)
+                val edgePath = Path().apply {
+                    addRoundRect(
+                        RoundRect(
+                            left = edgePx / 2f,
+                            top = pageTopPx + edgePx / 2f,
+                            right = size.width - edgePx / 2f,
+                            bottom = size.height,
+                            topLeftCornerRadius = CornerRadius(edgeRadius, edgeRadius),
+                            topRightCornerRadius = CornerRadius(edgeRadius, edgeRadius),
+                            bottomRightCornerRadius = CornerRadius.Zero,
+                            bottomLeftCornerRadius = CornerRadius.Zero,
+                        )
+                    )
                 }
+                drawPath(edgePath, ChatPageEdge, style = Stroke(width = edgePx))
             }
             .onGloballyPositioned { contentTopPx = it.boundsInRoot().top }
             .padding(horizontal = composerDpFromPx(COMPOSER_SIDE_INSET_PX).dp)

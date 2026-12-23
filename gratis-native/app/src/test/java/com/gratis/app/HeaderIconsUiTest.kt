@@ -94,8 +94,9 @@ class HeaderIconsUiTest {
         setup()
         val box = compose.onNodeWithTag("chat_top_search_glyph", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
-        assertEquals("the search glyph box is the owner's 50 px", 50f, box.width * pxPerDp, 1f)
-        assertEquals("square", 50f, box.height * pxPerDp, 1f)
+        // boundsInRoot is already in pixels on this 2.75 px/dp canvas.
+        assertEquals("the search glyph box is the owner's 50 px", 50f, box.width, 1f)
+        assertEquals("square", 50f, box.height, 1f)
 
         val bmp = capture("chat_top_search_glyph")
         assertEquals("capture width px", 50, bmp.width)
@@ -124,7 +125,7 @@ class HeaderIconsUiTest {
         setup()
         val box = compose.onNodeWithTag("chat_top_ghost_glyph", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
-        assertEquals("the ghost glyph box is the owner's 50 px", 50f, box.width * pxPerDp, 1f)
+        assertEquals("the ghost glyph box is the owner's 50 px", 50f, box.width, 1f)
 
         val bmp = capture("chat_top_ghost_glyph")
         val b = inkBox(bmp)
