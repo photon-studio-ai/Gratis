@@ -31,12 +31,15 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w393dp-h873dp-440dpi")
+// A file-scope counter: every capture gets a unique file name, so no two tests (or two calls) can ever
+// read each other's bitmap.
+private var headerIconShot = 0
+
 class HeaderIconsUiTest {
     @get:Rule
     val compose = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
     private val pxPerDp = 2.75f
-    private var shot = 0
 
     private fun clearStore() {
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -45,7 +48,7 @@ class HeaderIconsUiTest {
     }
 
     private fun capture(tag: String): Bitmap {
-        val file = File(compose.activity.cacheDir, "header-icon-${shot++}.png")
+        val file = File(compose.activity.cacheDir, "header-icon-${tag}-${headerIconShot++}.png")
         compose.onNodeWithTag(tag, useUnmergedTree = true).captureRoboImage(file.absolutePath)
         return requireNotNull(BitmapFactory.decodeFile(file.absolutePath)) { "capture was not written" }
     }
@@ -141,6 +144,7 @@ class HeaderIconsUiTest {
         // several pixels. A flat bottom (the old glyph) gives a spread of 0-1 px.
         var minBottom = Int.MAX_VALUE
         var maxBottom = -1
+        val bottoms = IntArray(30) { -1 }
         for (x in 10 until 40) {
             var bottom = -1
             for (y in bmp.height - 1 downTo 0) {
@@ -149,13 +153,18 @@ class HeaderIconsUiTest {
                     break
                 }
             }
+            bottoms[x - 10] = bottom
             if (bottom >= 0) {
                 if (bottom < minBottom) minBottom = bottom
                 if (bottom > maxBottom) maxBottom = bottom
             }
         }
         val spread = maxBottom - minBottom
-        assertTrue("the ghost's bottom must be wavy: lowest ink spread is only $spread px", spread >= 4)
+        assertTrue(
+            "the ghost's bottom must be wavy: lowest ink spread is only $spread px " +
+                "(bitmap ${bmp.width}x${bmp.height}, ink $w x $h, bottoms x=10..39: ${bottoms.joinToString(",")})",
+            spread >= 4
+        )
 
         // The two eyes: small filled dots around the middle of the body, at ~32 % and ~68 % of the width.
         val eyeLeft = b[0] + ((b[2] - b[0]) * 0.32f).toInt()

@@ -42,12 +42,15 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w393dp-h873dp-440dpi")
+// A file-scope counter: every capture gets a unique file name, so no two tests (or two calls) can ever
+// read each other's bitmap.
+private var dockShot = 0
+
 class ChatDockUiTest {
     @get:Rule
     val compose = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
     private val pxPerDp = 2.75f
-    private var shot = 0
 
     private fun clearStore() {
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -68,7 +71,7 @@ class ChatDockUiTest {
     }
 
     private fun capture(tag: String): Bitmap {
-        val file = File(compose.activity.cacheDir, "dock-${shot++}.png")
+        val file = File(compose.activity.cacheDir, "dock-${tag}-${dockShot++}.png")
         compose.onNodeWithTag(tag, useUnmergedTree = true).captureRoboImage(file.absolutePath)
         return requireNotNull(BitmapFactory.decodeFile(file.absolutePath)) { "capture was not written" }
     }

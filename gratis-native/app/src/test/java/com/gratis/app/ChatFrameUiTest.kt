@@ -42,12 +42,14 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w393dp-h873dp-440dpi")
+// A file-scope counter: every capture gets a unique file name, so no two tests can read each other's bitmap.
+private var chatFrameShot = 0
+
 class ChatFrameUiTest {
     @get:Rule
     val compose = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
     private val pxPerDp = 2.75f
-    private var shot = 0
 
     private fun clearStore() {
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -56,7 +58,7 @@ class ChatFrameUiTest {
     }
 
     private fun captureRoot(): Bitmap {
-        val file = File(compose.activity.cacheDir, "chat-frame-${shot++}.png")
+        val file = File(compose.activity.cacheDir, "chat-frame-${chatFrameShot++}.png")
         compose.onRoot().captureRoboImage(file.absolutePath)
         return requireNotNull(BitmapFactory.decodeFile(file.absolutePath)) { "capture was not written" }
     }
@@ -107,13 +109,19 @@ class ChatFrameUiTest {
         assertEquals("the edge is 1 px", 1f, CHAT_PAGE_EDGE_PX, 0.001f)
         assertEquals("and it renders as 1 px", 1f, CHAT_PAGE_EDGE_PX, 0.001f)
 
-        // The 65 px rounded top corners: at the left edge the page colour cannot start before the
-        // radius, while at the centre it starts on the page top.
+        // The 65 px rounded top corners: at the CENTRE the page starts on the page top; at the LEFT
+        // EDGE (pixel column x 0..1, centre 0.5) the quarter-circle of radius r has already come down
+        // by sqrt(r^2 - (r - 0.5)^2) = 8.05 px, so the first page-coloured row there is
+        // pageTop + r - 8.05 = pageTop + 57 px (CI 51282521364 measured 234 = 176 + 58).
         assertEquals("the corner radius is the owner's 65 px", 65f, CHAT_PAGE_RADIUS_PX, 0.001f)
+        val r = CHAT_PAGE_RADIUS_PX
+        val arcAtLeftColumn = kotlin.math.sqrt(r * r - (r - 0.5f) * (r - 0.5f))
+        val expectedLeftTop = pageTopPx.toInt() + (r - arcAtLeftColumn)
         val leftTop = firstPageRow(bmp, 0)
         assertTrue(
-            "$where: at x=0 the rounded corner must delay the page to ${pageTopPx.toInt() + 65} px, got $leftTop",
-            kotlin.math.abs(leftTop - (pageTopPx.toInt() + 65)) <= 3
+            "$where: at x=0 the rounded corner must delay the page to about ${expectedLeftTop.toInt()} px " +
+                "(pageTop + 65 - 8.05), got $leftTop",
+            kotlin.math.abs(leftTop - expectedLeftTop) <= 3
         )
         assertTrue("$where: the corner arc area is still the band colour, was ${red(bmp, 0, leftTop - 4)}", isBand(bmp, 0, leftTop - 4))
     }
