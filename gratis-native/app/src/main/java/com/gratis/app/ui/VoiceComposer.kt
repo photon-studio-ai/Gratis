@@ -1351,7 +1351,12 @@ fun VoiceComposer(
     val progress = ClampedProgress(p)
     // ITEM 2: the one number every morphing visual reads. While a box that holds text keeps its height it
     // is pinned fully open; otherwise it is the animated progress, so the empty bar morphs exactly as before.
-    val visualOpen = if (keepsFullHeight) 1f else progress.value
+    // ITEM 5 (owner, 2026-12-23): SENDING IS THE SMALL BOX. While a reply is streaming the box is the
+    // 155 px closed bar whatever the keyboard is doing: the props (pill, mic, mic-disc, send) are gone
+    // and the box shows only plus, "Sending..." and the dark stop circle. `open` below is 0 so the
+    // layout lambda measures the REST height, and the model pill's wipe reads 0.
+    val sending = streaming
+    val visualOpen = if (sending) 0f else if (keepsFullHeight) 1f else progress.value
     // End-of-animation bookkeeping: Expanding -> Expanded, Collapsing -> Collapsed, and nothing else.
     LaunchedEffect(progress.value, expanded) {
         if (expanded && progress.value > 0.999f && composerState.value == ComposerState.EXPANDING) {
@@ -1783,6 +1788,8 @@ fun VoiceComposer(
                                     contentAlignment = Alignment.TopStart,
                                 ) {
                                     if (text.isEmpty()) {
+                                        // ITEM 5: the placeholder reads "Sending..." while the reply streams
+                                        // and "Ask Gratis" otherwise (the owner's Sending state).
                                         // D3: the placeholder KEEPS item 9's 77.5 px vertical centre. The row
                                         // around it is top-aligned now, so the centring it used to inherit is
                                         // stated here, on its own box, instead of moving every typed line.
@@ -1802,7 +1809,7 @@ fun VoiceComposer(
                                             // Item 9 owns this line's vertical centre (77.5 px), so the
                                             // placeholder keeps its own single-line style. B1 is about the
                                             // TYPED lines, which carry the one 66 px box.
-                                            "Ask Gratis", color = Placeholder,
+                                            if (sending) "Sending..." else "Ask Gratis", color = Placeholder,
                                             fontSize = COMPOSER_PLACEHOLDER_SP.sp,
                                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.testTag("composer_placeholder"),
@@ -1845,7 +1852,7 @@ fun VoiceComposer(
                                     val caretViewportHeightPx = with(density) {
                                         composerFieldHeightDp(if (inBCard) cardLines else 1, lineHeightDp).dp.toPx()
                                     }
-                                    Canvas(
+                                    if (!sending) Canvas(
                                         Modifier
                                             // `matchParentSize` and not `fillMaxSize`: this Box is measured
                                             // with an UNBOUNDED height inside the scroll, and a
@@ -1935,7 +1942,8 @@ fun VoiceComposer(
                         // a straight vertical line and the capsule's own rounded end appears only when the
                         // reveal finishes. It starts at 20 % of the card's motion and is drawn, never
                         // re-laid out, so no frame pays for a new layout.
-                        Box(
+                        // ITEM 5: no model pill in the sending box - "only plus and a dark circle ... (stop)".
+                        if (!sending) Box(
                             Modifier.graphicsLayer {
                                 val pv = visualOpen.coerceIn(0f, 1f)
                                 alpha = if (state == ComposerState.COLLAPSING && !keepsFullHeight) {
@@ -1978,19 +1986,26 @@ fun VoiceComposer(
                         // It is added BEFORE the mic, so the mic and the send disc keep their right-anchored
                         // positions exactly and only the flexible gap ahead of them shrinks; the model pill
                         // is before that gap and cannot be pushed by the new circle.
-                        if (text.isNotBlank()) {
+                        // ITEM 5: while sending, NO typed waveform, NO mic and NO white button - the row
+                        // is plus ... dark stop circle only.
+                        if (!sending && text.isNotBlank()) {
                             TypedWaveformCircle(onClick = ::onMicTap)
                             // The same 12 dp = 33 px clearance the mic and the send disc already keep.
                             Spacer(Modifier.width(12.dp))
                         }
 
-                        MicCircleButton(onClick = ::onMicTap)
-                        // Measured: 33 px between the mic circle and the voice circle at 2.755 px per dp.
-                        Spacer(Modifier.width(12.dp))
+                        if (!sending) {
+                            MicCircleButton(onClick = ::onMicTap)
+                            // Measured: 33 px between the mic circle and the voice circle at 2.755 px per dp.
+                            Spacer(Modifier.width(12.dp))
+                        }
 
                         when {
-                            streaming -> CircleButton(
-                                Icons.Filled.Stop, "Stop reply", primary = true, tag = "stop_stream",
+                            // ITEM 5: a DARK circle with a small outlined square (drawn by us, 33 px ink,
+                            // 4 px stroke), not the old white disc with a filled square.
+                            sending -> CircleButton(
+                                icon = null, description = "Stop reply", tag = "stop_stream",
+                                outlineStop = true,
                                 onClick = onStop,
                             )
                             text.isBlank() -> VoiceModeDisc(
@@ -1998,7 +2013,10 @@ fun VoiceComposer(
                                 modifier = Modifier.onGloballyPositioned { discTopY = it.boundsInRoot().top }
                             )
                             else -> CircleButton(
-                                Icons.Filled.ArrowUpward, "Send", primary = true, tag = "send_message",
+                                // ITEM 2: our own send arrow - thinner, rounded ends, longer stem - drawn
+                                // in the white circle in the disc's ink, replacing the stock icon.
+                                icon = null, description = "Send", primary = true, tag = "send_message",
+                                sendArrow = true,
                                 onClick = { currentOnSend(text.trim()); text = "" },
                             )
                         }
