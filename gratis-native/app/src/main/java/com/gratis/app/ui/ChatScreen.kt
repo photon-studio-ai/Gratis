@@ -20,6 +20,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -53,7 +54,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
@@ -82,6 +85,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalClipboardManager
 import com.gratis.app.ui.theme.GreetingItalic
 import androidx.compose.ui.text.withStyle
@@ -91,6 +95,8 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.height
@@ -567,6 +573,13 @@ fun ChatScreen(
                     size = Size((size.width - radiusPx * 2f).coerceAtLeast(0f), edgePx)
                 )
             }
+            // ITEM 1 (owner, 2026-12-23): THE CHAT TEXT IS CLIPPED INSIDE THE PAGE. Everything the chat
+            // draws (the greeting, the message list, the floating jump-to-end disc, errors) is cut to the
+            // page's own rounded outline: top at the panel line (owner y 270), 65 px rounded top corners.
+            // The frame above is drawn BEHIND this clip, so the #0A0A0A band and the page fill/edge are
+            // untouched; only the CONTENT is clipped. A message scrolled up therefore stops at the page
+            // edge and can never appear in the dark top area or over the corner arcs.
+            .clip(ChatPageClipShape)
             .onGloballyPositioned { contentTopPx = it.boundsInRoot().top }
             .padding(horizontal = composerDpFromPx(COMPOSER_SIDE_INSET_PX).dp)
             // E4: the page's bottom gap follows ONE rule - the open card's own constant while the keyboard
@@ -1584,6 +1597,38 @@ internal fun greetingLogoTopDp(lines: Int, position: Float, hasText: Boolean): F
 // top, i.e. 34 dp status bar + 6 dp shift + 58 dp = 98 dp = 269.5 px on the phone), then the page at
 // #181818 (GratisPalette.PanelDark) with 65 px rounded TOP corners and a faint 1 px edge. The page's
 // radius is the owner's px converted once, so it renders as 65.0 px at the phone's 2.75 px/dp.
+/**
+ * ITEM 1: THE PAGE'S OWN OUTLINE AS A CLIP SHAPE. Same geometry the frame paints: top at the integer
+ * panel line (58 dp rounded to px, the owner's y 270 on the phone) and the 65 px rounded TOP corners.
+ * Used by `Modifier.clip(...)` on the chat content, so no message, greeting or floating disc can ever
+ * draw in the dark top area or over the corner arcs.
+ */
+internal val ChatPageClipShape = object : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val pageTopPx = with(density) { GratisShellSpec.PanelTopInsetDp.dp.roundToPx().toFloat() }
+        val radiusPx = with(density) { CHAT_PAGE_RADIUS_DP.dp.toPx() }
+        val path = Path().apply {
+            addRoundRect(
+                RoundRect(
+                    left = 0f,
+                    top = pageTopPx,
+                    right = size.width,
+                    bottom = size.height + radiusPx,
+                    topLeftCornerRadius = CornerRadius(radiusPx, radiusPx),
+                    topRightCornerRadius = CornerRadius(radiusPx, radiusPx),
+                    bottomRightCornerRadius = CornerRadius.Zero,
+                    bottomLeftCornerRadius = CornerRadius.Zero,
+                )
+            )
+        }
+        return Outline.Generic(path)
+    }
+}
+
+/** ITEM 6: the one-word bubble is a 132 px circle, so the minimum bubble size is 48 dp = 132 px. */
+internal const val USER_BUBBLE_MIN_PX = 132f
+internal val UserBubbleMinSizeDp = composerDpFromPx(USER_BUBBLE_MIN_PX)
+
 internal const val CHAT_PAGE_RADIUS_PX = 65f
 internal val CHAT_PAGE_RADIUS_DP = composerDpFromPx(CHAT_PAGE_RADIUS_PX)
 internal const val CHAT_PAGE_EDGE_PX = 1f
