@@ -1275,9 +1275,9 @@ private fun EmptyChatHeader(onOpenMenu: () -> Unit) {
                         lineTo(left + w, bottom)
                         // THE WAVY BOTTOM: three waves from right to left (control point 11 units down
                         // puts each crest 5.5 units below the valleys).
-                        quadTo(left + w * 0.833f, bottom + 11f * s, left + w * 0.667f, bottom)
-                        quadTo(left + w * 0.5f, bottom + 11f * s, left + w * 0.333f, bottom)
-                        quadTo(left + w * 0.167f, bottom + 11f * s, left, bottom)
+                        quadraticBezierTo(left + w * 0.833f, bottom + 11f * s, left + w * 0.667f, bottom)
+                        quadraticBezierTo(left + w * 0.5f, bottom + 11f * s, left + w * 0.333f, bottom)
+                        quadraticBezierTo(left + w * 0.167f, bottom + 11f * s, left, bottom)
                         close()
                     }
                     drawPath(
