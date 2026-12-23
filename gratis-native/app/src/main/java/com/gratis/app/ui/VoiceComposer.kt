@@ -93,6 +93,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -2047,6 +2048,30 @@ fun VoiceComposer(
 }
 
 /**
+ * ITEM 2: THE FIVE-BAR VOICE ICON, one drawing for both discs. The fractions are the owner's reference
+ * measurements: dot (6 px), short (20 px), tall (49.5 px), short (20 px), dot (6 px) inside the 24 dp
+ * (66 px) box, bars 1.45 dp (4 px) wide with 2.55 dp (7 px) gaps, round ends.
+ */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawVoiceBars(color: Color) {
+    val bar = 1.45.dp.toPx()
+    val gap = 2.55.dp.toPx()
+    val widths = floatArrayOf(0.09f, 0.31f, 0.75f, 0.31f, 0.09f)
+    val total = widths.size * bar + (widths.size - 1) * gap
+    var x = (size.width - total) / 2f
+    val centre = size.height / 2f
+    for (w in widths) {
+        val h = size.height * w
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(x, centre - h / 2f),
+            size = Size(bar, h),
+            cornerRadius = CornerRadius(bar / 2f),
+        )
+        x += bar + gap
+    }
+}
+
+/**
  * Claude's white VOICE-MODE disc: a 40 dp white circle with a small dark waveform. It sits at the right of
  * the bar at rest; once the user types, it becomes the send arrow. Tapping it starts the voice input.
  */
@@ -2064,22 +2089,9 @@ private fun VoiceModeDisc(onClick: () -> Unit, modifier: Modifier = Modifier) {
     ) {
         Canvas(Modifier.size(24.dp)) {
             // Measured bar heights: outer 6 px, then 20 px, centre 49 px, 4 px stroke, round caps.
-            val bar = 1.45.dp.toPx()
-            val gap = 2.55.dp.toPx()
-            val widths = floatArrayOf(0.09f, 0.31f, 0.75f, 0.31f, 0.09f)
-            val total = widths.size * bar + (widths.size - 1) * gap
-            var x = (size.width - total) / 2f
-            val centre = size.height / 2f
-            for (w in widths) {
-                val h = size.height * w
-                drawRoundRect(
-                    color = DiscBar,
-                    topLeft = Offset(x, centre - h / 2f),
-                    size = Size(bar, h),
-                    cornerRadius = CornerRadius(bar / 2f),
-                )
-                x += bar + gap
-            }
+            // ITEM 2: the typed waveform circle calls THIS SAME function in white, so the two icons are
+            // one shape (dot, short, tall, short, dot).
+            drawVoiceBars(DiscBar)
         }
     }
 }
@@ -2120,28 +2132,12 @@ private fun TypedWaveformCircle(onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.size(24.dp)) {
-            // THE OWNER'S THREE HEIGHTS, in screen px: 6 / 20 / 49, the tall centre bar of a plain
-            // waveform. Converted with the file's one px rule so they stay 6/20/49 px at 2.75 px per dp.
-            val heights = floatArrayOf(
-                composerDpFromPx(TYPED_BAR_SHORT_PX).dp.toPx(),
-                composerDpFromPx(TYPED_BAR_MID_PX).dp.toPx(),
-                composerDpFromPx(TYPED_BAR_TALL_PX).dp.toPx(),
-            )
-            // Thin rounded ends, the same 1.45 dp stroke the white disc's bars use.
-            val bar = 1.45.dp.toPx()
-            val gap = 2.55.dp.toPx()
-            val total = heights.size * bar + (heights.size - 1) * gap
-            var x = (size.width - total) / 2f
-            val centre = size.height / 2f
-            for (h in heights) {
-                drawRoundRect(
-                    color = Fg,
-                    topLeft = Offset(x, centre - h / 2f),
-                    size = Size(bar, h),
-                    cornerRadius = CornerRadius(bar / 2f),
-                )
-                x += bar + gap
-            }
+            // ITEM 2 (owner, 2026-12-23): FIVE centred rounded bars - dot, short, tall, short, dot - the
+            // SAME icon shape as inside the white voice disc, in white. The old code drew only the middle
+            // three (6 / 20 / 49 px), which is why "the right two are missing". Both discs now call one
+            // drawing function, so they cannot disagree again. Measured on the owner's reference: the
+            // five bars are 4 px wide with 7 px gaps at heights 6 / 20 / 50 / 20 / 6 px (x 670..719).
+            drawVoiceBars(Fg)
         }
     }
 }
@@ -2230,6 +2226,12 @@ private fun CircleButton(
     // ITEM 8: a vector's box and its ink are different numbers. The plus passes the box that paints its
     // own 46 px of ink; every icon drawn from a material vector keeps the old 24 dp box.
     iconBoxDp: androidx.compose.ui.unit.Dp = 24.dp,
+    // ITEM 2 (owner, 2026-12-23): OUR OWN SEND ARROW - thinner, rounded ends, a longer stem - drawn
+    // instead of the stock icon: 4 px stroke, tip to bottom 48 px, arms 36 px wide, round caps.
+    sendArrow: Boolean = false,
+    // ITEM 5 (owner, 2026-12-23): the STOP square, drawn as a 33 px outlined square in a 4 px round-corner
+    // stroke inside the dark circle, instead of the stock filled square.
+    outlineStop: Boolean = false,
 ) {
     Box(
         Modifier
@@ -2247,7 +2249,37 @@ private fun CircleButton(
         // circle itself.
         val tint = if (primary) Bg else Fg
         val box = if (primary) 20.dp else iconBoxDp
-        if (painter != null) {
+        if (sendArrow) {
+            // Our own arrow in a 24 dp (66 px) box centred in the 99 px disc. The owner's reference
+            // (typed row, 1080x2400): stem from y 10.5 to 57.5 px, arms from (±17.5, 28.5) to the tip,
+            // stroke 4 px, round caps - a long thin stem with rounded ends.
+            Canvas(Modifier.size(24.dp)) {
+                val cx = size.width / 2f
+                val tipY = composerDpFromPx(10.5f).dp.toPx()
+                val bottomY = composerDpFromPx(57.5f).dp.toPx()
+                val armY = composerDpFromPx(28.5f).dp.toPx()
+                val armHalf = composerDpFromPx(17.5f).dp.toPx()
+                val stroke = composerDpFromPx(4f).dp.toPx()
+                drawLine(tint, Offset(cx, bottomY), Offset(cx, tipY), strokeWidth = stroke, cap = StrokeCap.Round)
+                drawLine(tint, Offset(cx - armHalf, armY), Offset(cx, tipY), strokeWidth = stroke, cap = StrokeCap.Round)
+                drawLine(tint, Offset(cx + armHalf, armY), Offset(cx, tipY), strokeWidth = stroke, cap = StrokeCap.Round)
+            }
+        } else if (outlineStop) {
+            // The owner's reference: a 33 px square of 4 px white stroke (path square 29 px, so the ink
+            // spans 33), corners rounded by 4 px, centred in the dark 99 px circle.
+            Canvas(Modifier.size(24.dp)) {
+                val half = composerDpFromPx(14.5f).dp.toPx()
+                val stroke = composerDpFromPx(4f).dp.toPx()
+                val radius = CornerRadius(composerDpFromPx(4f).dp.toPx())
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(size.width / 2f - half, size.height / 2f - half),
+                    size = Size(half * 2f, half * 2f),
+                    cornerRadius = radius,
+                    style = Stroke(width = stroke),
+                )
+            }
+        } else if (painter != null) {
             Icon(painter, description, tint = tint, modifier = Modifier.size(box))
         } else if (icon != null) {
             Icon(icon, description, tint = tint, modifier = Modifier.size(box))
