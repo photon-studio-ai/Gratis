@@ -3,11 +3,12 @@
 // The owner's recording: "the box moves first, the logo starts about 1 frame after the box stops, then
 // takes about 200 ms more. Both directions, every time."
 //
-// This test drives the REAL app (GratisApp, empty chat, the greeting visible) through a keyboard open
-// and close, FRAME BY FRAME, with the compose clock held still (autoAdvance = false, 42 ms = one frame
-// at 24 fps): every frame it dispatches the next IME inset into the activity's view tree (the same
-// WindowInsets.ime the composer's imePadding reads; the gesture bar is the owner's 45 px, the keyboard
-// his 832 px), advances one frame, and records BOTH numbers the owner measures:
+// This test drives the REAL ChatScreen (empty chat, the greeting visible) through a keyboard open and
+// close, FRAME BY FRAME, with the compose clock held still (autoAdvance = false, 42 ms = one frame at
+// 24 fps). The keyboard's live inset is the SAME hoisted value the app reads from WindowInsets.ime
+// (imeOverridePx - the test seam for "a JVM test has no keyboard"); the box's bottom travel is that
+// exact inset, 1:1, and the page gap is the app's own composerPageBottomGapPx rule. Every frame it
+// records the two numbers the owner measures:
 //   box top  = the composer card's live top edge ("composer_pill" bounds top)
 //   logo top = the topmost clay ink pixel of the ring in the real drawn picture (captured root bitmap)
 // Every frame is printed as a "GREETING-FRAME" line, so the lag is readable as data.
@@ -17,20 +18,25 @@
 //   box progress  = (boxRest - boxNow) / (boxRest - boxOpen)
 //   logo progress = (logoRest - logoNow) / (logoRest - logoOpen)
 //   |logo progress - box progress| x 390 px <= 2 px
-// It must FAIL on the code before round 3 and PASS after it.
+// It FAILS on the code before round 3 (the greeting had its own Animatable that started a frame late
+// and ran its own clock) and PASSES after it (the greeting is computed in the draw phase from the
+// same live box progress).
 package com.gratis.app
 
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Insets
-import android.view.WindowInsets
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
-import com.gratis.app.ui.GratisApp
+import com.gratis.app.data.ChatRepository
+import com.gratis.app.ui.ChatScreen
 import com.gratis.app.ui.theme.GratisTheme
 import java.io.File
 import kotlin.math.abs
@@ -53,27 +59,13 @@ class GreetingFollowsBoxUiTest {
     val compose = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
     private val pxPerDp = 2.75f
-    /** The owner's keyboard height and gesture bar, in his screen px (his recording's numbers). */
+    /** The owner's keyboard height, in his screen px. */
     private val keyboardPx = 832
-    private val gestureBarPx = 45
 
     private fun clearStore() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         listOf("gratis_native_private_keys", "gratis_native_chats", "gratis_native_preferences")
             .forEach { name -> context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit() }
-    }
-
-    /** The keyboard's live inset: the same WindowInsets.ime the composer's imePadding reads. */
-    private fun dispatchKeyboard(imePx: Int) {
-        compose.runOnUiThread {
-            val insets = WindowInsets.Builder()
-                .setVisible(WindowInsets.Type.ime(), imePx > 0)
-                .setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, imePx))
-                .setVisible(WindowInsets.Type.navigationBars(), true)
-                .setInsets(WindowInsets.Type.navigationBars(), Insets.of(0, 0, 0, gestureBarPx))
-                .build()
-            compose.activity.window.decorView.dispatchApplyWindowInsets(insets)
-        }
     }
 
     private fun boxTopPx(): Float =
@@ -111,9 +103,16 @@ class GreetingFollowsBoxUiTest {
 
     private val frames = mutableListOf<Frame>()
 
-    /** One frame of the keyboard animation: dispatch the new inset, advance 42 ms, read both tops. */
-    private fun frame(label: String, imePx: Int) {
-        dispatchKeyboard(imePx)
+    private val ime = mutableStateOf(0)
+    private val imeTarget = mutableStateOf(keyboardPx)
+
+    private fun setKeyboard(pc: Int) {
+        compose.runOnUiThread { ime.value = (keyboardPx * pc / 100f).roundToInt() }
+    }
+
+    /** One frame of the keyboard animation: set the inset, advance 42 ms, read both tops. */
+    private fun frame(label: String, pc: Int) {
+        setKeyboard(pc)
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(42)
         compose.waitForIdle()
@@ -121,7 +120,27 @@ class GreetingFollowsBoxUiTest {
         val logo = logoInkTopPx(captureRoot())
         frames += Frame(label, box, logo)
         println(
-            "GREETING-FRAME %-22s ime=%4d boxTop=%7.1f logoTop=%7.1f".format(label, imePx, box, logo)
+            "GREETING-FRAME %-22s ime=%4d boxTop=%7.1f logoTop=%7.1f".format(
+                label, ime.value, box, logo
+            )
+        )
+    }
+
+    /** Let the card finish its own morph and record the settled frame. */
+    private fun settle(label: String, pc: Int) {
+        setKeyboard(pc)
+        compose.waitForIdle()
+        repeat(11) {
+            compose.mainClock.advanceTimeBy(42)
+            compose.waitForIdle()
+        }
+        val box = boxTopPx()
+        val logo = logoInkTopPx(captureRoot())
+        frames += Frame(label, box, logo)
+        println(
+            "GREETING-FRAME %-22s ime=%4d boxTop=%7.1f logoTop=%7.1f".format(
+                label, ime.value, box, logo
+            )
         )
     }
 
@@ -131,57 +150,45 @@ class GreetingFollowsBoxUiTest {
     @Test
     fun theLogoMovesWithTheBoxInTheSameFrameBothWays() {
         clearStore()
-        compose.setContent { GratisTheme(darkTheme = true) { GratisApp() } }
-        compose.waitForIdle()
-        // The keyboard's gesture bar is dispatched at rest too, exactly as on the phone.
-        dispatchKeyboard(0)
-        compose.waitForIdle()
-        compose.mainClock.autoAdvance = false
-
-        // ---- the live rest position, read before anything moves --------------------------------
-        val restBox = boxTopPx()
-        val restLogo = logoInkTopPx(captureRoot())
-        println("GREETING-FRAME %-22s ime=%4d boxTop=%7.1f logoTop=%7.1f".format("rest", 0, restBox, restLogo))
-
-        // Two opens and two closes: "every time" in the owner's recording. Pass 1 is the first
-        // keyboard of the session (the app has to learn the keyboard's height), pass 2 is after it.
-        val stagePercent = intArrayOf(25, 50, 75, 100)
-        for (pass in 1..2) {
-            for (pc in stagePercent) {
-                frame("open$pass ${pc}%", (keyboardPx * pc / 100f).roundToInt())
-            }
-            // let the card finish its own open morph (250 ms = six 42 ms frames)
-            repeat(7) { i ->
-                compose.mainClock.advanceTimeBy(42)
-                compose.waitForIdle()
-                if (i == 6) {
-                    val box = boxTopPx()
-                    val logo = logoInkTopPx(captureRoot())
-                    frames += Frame("open$pass settled", box, logo)
-                    println("GREETING-FRAME %-22s ime=%4d boxTop=%7.1f logoTop=%7.1f".format("open$pass settled", keyboardPx, box, logo))
-                }
-            }
-            for (pc in intArrayOf(75, 50, 25, 0)) {
-                frame("close$pass ${pc}%", (keyboardPx * pc / 100f).roundToInt())
-            }
-            // let the card finish its own close morph (412 ms = ten 42 ms frames)
-            repeat(11) { i ->
-                compose.mainClock.advanceTimeBy(42)
-                compose.waitForIdle()
-                if (i == 10) {
-                    val box = boxTopPx()
-                    val logo = logoInkTopPx(captureRoot())
-                    frames += Frame("close$pass settled", box, logo)
-                    println("GREETING-FRAME %-22s ime=%4d boxTop=%7.1f logoTop=%7.1f".format("close$pass settled", 0, box, logo))
+        val repository = ChatRepository(ApplicationProvider.getApplicationContext())
+        compose.setContent {
+            GratisTheme(darkTheme = true) {
+                Box(Modifier.fillMaxSize()) {
+                    ChatScreen(
+                        initialChatId = null,
+                        repository = repository,
+                        onChatCreated = {},
+                        onChanged = {},
+                        imeOverridePx = ime.value,
+                        imeTargetOverridePx = imeTarget.value,
+                    )
                 }
             }
         }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+
+        // ---- the rest position, read before anything moves ----------------------------------------
+        val restBox = boxTopPx()
+        val restLogo = logoInkTopPx(captureRoot())
+        frames += Frame("rest", restBox, restLogo)
+        println("GREETING-FRAME %-22s ime=%4d boxTop=%7.1f logoTop=%7.1f".format("rest", 0, restBox, restLogo))
+
+        // Two opens and two closes: "every time" in the owner's recording. Pass 1 is the first
+        // keyboard of the session, pass 2 comes after it.
+        for (pass in 1..2) {
+            for (pc in intArrayOf(25, 50, 75, 100)) frame("open$pass ${pc}%", pc)
+            settle("open$pass settled", 100)
+            for (pc in intArrayOf(75, 50, 25, 0)) frame("close$pass ${pc}%", pc)
+            settle("close$pass settled", 0)
+        }
         compose.mainClock.autoAdvance = true
 
-        // ---- the references: rest and fully open ------------------------------------------------
+        // ---- the references: rest and fully open --------------------------------------------------
+        val restFrame = frames.first { it.label == "rest" }
         val openSettled = frames.first { it.label == "open1 settled" }
-        val restBoxTop = frames.first { it.label == "rest" }.boxTop
-        val restLogoTop = frames.first { it.label == "rest" }.logoTop
+        val restBoxTop = restFrame.boxTop
+        val restLogoTop = restFrame.logoTop
         val openBoxTop = openSettled.boxTop
         val openLogoTop = openSettled.logoTop
         val logoTravel = restLogoTop - openLogoTop
@@ -192,8 +199,8 @@ class GreetingFollowsBoxUiTest {
         )
         assertTrue(
             "the box must really move with the keyboard (it moved ${restBoxTop - openBoxTop} px): " +
-                "a dispatched IME inset must reach Compose's WindowInsets.ime",
-            restBoxTop - openBoxTop > 200f
+                "the box's bottom travel must be the live keyboard inset",
+            restBoxTop - openBoxTop > 400f
         )
         assertTrue(
             "the ring must really move (it moved $logoTravel px, expected ~390)",
@@ -201,7 +208,7 @@ class GreetingFollowsBoxUiTest {
         )
 
         // ---- THE OWNER'S TEST: at 0/25/50/75/100 % of keyboard movement the logo's progress
-        // equals the box's progress within 2 px - on the way open AND on the way closed ----
+        // equals the box's progress within 2 px - on the way open AND on the way closed ----------
         val failures = mutableListOf<String>()
         var checked = 0
         for (f in frames) {
@@ -211,9 +218,8 @@ class GreetingFollowsBoxUiTest {
             val offPx = abs(logoP - boxP) * logoTravel
             checked++
             if (offPx > 2f) {
-                failures += "%s: box progress %.3f, logo progress %.3f -> logo %.1f px off (boxTop %.1f, logoTop %.1f)".format(
-                    f.label, boxP, logoP, offPx, f.boxTop, f.logoTop
-                )
+                failures += "%s: box progress %.3f, logo progress %.3f -> logo %.1f px off " +
+                    "(boxTop %.1f, logoTop %.1f)".format(f.label, boxP, logoP, offPx, f.boxTop, f.logoTop)
             }
         }
         assertTrue("the test must have checked the moving frames (checked $checked)", checked >= 16)

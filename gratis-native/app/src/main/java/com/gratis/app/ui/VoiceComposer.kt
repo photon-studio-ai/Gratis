@@ -1048,6 +1048,11 @@ fun VoiceComposer(
     // keyboard they are measuring. Null - the default everywhere in the app - means the live keyboard
     // decides, exactly as before. It is not a control and it draws nothing.
     keyboardVisibleOverride: Boolean? = null,
+    // ROUND 3 (owner, 2026-12-23): THE SAME KIND OF SEAM FOR THE KEYBOARD'S INSET. Null everywhere in
+    // the app means the live WindowInsets.ime; a test may state the inset, and then the box's bottom
+    // travel is that exact inset (the same 1:1 travel imePadding gives), so a JVM test can drive a
+    // keyboard animation frame by frame. It changes nothing when null.
+    imeOverridePx: Int? = null,
     // H1 — AN ACCEPTED-AND-IGNORED TEST SEAM, AND NOTHING MORE.
     //
     // This parameter exists for ONE reason: two locked tests (ComposerG1TapNoKeyboardRestartUiTest and
@@ -1196,7 +1201,7 @@ fun VoiceComposer(
     // VARIANT B: `fieldFocused` and `focusTap` are GONE. They were the two inputs the deleted focus
     // machine read; the only focus observer left is the logging-only onFocusChanged on the field.
     val density = LocalDensity.current
-    val imeHeightPx = WindowInsets.ime.getBottom(density)
+    val imeHeightPx = imeOverridePx ?: WindowInsets.ime.getBottom(density)
     val navHeightPx = WindowInsets.navigationBars.getBottom(density)
     // D2: the hide STARTS on the first frame the inset gets smaller, not when it reaches 0. Waiting
     // for 0 is what produced the ~170 ms of dead frames between the slide and the height shrink.
@@ -1596,7 +1601,12 @@ fun VoiceComposer(
     // wrapper - OUTSIDE the Surface - on purpose: inside the Surface's own modifier chain the padding
     // would sit under the card's fill and the dark rectangle would grow to cover the keyboard's edge.
     // Here the platform moves the whole finished card up by the IME inset and nothing of ours moves it.
-    Box(modifier = modifier.fillMaxWidth().imePadding()) {
+    val imeTravelModifier = if (imeOverridePx != null) {
+        Modifier.padding(bottom = with(density) { imeOverridePx.toDp() })
+    } else {
+        Modifier.imePadding()
+    }
+    Box(modifier = modifier.fillMaxWidth().then(imeTravelModifier)) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()

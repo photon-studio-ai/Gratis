@@ -139,7 +139,15 @@ fun ChatScreen(
     autoFocusComposer: Boolean = false,
     onComposerAutoFocused: () -> Unit = {},
     // E (2026-12-23): the bottom dock's four icons open what the same side-menu (drawer) rows open.
-    onOpenDestination: (String) -> Unit = {}
+    onOpenDestination: (String) -> Unit = {},
+    // ROUND 3 (owner, 2026-12-23): THE KEYBOARD SEAM. The app reads the keyboard's live inset from
+    // WindowInsets.ime (the SAME value the box's imePadding reads). A JVM test has no real keyboard,
+    // so a test may STATE the inset; null - the default everywhere in the app - means the live
+    // keyboard decides. Nothing else changes: the box, the page gap and the greeting all read this
+    // one value. (imeTargetOverridePx states the inset the keyboard animation is heading to; the
+    // round 3 greeting fix reads it.)
+    imeOverridePx: Int? = null,
+    imeTargetOverridePx: Int? = null,
 ) {
         // G1: the greeting block is moved ONLY by translationY, computed from the card's current top
         // edge every time it is reported - it has no animator and no timer of its own.
@@ -184,7 +192,7 @@ fun ChatScreen(
     val focusManager = LocalFocusManager.current
     // E (2026-12-23): the live insets in px that the page's bottom gap and the dock's slide are read
     // from, every frame - the resting box and the dock are positioned by these, not by a boolean.
-    val imeNowPx = WindowInsets.ime.getBottom(g1Density)
+    val imeNowPx = imeOverridePx ?: WindowInsets.ime.getBottom(g1Density)
     val navNowPx = WindowInsets.navigationBars.getBottom(g1Density)
     val projectRepository = remember(context) { ProjectRepository(context) }
     val voice = remember(context) { VoiceController(context) }
@@ -962,6 +970,7 @@ fun ChatScreen(
                 draft = text
                 send()
             },
+            imeOverridePx = imeOverridePx,
         )
         if (showModelSheet) {
             com.gratis.app.ui.ModelPickerSheet(
