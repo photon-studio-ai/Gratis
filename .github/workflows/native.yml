@@ -141,6 +141,30 @@ jobs:
           echo "release keystore staged: $([ -f "$RUNNER_TEMP/gratis-release.jks" ] && echo yes || echo 'no (debug key fallback)')"
 
       # A failed test command now fails the workflow. The following summary and upload still run.
+      - name: Pre-fetch the Robolectric android-all jar (retries; Maven Central rate-limits)
+        # Run 51328683878: repo1.maven.org answered HTTP 429 and every Robolectric sandbox failed before
+        # its test code ran. This best-effort pre-fetch fills Robolectric's own ~/.m2 cache first (three
+        # mirrors, retries) so the tests do not depend on one rate-limited host.
+        continue-on-error: true
+        run: |
+          DEST="$HOME/.m2/repository/org/robolectric/android-all-instrumented/14-robolectric-10818077-i7"
+          JAR="$DEST/android-all-instrumented-14-robolectric-10818077-i7.jar"
+          mkdir -p "$DEST"
+          if [ -f "$JAR" ]; then echo "already cached: $JAR"; exit 0; fi
+          for URL in \
+            "https://repo.maven.apache.org/maven2/org/robolectric/android-all-instrumented/14-robolectric-10818077-i7/android-all-instrumented-14-robolectric-10818077-i7.jar" \
+            "https://maven-central.storage-download.googleapis.com/maven2/org/robolectric/android-all-instrumented/14-robolectric-10818077-i7/android-all-instrumented-14-robolectric-10818077-i7.jar" \
+            "https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/14-robolectric-10818077-i7/android-all-instrumented-14-robolectric-10818077-i7.jar"; do
+            for i in 1 2 3; do
+              if curl -fsSL --retry 2 --retry-delay 5 -o "$JAR.part" "$URL" && mv "$JAR.part" "$JAR"; then
+                echo "pre-fetched from $URL ($(stat -c%s "$JAR") bytes)"
+                exit 0
+              fi
+              sleep 5
+            done
+          done
+          echo "pre-fetch failed (not fatal): the tests will fetch the jar themselves"
+
       - name: Unit and screenshot tests
         id: tests
         run: |

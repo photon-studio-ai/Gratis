@@ -77,6 +77,13 @@ android {
                 // Roborazzi is a JVM renderer: it compares what Robolectric drew. The record flag comes from
                 // Gradle (-Proborazzi.test.record=true) so CI decides, not the code.
                 test.systemProperty("roborazzi.test.record", providers.gradleProperty("roborazzi.test.record").getOrElse("false"))
+                // Robolectric downloads android-all-instrumented at TEST time from Maven Central. Run
+                // 51328683878 got HTTP 429 from repo1.maven.org and all 224 Robolectric tests failed before
+                // their code ran. Point it at the canonical host instead (env override allowed).
+                test.systemProperty(
+                    "robolectric.dependency.repo.url",
+                    System.getenv("ROBOLECTRIC_REPO_URL") ?: "https://repo.maven.apache.org/maven2",
+                )
             }
         }
     }

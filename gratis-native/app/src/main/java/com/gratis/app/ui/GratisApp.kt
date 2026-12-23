@@ -1314,14 +1314,19 @@ internal fun ChatHeader(
                         Box(
                             modifier = Modifier
                                 .size(halfDp, circleDp)
-                                // ITEM 4: on send the ghost dims to 40 %; the ghost has no click action
-                                // in this app, so it also cannot be tapped while sending.
-                                .graphicsLayer { alpha = ghostAlpha }
                                 .background(ChatTopBarFill, rightShape)
                                 .testTag("chat_top_ghost"),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Canvas(Modifier.size(glyphDp).testTag("chat_top_ghost_glyph")) {
+                            // ITEM 4: on send the GHOST GLYPH dims to 40 % (the pill behind it stays
+                            // #2E2E2E, as the owner's reference shows); the ghost has no click action in
+                            // this app, so it also cannot be tapped while sending.
+                            Canvas(
+                                Modifier
+                                    .size(glyphDp)
+                                    .graphicsLayer { alpha = ghostAlpha }
+                                    .testTag("chat_top_ghost_glyph")
+                            ) {
                                 // D (2026-12-23): our own ghost in the owner's 50 px box: a 5 px rounded
                                 // white stroke, a domed head, two small eyes, and a WAVY bottom.
                                 val s = size.width / GratisShellSpec.TopBarGlyphPx
