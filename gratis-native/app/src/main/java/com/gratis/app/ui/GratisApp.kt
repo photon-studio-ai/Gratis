@@ -1258,21 +1258,24 @@ internal fun ChatHeader(
         ) {
             AnimatedContent(
                 targetState = messageMode,
+                // AnimatedContent's `togetherWith` is EnterTransition (the INCOMING pill) on the left
+                // and ExitTransition (the outgoing one) on the right - the opposite order of
+                // AnimatedVisibility. The incoming new-chat+dots fades and grows in AFTER the outgoing
+                // search+ghost has faded for 150 ms (on the animation clock, so the test can drive it).
                 transitionSpec = {
-                    (fadeOut(tween(durationMillis = CHAT_HEADER_FADE_MS)) +
-                        scaleOut(tween(durationMillis = CHAT_HEADER_FADE_MS), targetScale = 0.92f)) togetherWith
-                        (fadeIn(
-                            tween(
-                                durationMillis = CHAT_HEADER_FADE_MS,
-                                delayMillis = CHAT_HEADER_FADE_MS,
-                            )
-                        ) + scaleIn(
-                            tween(
-                                durationMillis = CHAT_HEADER_FADE_MS,
-                                delayMillis = CHAT_HEADER_FADE_MS,
-                            ),
-                            initialScale = CHAT_HEADER_GROW_FROM,
-                        ))
+                    (fadeIn(
+                        tween(
+                            durationMillis = CHAT_HEADER_FADE_MS,
+                            delayMillis = CHAT_HEADER_FADE_MS,
+                        )
+                    ) + scaleIn(
+                        tween(
+                            durationMillis = CHAT_HEADER_FADE_MS,
+                            delayMillis = CHAT_HEADER_FADE_MS,
+                        ),
+                        initialScale = CHAT_HEADER_GROW_FROM,
+                    )) togetherWith (fadeOut(tween(durationMillis = CHAT_HEADER_FADE_MS)) +
+                        scaleOut(tween(durationMillis = CHAT_HEADER_FADE_MS), targetScale = 0.92f))
                 },
                 label = "chat header pill",
             ) { message ->
