@@ -12,6 +12,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.gratis.app.data.ChatRepository
 import com.gratis.app.ui.GratisApp
 import com.gratis.app.ui.theme.GratisTheme
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -43,7 +44,26 @@ class HeaderUiTest {
         // (the compose test clock advances only while the test drives it).
         compose.mainClock.advanceTimeBy(900)
         compose.waitForIdle()
-        compose.onNodeWithTag("header_new_chat").assertIsDisplayed()
+        val diagNode = compose.onNodeWithTag("header_new_chat").fetchSemanticsNode()
+        val decorRect = android.graphics.Rect()
+        val decorVisible = compose.activity.window.decorView.getGlobalVisibleRect(decorRect)
+        val contentView = compose.activity.findViewById<android.view.View>(android.R.id.content)
+        val composeView = (contentView as? android.view.ViewGroup)?.getChildAt(0)
+        val viewLoc = intArrayOf(0, 0)
+        composeView?.getLocationInWindow(viewLoc)
+        val viewRect = android.graphics.Rect()
+        val viewVisible = composeView?.getGlobalVisibleRect(viewRect) ?: false
+        assertTrue(
+            "DIAG header_new_chat: boundsInRoot=${diagNode.boundsInRoot} boundsInWindow=${diagNode.boundsInWindow} " +
+                "placed=${diagNode.layoutInfo.isPlaced} parentPlaced=${diagNode.layoutInfo.parentInfo?.isPlaced} " +
+                "viewClass=${composeView?.javaClass?.name} viewSize=${composeView?.width}x${composeView?.height} " +
+                "viewLoc=${viewLoc.toList()} viewVisible=$viewVisible viewRect=$viewRect " +
+                "decorVisible=$decorVisible decorRect=$decorRect " +
+                "decorSize=${compose.activity.window.decorView.width}x${compose.activity.window.decorView.height} " +
+                "windowVisible=${composeView?.windowVisibility} visibility=${composeView?.visibility} " +
+                "attached=${composeView?.isAttachedToWindow} focus=${composeView?.hasWindowFocus()}",
+            false
+        )
     }
 
     @Test

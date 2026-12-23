@@ -27,6 +27,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.performSemanticsAction
@@ -93,6 +94,12 @@ class ChatHeaderFlowUiTest {
         val file = File(compose.activity.cacheDir, "header-flow-$tag-${headerFlowShot++}.png")
         compose.onNodeWithTag(tag, useUnmergedTree = true).captureRoboImage(file.absolutePath)
         return requireNotNull(BitmapFactory.decodeFile(file.absolutePath)) { "capture was not written" }
+    }
+
+    private fun captureRoot(): Bitmap {
+        val file = File(compose.activity.cacheDir, "header-flow-root-${headerFlowShot++}.png")
+        compose.onRoot().captureRoboImage(file.absolutePath)
+        return requireNotNull(BitmapFactory.decodeFile(file.absolutePath)) { "root capture was not written" }
     }
 
     private fun luma(bmp: Bitmap, x: Int, y: Int): Int {
@@ -218,14 +225,22 @@ class ChatHeaderFlowUiTest {
         )
 
         compose.runOnUiThread { phase.value = ChatHeaderPhase.MESSAGE }
+        // ONE frame first: the recomposition happens on it and the AnimatedContent transition starts.
+        // (advanceTimeBy alone jumped straight to its end when no frame was pending yet, which is why the
+        //  earlier reading at 90 ms was still the untouched pill.)
+        compose.mainClock.advanceTimeByFrame()
         // ~160 ms in: the outgoing search+ghost has faded out and the incoming pill has only just begun
         // its DELAYED 150 ms fade+grow, so nothing in the pill is fully visible.
         compose.mainClock.advanceTimeBy(160)
         val mid = capture("chat_top_pill")
         val midMax = maxLuma(mid, 0, 250, 0, 119)
+        val stateDiag = "phase=${phase.value} newChatNodes=" +
+            compose.onAllNodesWithTag("header_new_chat", useUnmergedTree = true).fetchSemanticsNodes().size +
+            " searchNodes=" + compose.onAllNodesWithTag("chat_top_search", useUnmergedTree = true).fetchSemanticsNodes().size +
+            " ghostNodes=" + compose.onAllNodesWithTag("chat_top_ghost", useUnmergedTree = true).fetchSemanticsNodes().size
         assertTrue(
             "at ~160 ms nothing may be fully visible (outgoing fading out, incoming not yet in): " +
-                "brightest $midMax",
+                "brightest $midMax ($stateDiag)",
             midMax in 35..180
         )
         // The title: still invisible (its 300 ms delay has not passed).
@@ -299,7 +314,16 @@ class ChatHeaderFlowUiTest {
         val half = capture("screen_title")
         val leftInk = brightCount(half, 0, half.width / 3, 0, half.height)
         val rightInk = brightCount(half, half.width * 2 / 3, half.width, 0, half.height)
-        assertTrue("at progress 0.5 the LEFT of the title must be in (ink $leftInk)", leftInk >= 15)
+        val wholeInk = brightCount(half, 0, half.width, 0, half.height)
+        val rootHalf = captureRoot()
+        val rootLeftInk = brightCount(rootHalf, 0, rootHalf.width / 3, 0, 80)
+        assertTrue(
+            "at progress 0.5 the LEFT of the title must be in (ink $leftInk; whole node ink $wholeInk; " +
+                "max luma ${maxLuma(half, 0, half.width, 0, half.height)}; node ${half.width}x${half.height}; " +
+                "root ${rootHalf.width}x${rootHalf.height} ink in the left third rows 0..80 = $rootLeftInk; " +
+                "progress=${progress.value})",
+            leftInk >= 15
+        )
         assertEquals("at progress 0.5 the RIGHT of the title must not be in yet", 0, rightInk)
         compose.runOnUiThread { progress.value = 1f }
         compose.waitForIdle()

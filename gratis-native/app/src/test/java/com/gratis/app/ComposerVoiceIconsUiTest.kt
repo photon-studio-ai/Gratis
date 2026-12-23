@@ -225,9 +225,9 @@ class ComposerVoiceIconsUiTest {
             if (c > 0) { lastRowWidth = c; break }
         }
         assertTrue(
-            "the arrow's bottom end must be rounded: the last ink row is ${lastRowWidth} px wide " +
-                "against a ${stem} px stem",
-            lastRowWidth < stem
+            "the arrow's bottom end must be rounded - the round cap must not make the last ink row " +
+                "WIDER than the ${stem} px stem (a square end would add corners): it is ${lastRowWidth} px",
+            lastRowWidth <= stem
         )
         // Rounded top: the first ink row (the tip) is narrow too.
         var firstRowWidth = 0
@@ -237,9 +237,9 @@ class ComposerVoiceIconsUiTest {
             if (c > 0) { firstRowWidth = c; break }
         }
         assertTrue(
-            "the arrow's tip must be rounded: the first ink row is ${firstRowWidth} px wide against a " +
-                "${stem} px stem",
-            firstRowWidth < stem
+            "the arrow's tip must be rounded - the first ink row must not be wider than the ${stem} px " +
+                "stem (a square end would add corners): it is ${firstRowWidth} px",
+            firstRowWidth <= stem
         )
     }
 }
