@@ -1130,3 +1130,51 @@ their glyph top at 60 px, and the three circles 99 px with 28 px clearances.
 - item 12 corner radius 28.9 dp closed -> 24.4 dp open, animated with q — DONE `8bc1f39` (CI 50590783453)
 - item 1 greeting constants (first pass) — DONE `27a158e` (CI 50589899852); the owner's newer numbers in
   item 1 above supersede the idle/travel values and are re-done in their own commit.
+
+
+## ROUND A-E (owner's recording Screenrecorder-2026-12-23-00-23-10-835) — STEP 0: THE CAUSES, BEFORE ANY FIX
+
+The owner's recording (1080x2400, 30 fps, 443 frames, extracted to `study/rec-1223/all/`) was measured
+frame by frame: closed logo ink top **933/934 px**, open **543 px** (owner says 980 / 590); closed box
+outline 2155..2309 (owner says now 2014..2168); top band 0..269 px is #0A0A0A and the page below is
+#171717/#191919 (owner wants #181818 with a 65 px rounded top); status bar 0..93.5 px = 34 dp, band top
+110 px, page top 269.5 px = **270** = status bar 34 + 6 dp shift + 58 dp PanelTopInset: the owner's y=270 is
+the existing shell panel line, only the CHAT screen's own #191919 was painted over it.
+
+**A. THE ONE-STEP JUMP — CAUSE (file and line).** `ChatScreen.kt:1388-1395` (`greetingMoveSpec`) puts the
+FRACTIONS `0.30 / 0.75 / 0.94 / 1.00` (from `GREETING_MOVE_STOP_FRACTION`, `ChatScreen.kt:1367`) into
+`keyframes { ... at 41 / 82 / 124 / 165 }` as **absolute animation values** (`0.30f at 41`), not as
+fractions of the distance. Compose keyframes interpolate the VALUE towards those numbers, while the
+`Animatable` being driven (`ChatScreen.kt:534-537`) holds an OFFSET in px (about -390) with target -390:
+so the animation travels only to 1.0 px and its first keyframe `0f at 0` snaps a closing logo to 0 on the
+first frame; the real move to the target happens in one step when the animation ends or is retargeted.
+That is the G2 change itself (`greetingMoveSpec`, `ChatScreen.kt:535-537`, `1388-1395`). The fix: build
+absolute keyframes from `(start, target, fraction)`, and on keyboard open/close drive the logo with the
+box's own clocks (open: the owner's 8 frames 17/51/71/86/93/96/98/100 % one per 41.7 ms; close: the box's
+CLOSE_Q clock 0/42/83/124/165/206/247/330/412 ms); line-count changes keep the G2 stops 41/82/124/165.
+
+**B. THE 46-47 px ERROR — CAUSE (file and line).** `ChatScreen.kt:1359-1360` (`GREETING_IDLE_EXTRA_PAD_DP`)
+computes `980 - 844 - 48.21 = 87.79 px` and assumes the unchanged helper's 844 px is a BOX top. It is not:
+`greetingTopPadDp` places the block at `(GREETING_IDLE_LOGO_DP - trim + extraPad)` = (844/2.7 - 23 +
+31.925) dp = 321.52 dp x 2.75 = 884.2 px of BOX top, so the ink lands at 884.2 + 48.21 = 932.4 px — the
+recording's 933/934. The 47.6 px the old note called "the phone's measured block offset" was never applied.
+The fix: put the BOX top on 980 - 48.21 = 931.79 px = 338.833 dp exactly, i.e. `extraPad = 338.833 -
+(844/2.7 - 23) = 49.240 dp`; then the ink is 980, and the open target is 980 - 390 = 590 (same travel).
+
+**C. TOP FRAME.** The chat screen paints its own #191919 over the shell band and panel (`ChatScreen.kt:491`,
+`.background(Color(0xFF191919))`). E's fix draws, in the chat screen only: #0A0A0A from y=0 to
+PanelTopInsetDp (270 px on the phone), #181818 below with 65 px top radius and a faint 1 px edge; the
+header buttons keep their band (52 dp) and their position.
+
+**D. ICONS.** The search glyph measured 66x66 px and its stroke 6.6 px in the recording; the ghost 51x59
+with no wavy bottom. Owner: about 50 px, 5 px rounded white stroke, ghost has a wavy bottom; drawn by us.
+
+**E. BOTTOM BAR.** Closed box now rests on y 2014..2168: the resting lift from the screen bottom is
+232 px = 84.36 dp; with the composer's own 45 px navigation padding the page gap closed is 187 px and the
+live rule is `ime<=0 -> 232-nav`, else `max(46, 232-nav-ime)` (continuous, so the box never jumps when the
+keyboard rises). The bar lives in the 232 px below the box: pill 182x121 px at x 125..307, y 2218..2339,
+#292929; 4 icons 57 px centred x 216/432/648/864, y 2279; Chats #EEEEEE, others #808080; taps open the
+same destinations as the drawer rows; slides down with the keyboard by `max(ime-nav,0)` and is off-screen
+while it is open. **Tests that change only their expected values (listed per commit):**
+`ComposerOpenGapUiTest` closed gap (46 px -> 232 px = 84.36 dp, the owner's new resting place);
+`GreetingLogoTest`'s idle placement equation (844 + pad -> box top 931.79 px); plus the new tests per item.
