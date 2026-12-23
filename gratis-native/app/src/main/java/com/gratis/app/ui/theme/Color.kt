@@ -60,6 +60,10 @@ object GratisPalette {
     // where the older 05 reference's bubble is grey #2C2C2A. This is a real design change between the
     // two picture sets, not a measurement artifact: both were sampled the same way.
     val UserBubbleV2 = Color(0xFF17293B)
+    // ITEM 6 (owner, 2026-12-23): the user's own bubble is DARK BLUE #1C2B40 on the chat page. The
+    // owner gave the exact hex; the recording (study/rec-1223 round 2) measures the bubble fill at the
+    // same blue after H.264 shifts it two levels. Used for the user bubble on the chat screen.
+    val UserBubbleBlue = Color(0xFF1C2B40)
     // C4, owner's correction: the first value here (#918F8A) was the MEDIAN of the reference glyph
     // pixels, which a JPEG drags dark; the owner read the same glyphs lighter. The two values below are
     // the owner's numbers and the median measured on 05 for the same rows agrees to within 3 units.
@@ -78,6 +82,14 @@ object GratisPalette {
     val ChatsSearchFill = Color(0xFF1A1A18)
     val ChatsSearchBorder = Color(0xFF484848)
     val ChatsSearchInk = Color(0xFF84847F)
+
+    /**
+     * ITEM 3 (owner, 2026-12-23): "Gesture area #181818, not #0A0A0A." The system navigation bar was
+     * painted with ShellDark (#0A0A0A, the status bar's colour), so the gesture strip under the page
+     * read #0A0A0A. It is handed the PAGE colour instead: PanelDark #181818 in the dark theme and
+     * PageLight in the light one. MainActivity passes this to enableEdgeToEdge's navigationBarStyle.
+     */
+    fun navigationBarColour(dark: Boolean): Color = if (dark) PanelDark else PageLight
     val ChatRowNoteInk = Color(0xFF93928E)
 
     // Screens 22 and 24, measured in study/measure/projects-artifacts.md: the empty-state body text and

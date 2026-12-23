@@ -329,14 +329,21 @@ internal fun composerPageBottomGapDp(open: Boolean): Float =
  * passes it (232 - nav - ime), and only then rises with the keyboard. The rule is continuous for every
  * ime, so the first keyboard frame cannot jump the box.
  */
-internal fun composerPageBottomGapPx(imePx: Int, navPx: Int): Float {
+internal fun composerPageBottomGapPx(imePx: Int, navPx: Int, dockShown: Boolean = true): Float {
+    // ITEM 3 (owner, 2026-12-23): THE BAR IS ONLY ON THE EMPTY NEW CHAT. The 232 px resting lift exists
+    // to make room for that bar; a chat WITH messages has no bar, and the owner's reference then rests
+    // the small box at 2157..2310 px (the old 46 px gap above the gesture bar). So when no bar is shown
+    // the gap is the plain 46 px the open card always used, and the box's bottom is 2400 - 46 - nav =
+    // 2310 px on the phone (nav 44), matching the reference's 2310. With the bar shown the rule is the
+    // unchanged E rule: 232 - nav closed, continuous as the keyboard rises.
+    if (!dockShown) return COMPOSER_OPEN_BOTTOM_GAP_PX
     val resting = COMPOSER_RESTING_LIFT_PX - navPx
     return if (imePx <= 0) resting else maxOf(COMPOSER_OPEN_BOTTOM_GAP_PX, resting - imePx)
 }
 
 /** The live rule above, in dp for the page's padding. */
-internal fun composerPageBottomGapDpFor(imePx: Int, navPx: Int): Float =
-    composerDpFromPx(composerPageBottomGapPx(imePx, navPx))
+internal fun composerPageBottomGapDpFor(imePx: Int, navPx: Int, dockShown: Boolean = true): Float =
+    composerDpFromPx(composerPageBottomGapPx(imePx, navPx, dockShown))
 
 /**
  * E: THE DOCK'S SLIDE. The dock moves down with the keyboard by exactly the lift the box gets

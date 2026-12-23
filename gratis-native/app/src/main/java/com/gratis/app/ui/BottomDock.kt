@@ -1,19 +1,30 @@
 // E (owner's order, 2026-12-23): THE BOTTOM BAR UNDER THE RESTING COMPOSER BOX.
 //
 // The owner's px on his 1080x2400 phone (all measured from the screen's top-left):
-//   - the closed box outline now rests on y 2014..2168 (was 2155..2309), so the dock's own top is 2168
-//     and it is 2400 - 2168 = 232 px tall (COMPOSER_RESTING_LIFT_PX);
+//   - the closed box outline rests on y 2014..2168 in the EMPTY chat (so the dock's own top is 2168 and
+//     it is 2400 - 2168 = 232 px tall, COMPOSER_RESTING_LIFT_PX);
 //   - four icons, about 57 px, centred at x 216, 432, 648, 864 and y 2279: Chats, Projects, Code, Artifacts;
 //   - Chats selected: a pill x 125..307, y 2218..2339 (182 x 121 px), fill #292929, icon #EEEEEE;
 //     the other three icons are #808080;
 //   - each icon opens what the same side-menu (drawer) row opens: chats -> CHATS, projects -> PROJECTS,
 //     code -> CODE, artifacts -> ARTIFACTS.
-// The bar lives in the chat screen only, below the composer. It slides down with the keyboard by the
-// same lift the box gets (composerDockLiftPx): 0 while the keyboard is closed, 787 px at the owner's
-// 832 px keyboard, which puts its top at 2955 px - wholly off the 2400 px screen, hidden.
-// The gesture area stays the page's own #181818 (the page is drawn behind it by ChatScreen).
+//
+// ROUND 2 ITEM 3 (owner, 2026-12-23): "Draw all icons yourself" and these four shapes:
+//   Chats      two overlapping FILLED chat bubbles (the front one cut out of the back one by a gap)
+//   Projects   an open box (a tapered tray with its rim drawn) with two short lines stacked above
+//   Code       a rounded square outline with < > inside
+//   Artifacts  two overlapping, slightly tilted cards (rounded outlines)
+// All four are Canvas drawings in this file - no drawable resource, no Material icon. The ink SIZES and
+// CENTRES are the owner's unchanged numbers (about 57 px, x 216/432/648/864, y 2279).
+//
+// The bar is shown ONLY on an empty new chat (ChatScreen passes `showDock`); a chat with messages has no
+// bar. The dock slides down with the keyboard by composerDockLiftPx: 0 while closed, 787 px at the
+// owner's 832 px keyboard, putting its top at 2955 px - wholly off the 2400 px screen. The gesture area
+// is the page's own #181818 (the page is drawn behind the dock by ChatScreen, and MainActivity hands the
+// system navigation bar the same #181818).
 package com.gratis.app.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -24,14 +35,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -42,9 +60,9 @@ object DockSpec {
     /** Centre x of the four icons: 216, 432, 648, 864 -> one pitch of 216 px, the row 864 px wide. */
     const val FirstCentrePx = 216f
     const val PitchPx = 216f
-    /** "About 57 px": the drawables' ink spans 20 of their 24-unit viewport, so 24.5 dp paints 56.2 px. */
+    /** "About 57 px": each icon is its own Canvas drawing in a 57 px (20.727 dp) square box. */
     const val IconPx = 57f
-    const val IconBoxDp = 24.5f
+    val IconBoxDp: Float = composerDpFromPx(IconPx)
     /** Chats' selected pill: x 125..307, y 2218..2339 on the screen -> 182 x 121 px. */
     const val PillWidthPx = 182f
     const val PillHeightPx = 121f
@@ -55,6 +73,8 @@ object DockSpec {
     const val HeightPx = 232f
     /** Icon centre y measured from the dock's own top: 2279 - 2168 = 111 px. */
     const val IconCentreFromDockTopPx = 111f
+    /** The icon box's top: centre 111 minus half the 57 px box = 82.5 px from the dock's top. */
+    const val IconTopFromDockTopPx = IconCentreFromDockTopPx - IconPx / 2f
     /** Pill top measured from the dock's own top: 2218 - 2168 = 50 px. */
     const val PillTopFromDockTopPx = 50f
     /** The four rows in the owner's order, with the same destinations the drawer rows open. */
@@ -64,12 +84,125 @@ object DockSpec {
         "code" to "Code",
         "artifacts" to "Artifacts",
     )
+}
 
-    internal fun iconRes(key: String): Int = when (key) {
-        "chats" -> com.gratis.app.R.drawable.ic_chat
-        "projects" -> com.gratis.app.R.drawable.ic_projects
-        "code" -> com.gratis.app.R.drawable.ic_code
-        else -> com.gratis.app.R.drawable.ic_artifacts
+/**
+ * ITEM 3: ONE ICON, DRAWN BY US in a 57 x 57 px square. [tint] is the owner's #EEEEEE (selected) or
+ * #808080; [cut] is what sits behind the icon (the pill #292929 when selected, the page #181818
+ * otherwise) and is used for the gap between the Chats icon's two overlapping bubbles.
+ */
+internal fun DrawScope.drawDockIcon(key: String, tint: Color, cut: Color) {
+    // Every coordinate below is in the owner's 57 px square, so the whole drawing scales with density.
+    val s = size.width / 57f
+    val stroke = 4f * s
+    when (key) {
+        "chats" -> {
+            // TWO OVERLAPPING FILLED CHAT BUBBLES. The big bubble sits up-left with a tail at its
+            // bottom-left; the small one sits in front, down-right. A 4 px cut of the background colour
+            // around the small bubble is what separates the two fills, exactly as in the reference.
+            drawRoundRect(
+                color = tint,
+                topLeft = Offset(1f * s, 1f * s),
+                size = Size(40f * s, 38f * s),
+                cornerRadius = CornerRadius(16f * s, 16f * s),
+            )
+            val tail = Path().apply {
+                moveTo(9f * s, 31f * s)
+                lineTo(1f * s, 52f * s)
+                lineTo(21f * s, 38f * s)
+                close()
+            }
+            drawPath(tail, tint)
+            // The cut: the small bubble's outline inflated by 4 px, in the background colour.
+            drawRoundRect(
+                color = cut,
+                topLeft = Offset(25f * s, 19f * s),
+                size = Size(38f * s, 38f * s),
+                cornerRadius = CornerRadius(16f * s, 16f * s),
+            )
+            drawRoundRect(
+                color = tint,
+                topLeft = Offset(30f * s, 24f * s),
+                size = Size(26f * s, 26f * s),
+                cornerRadius = CornerRadius(12f * s, 12f * s),
+            )
+        }
+        "projects" -> {
+            // TWO SHORT STACKED LINES above an OPEN BOX: the top line is the shorter (26 px), the second
+            // line longer (40 px), then a tapered tray 50 px wide at the rim and 40 px at the base,
+            // 31 px tall, drawn as a 4 px rounded outline with its top rim closed.
+            drawRoundRect(
+                color = tint,
+                topLeft = Offset(15.5f * s, 1f * s),
+                size = Size(26f * s, 4f * s),
+                cornerRadius = CornerRadius(2f * s, 2f * s),
+            )
+            drawRoundRect(
+                color = tint,
+                topLeft = Offset(8.5f * s, 11f * s),
+                size = Size(40f * s, 4f * s),
+                cornerRadius = CornerRadius(2f * s, 2f * s),
+            )
+            val box = Path().apply {
+                moveTo(7f * s, 21f * s)
+                lineTo(50f * s, 21f * s)
+                lineTo(46f * s, 52f * s)
+                lineTo(11f * s, 52f * s)
+                close()
+            }
+            drawPath(
+                box,
+                tint,
+                style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+            )
+        }
+        "code" -> {
+            // A ROUNDED SQUARE OUTLINE WITH < > INSIDE: 49 px square, corner radius 11 px, 4 px stroke;
+            // two chevrons, each 9 px wide and 16 px tall, 4 px stroke with rounded ends.
+            drawRoundRect(
+                color = tint,
+                topLeft = Offset(4f * s, 4f * s),
+                size = Size(49f * s, 49f * s),
+                cornerRadius = CornerRadius(11f * s, 11f * s),
+                style = Stroke(width = stroke),
+            )
+            val left = Path().apply {
+                moveTo(24f * s, 20f * s)
+                lineTo(15f * s, 28.5f * s)
+                lineTo(24f * s, 37f * s)
+            }
+            val right = Path().apply {
+                moveTo(33f * s, 20f * s)
+                lineTo(42f * s, 28.5f * s)
+                lineTo(33f * s, 37f * s)
+            }
+            drawPath(left, tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(right, tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+        else -> {
+            // TWO OVERLAPPING, SLIGHTLY TILTED CARDS: the back card up-right tilted +10 degrees clockwise,
+            // the front card down-left tilted 8 degrees the other way; each 28 x 36 px, corner radius
+            // 7 px, 4 px outline. The pivots are the cards' own centres, so the tilt is about the card
+            // itself; the ink stays inside the 57 px box (x 0.6..56, y 0.8..56).
+            rotate(degrees = 10f, pivot = Offset(39f * s, 21f * s)) {
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(25f * s, 3f * s),
+                    size = Size(28f * s, 36f * s),
+                    cornerRadius = CornerRadius(7f * s, 7f * s),
+                    style = Stroke(width = stroke),
+                )
+            }
+            rotate(degrees = -8f, pivot = Offset(17f * s, 36f * s)) {
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(3f * s, 18f * s),
+                    size = Size(28f * s, 36f * s),
+                    cornerRadius = CornerRadius(7f * s, 7f * s),
+                    style = Stroke(width = stroke),
+                )
+            }
+        }
     }
 }
 
@@ -90,8 +223,7 @@ internal fun ChatBottomDock(
     val pillHeightDp = composerDpFromPx(DockSpec.PillHeightPx).dp
     val pillRadiusDp = composerDpFromPx(DockSpec.PillHeightPx / 2f).dp
     val pillTopDp = composerDpFromPx(DockSpec.PillTopFromDockTopPx).dp
-    // The icon BOX is centred on the owner's y 2279: its top = 111 px - half the box (24.5 dp / 2).
-    val iconTopDp = composerDpFromPx(DockSpec.IconCentreFromDockTopPx).dp - DockSpec.IconBoxDp.dp / 2
+    val iconTopDp = composerDpFromPx(DockSpec.IconTopFromDockTopPx).dp
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -126,15 +258,20 @@ internal fun ChatBottomDock(
                                 .testTag("dock_pill_$key")
                         )
                     }
-                    Icon(
-                        painter = painterResource(DockSpec.iconRes(key)),
-                        contentDescription = null,
-                        tint = if (active) DockSpec.SelectedInk else DockSpec.OtherInk,
+                    // ITEM 3: our own icon. The cut colour follows what is really behind it: the pill
+                    // when this row is selected, the page (#181818) otherwise.
+                    Canvas(
                         modifier = Modifier
                             .padding(top = iconTopDp)
                             .size(DockSpec.IconBoxDp.dp)
                             .testTag("dock_icon_$key")
-                    )
+                    ) {
+                        drawDockIcon(
+                            key = key,
+                            tint = if (active) DockSpec.SelectedInk else DockSpec.OtherInk,
+                            cut = if (active) DockSpec.PillFill else ChatPageFill,
+                        )
+                    }
                 }
             }
         }

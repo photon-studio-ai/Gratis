@@ -178,6 +178,10 @@ fun ChatScreen(
     val agent = remember(context, provider) { NativeAgentLoop(provider, WorkspaceToolExecutor(WorkspaceStore(context), AgentPermissions(NativePreferences(context)))) }
     val preferences = remember(context) { NativePreferences(context) }
     val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    // Item 5 (owner, 2026-12-23): SENDING closes the keyboard. Clearing the text field's focus is what
+    // hides the IME (the field's input session ends), so the box rests on its small size while the reply
+    // streams and the keyboard can never sit under the "Sending..." box.
+    val focusManager = LocalFocusManager.current
     // E (2026-12-23): the live insets in px that the page's bottom gap and the dock's slide are read
     // from, every frame - the resting box and the dock are positioned by these, not by a boolean.
     val imeNowPx = WindowInsets.ime.getBottom(g1Density)
@@ -195,6 +199,14 @@ fun ChatScreen(
     var attachmentImage by remember { mutableStateOf<ByteArray?>(null) }
     var attachmentImageMime by remember { mutableStateOf<String?>(null) }
     var streaming by remember { mutableStateOf(false) }
+    // Item 3 (owner, 2026-12-23): THE BOTTOM BAR IS ONLY FOR THE EMPTY NEW CHAT. The moment a chat holds
+    // any message (the user's own message included - so while sending and after the reply) the bar is
+    // gone, and the page's own bottom gap falls back to the old resting 46 px so the small box sits at
+    // 2157..2310 like the reference.
+    val showDock = messages.isEmpty() && !streaming
+    LaunchedEffect(streaming) {
+        if (streaming) focusManager.clearFocus(force = true)
+    }
     var request by remember { mutableStateOf<AgentRun?>(null) }
     var approvalMessage by remember { mutableStateOf("") }
     var approvalAction by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
@@ -588,7 +600,7 @@ fun ChatScreen(
             // (16.73 dp, his rounded 17.0 dp); the closed one is untouched.
             // E: the resting box now sits on y 2168 above the bottom dock; the live rule keeps the open
             // card exactly where it was (46 px + keyboard) and is continuous as the keyboard rises.
-            .padding(top = 0.dp, bottom = composerPageBottomGapDpFor(imeNowPx, navNowPx).dp)
+            .padding(top = 0.dp, bottom = composerPageBottomGapDpFor(imeNowPx, navNowPx, showDock).dp)
             .testTag("home_root"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -962,14 +974,16 @@ fun ChatScreen(
     // E (2026-12-23): THE BOTTOM DOCK. It sits in the 232 px below the resting box (its top is the box's
     // bottom, 2168 px), slides down with the keyboard by the box's own lift and is off-screen while the
     // keyboard is open. "Chats" is the selected row on the chat screen.
-    val dockLiftPx = composerDockLiftPx(imeNowPx, navNowPx)
-    ChatBottomDock(
-        selected = "chats",
-        onSelect = onOpenDestination,
-        modifier = Modifier
-            .align(androidx.compose.ui.Alignment.BottomCenter)
-            .graphicsLayer { translationY = dockLiftPx },
-    )
+    if (showDock) {
+        val dockLiftPx = composerDockLiftPx(imeNowPx, navNowPx)
+        ChatBottomDock(
+            selected = "chats",
+            onSelect = onOpenDestination,
+            modifier = Modifier
+                .align(androidx.compose.ui.Alignment.BottomCenter)
+                .graphicsLayer { translationY = dockLiftPx },
+        )
+    }
     }
 }
 

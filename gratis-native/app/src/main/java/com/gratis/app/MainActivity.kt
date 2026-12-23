@@ -51,6 +51,11 @@ class MainActivity : ComponentActivity() {
                     // (#0B0B0B), which is the "chat colour, black, chat colour again" band he reported.
                     // Painting the system bars with the SHELL colour makes the whole top one band.
                     val colour = if (nowDark) GratisPalette.ShellDark else GratisPalette.PageLight
+                    // ITEM 3 (owner, 2026-12-23): the gesture area is the PAGE colour (#181818 in the
+                    // dark theme), NOT the #0A0A0A of the status bar. The navigation bar used to be
+                    // handed the same ShellDark as the status bar, which is exactly what he measured
+                    // under the bottom bar. The status bar keeps #0A0A0A.
+                    val navColour = GratisPalette.navigationBarColour(nowDark)
                     enableEdgeToEdge(
                         statusBarStyle = if (nowDark) {
                             SystemBarStyle.dark(colour.toArgb())
@@ -58,9 +63,9 @@ class MainActivity : ComponentActivity() {
                             SystemBarStyle.light(colour.toArgb(), colour.toArgb())
                         },
                         navigationBarStyle = if (nowDark) {
-                            SystemBarStyle.dark(colour.toArgb())
+                            SystemBarStyle.dark(navColour.toArgb())
                         } else {
-                            SystemBarStyle.light(colour.toArgb(), colour.toArgb())
+                            SystemBarStyle.light(navColour.toArgb(), navColour.toArgb())
                         }
                     )
                 }
