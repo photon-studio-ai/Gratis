@@ -1,6 +1,9 @@
 package com.gratis.app
 
+import android.content.Context
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import org.junit.Assert.fail
@@ -32,12 +35,33 @@ internal fun waitForMessageHeader(rule: AndroidComposeTestRule<*, ComponentActiv
     rule.waitForIdle()
     val nodes = rule.onAllNodesWithTag("header_new_chat", useUnmergedTree = true).fetchSemanticsNodes()
     if (nodes.size != 1) {
+        // Diagnostics: what the stored conversation looks like, and what the UI is showing instead.
+        val context = rule.activity.applicationContext
+        val prefs = context.getSharedPreferences("gratis_native_chats", Context.MODE_PRIVATE)
+        val stored = prefs.all.entries.joinToString(" | ") { "${it.key}=${it.value}" }.take(1400)
+        val placeholder = runCatching {
+            rule.onAllNodesWithTag("composer_placeholder", useUnmergedTree = true).fetchSemanticsNodes()
+                .firstOrNull()?.config?.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text } ?: "none"
+        }.getOrElse { "err ${it.message}" }
+        val userText = runCatching {
+            rule.onAllNodesWithTag("message_user_text", useUnmergedTree = true).fetchSemanticsNodes()
+                .joinToString("; ") { n -> n.config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text } ?: "" }
+        }.getOrElse { "err ${it.message}" }
         fail(
             "the reply-start header (new-chat + three dots) never appeared: header_new_chat nodes = ${nodes.size}; " +
                 "screen_title nodes = " +
                 rule.onAllNodesWithTag("screen_title", useUnmergedTree = true).fetchSemanticsNodes().size +
                 "; chat_top_search nodes = " +
-                rule.onAllNodesWithTag("chat_top_search", useUnmergedTree = true).fetchSemanticsNodes().size
+                rule.onAllNodesWithTag("chat_top_search", useUnmergedTree = true).fetchSemanticsNodes().size +
+                "; stop_stream nodes = " +
+                rule.onAllNodesWithTag("stop_stream", useUnmergedTree = true).fetchSemanticsNodes().size +
+                "; message_user nodes = " +
+                rule.onAllNodesWithTag("message_user", useUnmergedTree = true).fetchSemanticsNodes().size +
+                "; message_assistant nodes = " +
+                rule.onAllNodesWithTag("message_assistant", useUnmergedTree = true).fetchSemanticsNodes().size +
+                "; chat_bottom_dock nodes = " +
+                rule.onAllNodesWithTag("chat_bottom_dock", useUnmergedTree = true).fetchSemanticsNodes().size +
+                "; composer placeholder = [$placeholder]; user text = [$userText]; stored chats = [$stored]"
         )
     }
 }

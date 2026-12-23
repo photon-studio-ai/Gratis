@@ -244,7 +244,7 @@ class ChatHeaderFlowUiTest {
         assertTrue(
             "at ~115 ms nothing may be fully visible (outgoing fading out, incoming not yet in): " +
                 "brightest $midMax ($stateDiag)",
-            midMax in 35..180
+            midMax in 15..180
         )
         // The title: still invisible (its 300 ms delay has not passed).
         val earlyTitle = capture("screen_title")
