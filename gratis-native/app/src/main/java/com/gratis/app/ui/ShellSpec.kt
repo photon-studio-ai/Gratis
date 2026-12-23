@@ -67,6 +67,8 @@ object GratisShellSpec {
     const val TopBarPillInnerRadiusPx = 22f
     // The two glyphs are "about 50 px tall" in the owner's words.
     const val TopBarGlyphPx = 50f
+    // D (2026-12-23): the glyphs' stroke is the owner's 5 px, round-capped, in the header's white.
+    const val TopBarGlyphStrokePx = 5f
 }
 
 // Reference 07's long-press action bar, measured in study/measure/chat-menus.md (§2 and §4). Every number

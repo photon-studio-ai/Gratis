@@ -51,6 +51,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -1213,17 +1215,25 @@ private fun EmptyChatHeader(onOpenMenu: () -> Unit) {
                     .testTag("chat_top_search"),
                 contentAlignment = Alignment.Center,
             ) {
-                Canvas(Modifier.size(circleDp * 0.62f)) {
-                    val stroke = size.minDimension * 0.09f
-                    val r = size.minDimension * 0.30f
-                    val c = Offset(size.width * 0.42f, size.height * 0.42f)
-                    drawCircle(ChatTopBarInk, radius = r, center = c, style = Stroke(width = stroke))
+                Canvas(
+                    Modifier
+                        .size(com.gratis.app.ui.composerDpFromPx(GratisShellSpec.TopBarGlyphPx).dp)
+                        .testTag("chat_top_search_glyph")
+                ) {
+                    // D (2026-12-23): drawn by us, in the owner's 50 px box, with a 5 px rounded white
+                    // stroke. The old glyph was 66 px across with a 6.6 px stroke (measured in the
+                    // recording). All geometry is relative to the 50 px box so it scales with density.
+                    val s = size.width / GratisShellSpec.TopBarGlyphPx
+                    val stroke = GratisShellSpec.TopBarGlyphStrokePx * s
+                    val c = Offset(19f * s, 19f * s)
+                    val r = 15.5f * s
+                    drawCircle(ChatTopBarInk, radius = r, center = c, style = Stroke(width = stroke, cap = StrokeCap.Round))
                     drawLine(
                         ChatTopBarInk,
-                        start = Offset(c.x + r * 0.72f, c.y + r * 0.72f),
-                        end = Offset(size.width * 0.94f, size.height * 0.94f),
+                        start = Offset(c.x + r * 0.7071f, c.y + r * 0.7071f),
+                        end = Offset(46.5f * s, 46.5f * s),
                         strokeWidth = stroke,
-                        cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                        cap = StrokeCap.Round,
                     )
                 }
             }
@@ -1240,26 +1250,42 @@ private fun EmptyChatHeader(onOpenMenu: () -> Unit) {
                     .testTag("chat_top_ghost"),
                 contentAlignment = Alignment.Center,
             ) {
-                Canvas(Modifier.size(circleDp * 0.62f)) {
-                    val stroke = size.minDimension * 0.085f
-                    val w = size.width * 0.62f
-                    val h = size.height * 0.72f
+                Canvas(
+                    Modifier
+                        .size(com.gratis.app.ui.composerDpFromPx(GratisShellSpec.TopBarGlyphPx).dp)
+                        .testTag("chat_top_ghost_glyph")
+                ) {
+                    // D (2026-12-23): our own ghost in the owner's 50 px box: a 5 px rounded white stroke,
+                    // a domed head, two small eyes, and a WAVY bottom (three waves - the old glyph had a
+                    // flat rounded bottom). All geometry is relative to the 50 px box.
+                    val s = size.width / GratisShellSpec.TopBarGlyphPx
+                    val stroke = GratisShellSpec.TopBarGlyphStrokePx * s
+                    val w = 40f * s
+                    val h = 38f * s
                     val left = (size.width - w) / 2f
-                    val top = (size.height - h) / 2f
+                    val top = 3f * s
+                    val bottom = top + h
                     val path = Path().apply {
-                        addRoundRect(
-                            androidx.compose.ui.geometry.RoundRect(
-                                left = left, top = top, right = left + w, bottom = top + h,
-                                topLeftCornerRadius = CornerRadius(w * 0.5f, h * 0.40f),
-                                topRightCornerRadius = CornerRadius(w * 0.5f, h * 0.40f),
-                                bottomLeftCornerRadius = CornerRadius(w * 0.16f),
-                                bottomRightCornerRadius = CornerRadius(w * 0.16f),
-                            )
-                        )
+                        moveTo(left, bottom)
+                        lineTo(left, top + h * 0.42f)
+                        cubicTo(left, top + h * 0.14f, left + w * 0.22f, top, left + w * 0.5f, top)
+                        cubicTo(left + w * 0.78f, top, left + w, top + h * 0.14f, left + w, top + h * 0.42f)
+                        lineTo(left + w, bottom)
+                        // THE WAVY BOTTOM: three waves from right to left (control point 11 units down
+                        // puts each crest 5.5 units below the valleys).
+                        quadTo(left + w * 0.833f, bottom + 11f * s, left + w * 0.667f, bottom)
+                        quadTo(left + w * 0.5f, bottom + 11f * s, left + w * 0.333f, bottom)
+                        quadTo(left + w * 0.167f, bottom + 11f * s, left, bottom)
+                        close()
                     }
-                    drawPath(path, ChatTopBarInk, style = Stroke(width = stroke))
-                    drawCircle(ChatTopBarInk, stroke * 0.95f, Offset(left + w * 0.33f, top + h * 0.42f))
-                    drawCircle(ChatTopBarInk, stroke * 0.95f, Offset(left + w * 0.67f, top + h * 0.42f))
+                    drawPath(
+                        path,
+                        ChatTopBarInk,
+                        style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    )
+                    // The two eyes: small filled dots, inside the body.
+                    drawCircle(ChatTopBarInk, radius = 2.5f * s, center = Offset(left + w * 0.32f, top + h * 0.38f))
+                    drawCircle(ChatTopBarInk, radius = 2.5f * s, center = Offset(left + w * 0.68f, top + h * 0.38f))
                 }
             }
         }
