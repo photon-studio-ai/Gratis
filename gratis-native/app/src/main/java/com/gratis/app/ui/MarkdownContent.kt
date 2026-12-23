@@ -34,8 +34,8 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.gratis.app.ui.theme.InterTight
 import com.gratis.app.ui.theme.JetBrainsMono
-import com.gratis.app.ui.theme.SourceSerif
 
 // THE LIST MARKER HANGS TO THE LEFT OF THE TEXT. MEASURED on
 // study/owner-2026-12-17/claude-chat.jpg (1080x2400, 2.7551 px/dp):
@@ -133,16 +133,20 @@ fun MarkdownContent(text: String, onCopyCode: (String) -> Unit = {}) {
         parseMarkdownBlocks(text).forEach { block ->
             when (block) {
                 is MarkdownBlock.Paragraph -> {
+                    // ITEM 6 (owner, 2026-12-23): "Reply text uses the app's sans font, not serif."
+                    // The reply was drawn in Source Serif (the greeting's face); it is now Inter Tight,
+                    // the app's interface sans, at the SAME measured sizes (the size/line-height
+                    // assertions in ChatBatchBTest stay unchanged). Headings keep their theme sizes.
                     val headingStyle = when (block.heading) {
-                        1 -> MaterialTheme.typography.titleLarge
-                        2 -> MaterialTheme.typography.titleMedium
-                        3, 4 -> MaterialTheme.typography.titleSmall
+                        1 -> MaterialTheme.typography.titleLarge.copy(fontFamily = InterTight)
+                        2 -> MaterialTheme.typography.titleMedium.copy(fontFamily = InterTight)
+                        3, 4 -> MaterialTheme.typography.titleSmall.copy(fontFamily = InterTight)
                         // C4: reference 05's reply lines measure 48 px = 17.42 dp of ink (a line with
                         // both ascenders and descenders) on the same 25.77 dp pitch; our 15.5 sp
                         // rendered 43 px = 15.61 dp on that pitch. 15.5 * 48 / 43 = 17.30, so the size
                         // is 17.3 sp and the line height is left alone so the pitch cannot move.
                         else -> MaterialTheme.typography.bodyLarge.copy(
-                            fontFamily = SourceSerif,
+                            fontFamily = InterTight,
                             fontSize = 17.3.sp,
                             lineHeight = 25.8.sp
                         )
@@ -158,7 +162,7 @@ fun MarkdownContent(text: String, onCopyCode: (String) -> Unit = {}) {
                         Text(
                             parseInlineMarkdown(block.text),
                             style = MaterialTheme.typography.bodyLarge.copy(
-                                fontFamily = SourceSerif, fontSize = 17.3.sp, lineHeight = 25.8.sp
+                                fontFamily = InterTight, fontSize = 17.3.sp, lineHeight = 25.8.sp
                             )
                         )
                         Text(

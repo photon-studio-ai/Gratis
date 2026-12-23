@@ -236,11 +236,13 @@ class ChatBatchBTest {
         // costs some match on the OLDER 05 screen and gains it on the newer one - stated, not hidden.
         val bitmap = captureNode("message_user")
         val fill = bitmap.getPixel(bitmap.width / 2, 4)
-        val expected = intArrayOf(0x2C, 0x2C, 0x2A)
+        // ROUND 2 ITEM 6 (owner, 2026-12-23): the user's bubble is DARK BLUE #1C2B40, not the neutral
+        // grey #2C2C2A - this one expected value is replaced by the item that changes the colour.
+        val expected = intArrayOf(0x1C, 0x2B, 0x40)
         val actual = intArrayOf((fill shr 16) and 0xFF, (fill shr 8) and 0xFF, fill and 0xFF)
         for (channel in 0..2) {
             assertTrue(
-                "bubble fill channel $channel is ${actual[channel]}, neutral grey #2C2C2A allows 6",
+                "bubble fill channel $channel is ${actual[channel]}, dark blue #1C2B40 allows 6",
                 abs(actual[channel] - expected[channel]) <= 6
             )
         }
@@ -248,19 +250,28 @@ class ChatBatchBTest {
         // Radius, measured the same way on both sides: walk down the column 3 dp inside the bubble's left
         // edge and find the first row that is filled. On the reference that row is 3.45 dp below the top
         // for an 11 dp radius, and 9.46 dp for the old 20 dp radius.
+        // ROUND 2 ITEM 6 (owner, 2026-12-23): the bubble is FULLY ROUNDED - its corner radius is half
+        // its height (a capsule, so a one-word bubble is a circle). This expected value replaces the old
+        // "<= 6.5 dp" (an 11 dp radius): at 3 dp inside the left edge a capsule of height h starts at
+        // h/2 - sqrt((h/2)^2 - (h/2 - 3)^2) dp, which for this 48 dp bubble is about 12.4 dp.
         val leftColumn = (3 * density()).roundToInt()
         var firstFilledRow = -1
         for (y in 0 until bitmap.height) {
             val pixel = bitmap.getPixel(leftColumn, y)
             val value = ((pixel shr 16 and 0xFF) + (pixel shr 8 and 0xFF) + (pixel and 0xFF)) / 3
-            if (abs(value - 44) <= 12) { firstFilledRow = y; break }
+            if (abs(value - 45) <= 14) { firstFilledRow = y; break }
         }
         assertTrue("the bubble column was never filled", firstFilledRow >= 0)
         val firstFilledRowDp = firstFilledRow / density()
+        val capsuleRadius = bubble.height / 2f
+        val capsuleArc = capsuleRadius - kotlin.math.sqrt(
+            capsuleRadius * capsuleRadius - (capsuleRadius - 3f) * (capsuleRadius - 3f)
+        )
         assertTrue(
-            "the first filled row 3 dp inside the left edge is $firstFilledRowDp dp; " +
-                "an 11 dp radius gives about 3.5 dp and the old 20 dp radius gave about 9.5 dp",
-            firstFilledRowDp <= 6.5f
+            "the first filled row 3 dp inside the left edge is $firstFilledRowDp dp; a fully rounded " +
+                "bubble of height ${bubble.height} dp starts at about $capsuleArc dp (an 11 dp radius " +
+                "would have started at about 3.5 dp)",
+            abs(firstFilledRowDp - capsuleArc) <= 2.2f
         )
 
         // And the user's words use the sans token, not the reply's serif.

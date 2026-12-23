@@ -1075,7 +1075,12 @@ private fun MessageBubble(
                 // A cap below both cuts every real message short. 352 dp is the column's own available
                 // width (392 - 16 - 16 padding - 4 - 4 reply inset), so it only stops a bubble overflowing
                 // and never narrows a short one: widthIn caps, it does not stretch.
-                .then(if (user) Modifier.widthIn(max = 352.dp) else Modifier.fillMaxWidth())
+                // ITEM 6 (owner, 2026-12-23): the user's bubble right edge is x = 1035 px, the same
+                // 16 dp inset the header's right pill uses (1080 - 44 = 1036 px, last painted column
+                // 1035). The page's own 16 dp inset is this screen's horizontal padding, so the user
+                // bubble carries NO extra end padding; the reply keeps its 4 dp reply inset. The cap is
+                // the whole 16..376 dp column (360 dp) so a full-width user bubble also ends on 1035.
+                .then(if (user) Modifier.widthIn(max = 360.dp) else Modifier.fillMaxWidth())
                 // A reply is inset 4 dp inside the screen's own 16 dp column, which puts reply TEXT at
                 // the measured 20.0 dp. But the CODE CARD inherited only the left side of that, so its
                 // fill ran x 20.0-375.7 - a 16.0 dp right inset against the reference's 20.0. MEASURED on
@@ -1094,19 +1099,20 @@ private fun MessageBubble(
                     // The same 4 dp inset is applied to BOTH sides, which is also what fixed the code
                     // card: MEASURED on 06 at three separate rows, the card fill is x 20.0-371.7, i.e.
                     // 20.0 dp on both sides.
-                    Modifier.padding(start = 4.dp, end = 4.dp)
+                    Modifier.padding(start = 4.dp, end = if (user) 0.dp else 4.dp)
                 )
                 .then(
                     if (user) {
-                        // MEASURED 2026-12-06: the v2 reference's bubble is BLUE-TINTED #17293B, and that
-                        // is a design change rather than a colour cast - the page and the code card in the
-                        // SAME picture are perfectly neutral (blue-minus-red = 0) while the bubble is +36.
-                        // NEUTRAL BUBBLE, NOT THE OLD BLUE TINT. The newest reference (the owner's own
-                        // 2026-12-17 recording of the current app) is a neutral grey interface, and the
-                        // project's palette rule allows no blue outside code blocks. This is the measured
-                        // grey the older reference also carried (#2C2C2A), so the chat reads as one palette
-                        // again while the layout is unchanged.
-                        Modifier.background(GratisPalette.UserBubble, RoundedCornerShape(11.dp))
+                        // ITEM 6 (owner, 2026-12-23): the user's own bubble is DARK BLUE #1C2B40 and
+                        // FULLY ROUNDED (a pill: the corner radius is half the bubble's height, so a
+                        // one-word bubble is a 132 px circle). See COMPOSER_DONE.md, round 2 item 6 -
+                        // the owner's own two numbers replace the old grey #2C2C2A and 11 dp radius.
+                        Modifier
+                            .defaultMinSize(
+                                minWidth = UserBubbleMinSizeDp.dp,
+                                minHeight = UserBubbleMinSizeDp.dp,
+                            )
+                            .background(GratisPalette.UserBubbleBlue, RoundedCornerShape(percent = 50))
                     } else {
                         Modifier
                     }
@@ -1121,11 +1127,14 @@ private fun MessageBubble(
                 // solved from the reference's 49.37 dp height: one line of this token occupies 18.19 dp, so
                 // 2 x 15.5 + 18.19 = 49.19 dp, and the ink then sits 18.6 dp below the top, where reference 05
                 // measures 18.96 dp.
+                // ITEM 6: the user bubble's inner padding. `defaultMinSize` (48 dp = 132 px) plus these
+                // 14.5 dp pads make a one-line bubble exactly 48 dp tall - the owner's 132 px circle -
+                // while the horizontal 12.5 dp keeps the reply's 12.5 dp text inset unchanged.
                 .padding(
                     start = if (user) 12.5.dp else 0.dp,
                     end = if (user) 12.5.dp else 0.dp,
-                    top = if (user) 15.5.dp else 0.dp,
-                    bottom = if (user) 15.5.dp else 0.dp
+                    top = if (user) 14.5.dp else 0.dp,
+                    bottom = if (user) 14.5.dp else 0.dp
                 )
                 .testTag("message_${message.role}")
         ) {
