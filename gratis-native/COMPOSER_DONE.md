@@ -1178,3 +1178,88 @@ same destinations as the drawer rows; slides down with the keyboard by `max(ime-
 while it is open. **Tests that change only their expected values (listed per commit):**
 `ComposerOpenGapUiTest` closed gap (46 px -> 232 px = 84.36 dp, the owner's new resting place);
 `GreetingLogoTest`'s idle placement equation (844 + pad -> box top 931.79 px); plus the new tests per item.
+
+
+## ROUND A-E RESULT — DONE, GREEN RUN 51290757882 (final commit `59b7eb4`)
+
+APK: `final-apk/gratis-composer-v1.5.apk` (17,447,547 bytes, from CI artifact `gratis-native-229`).
+CI: **`total=310 passed=309 failures=0 errors=0 skipped=1`** (the one skip is the long-standing @Ignore on
+BottomNavigationUiTest's old gradient test, unchanged).
+
+### COMMITS
+- `bc64dbe` STEP 0: the causes. A: `ChatScreen.kt:1388-1395` (`greetingMoveSpec`) put the FRACTIONS
+  0.30/0.75/0.94/1.00 (from `ChatScreen.kt:1367`) into `keyframes` as ABSOLUTE values while the Animatable
+  held about -390 px, so it only reached ~1 px and snapped at the end (driven from `ChatScreen.kt:535-537`).
+  B: `ChatScreen.kt:1359-1360` assumed the helper's 844 px was a BOX top; the block actually rendered at
+  (844/2.7 - 23 + 31.925) x 2.75 = 884.2 px box top, ink 932.4 px = the recording's 933/934.
+- `b49df92` A: the greeting moves on the box's clocks. Open: `GREETING_OPEN_STOP_MS` 0/42/83/125/167/208/
+  250/292/334 ms with `GREETING_OPEN_STOP_FRACTION` 0/.17/.51/.71/.86/.93/.96/.98/1 (one value per 41.7 ms);
+  close: `GREETING_CLOSE_STOP_*` = the box's CLOSE_Q 0/42/83/124/165/206/247/330/412 ms. Both written as
+  ABSOLUTE keyframes via `greetingOffsetAtFraction(start, target, fraction)` (`greetingBoxMoveSpec`), so
+  every value is a real px offset; a retarget mid-move continues from the current value. Line-count and
+  text-presence changes keep the G2 stops (41/82/124/165 ms, 0.30/0.75/0.94/1) via `greetingLineMoveSpec`.
+  `ChatScreen` classifies the cause: cardPosition moved & text unchanged -> box clock; otherwise G2.
+  Tests: new `GreetingMotionTest` (3, real Animatable + real specs under the Compose test clock: real
+  intermediate positions, no backwards step, no overshoot, target at the end, mid-move retarget) and
+  `GreetingLogoTest` +4 (open frames, close = CLOSE_Q, G2 kept, absolute-px arithmetic).
+- `5bc8557` B: `GREETING_IDLE_EXTRA_PAD_DP = composerDpFromPx(980 - 48.21) - (844/2.7 - 23)` = 49.240 dp, so
+  the box top is 931.79 px, ink 980 px closed, open one-line 590 px (same 390 px travel). `GreetingLogoTest`'s
+  placement test now checks the box-top equation (expected values: the 844+pad equation -> the box-top
+  equation; loose bound 31.5..32.5 -> 48.5..50.0 dp). New `GreetingPlacementUiTest` (1): renders GratisApp
+  and reads the ring's `boundsInRoot` in px (full-screen, the window starts at the screen top): box 209.17
+  px, ink top 980 +-1.5; the phone's 34 dp status bar + 6 dp shift + 58 dp band is stated in the test as
+  the shell's own number (0..269.5 px = the owner's y 270).
+- `0abf9ba` + `62e72f1` C: `ChatScreen`'s root paints its own frame with `drawBehind`: #0A0A0A from the top
+  to the integer 58 dp panel line (root 176 px in the harness; the phone adds its 34 dp status bar so the
+  line is 34 + 6 + 58 = 98 dp = 269.5 px = the owner's 270), then #181818 (`GratisPalette.PanelDark`) with
+  65 px TOP corners and a faint 1 px #242424 edge drawn fully inside the page (stroke path inset half an
+  edge + a crisp full-pixel top row). New `ChatFrameUiTest` (2): captures the root bitmap in the empty chat
+  and with a message and checks band/page/edge/radius/arc in real pixels.
+- `94d6fdd` + `28e7c03` D: `EmptyChatHeader`'s search and ghost redrawn in a 50 px box (`TopBarGlyphPx`)
+  with a 5 px round white stroke (`TopBarGlyphStrokePx`): search = circle + handle to the corner; ghost =
+  domed head, two eyes, WAVY bottom (4 waves of 10 px, path 8 px deep). New `HeaderIconsUiTest` (3):
+  captures each glyph node, checks the 50 px box, ink ~50 px, 5 px stroke at the apex, the wavy bottom
+  (notch depth of the bottom-edge stroke >= 5 px and lowest-ink variation >= 3 px), the eyes, and that the
+  old bar returns after the first message.
+- `480380a` E: `COMPOSER_RESTING_LIFT_PX = 232f`; the live page gap `composerPageBottomGapPx(ime, nav)` =
+  `ime <= 0 -> 232 - nav`, else `max(46, 232 - nav - ime)` (continuous: the box stays on 2168 px until the
+  keyboard's top passes it, then rides it; keyboard-open position unchanged, 1477 px bottom at the owner's
+  832 px keyboard with the 45 px gesture bar); `composerDockLiftPx = max(ime - nav, 0)` (787 px at open ->
+  dock top 2955 px, off the 2400 px screen). New `BottomDock.kt` (`DockSpec`, `ChatBottomDock`): height
+  232 px, icons 24.5 dp box (~57 px ink) centred x 216/432/648/864, y 2279; Chats pill 182 x 121 px at
+  x 125..307, y 2218..2339, #292929, icons #EEEEEE (selected) / #808080; tags `chat_bottom_dock`,
+  `dock_<key>`, `dock_icon_<key>`, `dock_pill_<key>`. `ChatScreen` wraps the page in a Box and puts the dock
+  aligned bottom (2168..2400); `GratisApp` passes `onOpenDestination = { navigate(it) }` - the same
+  destinations the drawer rows open (chats/projects/code/artifacts). New `ChatDockUiTest` (9): resting box
+  top/bottom/height, dock bounds, icon centres and ink size, pill bounds/fill, selected/other ink colours,
+  gesture area #181818, all four destinations, the slide + continuity of the gap.
+  **REPLACED EXPECTED VALUES in the locked `ComposerOpenGapUiTest`** (item E replaces the resting position):
+  the closed page gap `composerDpFromPx(COMPOSER_BOTTOM_GAP_PX)` (16.73 dp) -> `composerDpFromPx(
+  COMPOSER_RESTING_LIFT_PX)` (84.36 dp = 232 px), and the closed bar's gap-to-keyboard assertion from the
+  same 16.73 dp to 84.36 dp. The open gap (16.73 dp), the 155 px height and the open card are unchanged.
+
+### RUNS BEFORE GREEN, ALL DECLARED
+- 51277552144 (`62e72f1`) FAILURE compile: `Path.quadTo` does not exist on Compose 1.7 -> `quadraticBezierTo`
+  (`28e7c03`).
+- 51278021142 (`28e7c03`) FAILURE 5: the 1 px edge was stroked ON the page boundary and clipped in half
+  (row 176 read 27, the fill, not the edge 36); two new tests multiplied `boundsInRoot` (already px) by 2.75
+  (`a8f73bc`).
+- 51279296501 (`a8f73bc`) FAILURE 3: the edge still landed on a half pixel (27); ghost wavy spread 3.
+- 51282521364 (`bb5bafc`) FAILURE 3: the corner expectation at column 0 was wrong (the fill at x 0..1 starts
+  8.05 px above the tangent point, so 176 + 65 - 8.05 = 233, measured 234); ghost wavy spread 3.
+- 51284719308 (`011b651`) FAILURE compile: the file-scope capture counters were inserted between the class
+  annotations and the class.
+- 51288119275 (`f46656b`) FAILURE 1: the ghost wave metric - lowest-ink envelope is only 3 px while the
+  drawn wave is 8 px deep, because a 5 px stroke rounds the narrow V valleys; the test now measures the
+  notch depth of the bottom-edge stroke (8 px) and keeps the lowest-ink variation (>= 3 px).
+- 51290757882 (`59b7eb4`) SUCCESS `total=310 passed=309 failures=0 errors=0 skipped=1`.
+
+### WHAT THE RECORDING SHOWED, AND WHAT THE TESTS NOW MEASURE
+- Recording (30 fps, 443 frames, `study/rec-1223/all/`): logo ink top 933/934 closed, 543 open (owner:
+  980/590); box outline 2155..2309 (owner: now 2014..2168); band 0..269 px #0A0A0A; page flat #171717;
+  search glyph 66x66 px with 6.6 px stroke, ghost 51x59 px flat-bottomed.
+- Robolectric has no keyboard and no status bar: the keyboard-open/close clocks, the dock slide and the
+  page gap are asserted as pure functions + the Compose test clock; the frame, glyphs and dock are asserted
+  in captured pixels at the owner's 2.75 px/dp. NOT VERIFIED ON GLASS: how the new frame/edge/radius, the
+  new glyphs and the dock actually look, the real keyboard animation, and the taps' feel - the owner's
+  recording is the check.
