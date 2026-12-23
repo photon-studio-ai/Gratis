@@ -39,13 +39,13 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w393dp-h873dp-440dpi")
 // A file-scope counter: every capture gets a unique file name, so no two tests (or two calls) can ever
 // read each other's bitmap.
 private var dockShot = 0
 
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w393dp-h873dp-440dpi")
 class ChatDockUiTest {
     @get:Rule
     val compose = createAndroidComposeRule<androidx.activity.ComponentActivity>()
