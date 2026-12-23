@@ -1122,45 +1122,46 @@ internal const val CHAT_TITLE_REVEAL_DELAY_MS = 300
 internal const val CHAT_TITLE_REVEAL_MS = 200
 
 /**
- * ITEM 4: THE TITLE'S LEFT-TO-RIGHT FADE as pure drawing. [progress] 0 = invisible, 0.5 = the left part
- * is in while the right part has not arrived, 1 = whole. A horizontal gradient is used as the alpha
- * mask (BlendMode.DstIn): black keeps the text, transparent clears it, so each letter fades in as the
- * edge passes it from left to right.
+ * ITEM 4: THE TITLE'S LEFT-TO-RIGHT FADE. [progress] 0 = invisible, 0.5 = the left part is in while the
+ * right part has not arrived, 1 = whole. The "fade" is the TEXT's own paint brush: a horizontal gradient
+ * from the ink (opaque) on the left to the same ink at alpha 0 on the right, with the soft edge moving
+ * from left to right as progress rises. A brush on the TextStyle needs no blend mode and no offscreen
+ * layer, so the title stays an ordinary Text: its semantics, its measured layout and the screen reader
+ * all work, and every pixel of the fade is drawn by the text itself.
  */
+internal fun chatTitleRevealBrush(progress: Float, ink: Color): Brush {
+    val p = progress.coerceIn(0f, 1f)
+    if (p >= 1f) return androidx.compose.ui.graphics.SolidColor(ink)
+    if (p <= 0f) return androidx.compose.ui.graphics.SolidColor(ink.copy(alpha = 0f))
+    val soft = 0.28f
+    val stops: Array<Pair<Float, Color>> = if (p >= soft) {
+        arrayOf(
+            0f to ink,
+            (p - soft) to ink,
+            p to ink.copy(alpha = 0f),
+            1f to ink.copy(alpha = 0f),
+        )
+    } else {
+        arrayOf(
+            0f to ink,
+            p to ink.copy(alpha = 0f),
+            1f to ink.copy(alpha = 0f),
+        )
+    }
+    return Brush.horizontalGradient(*stops)
+}
+
 @Composable
 internal fun TitleFadeInLeftToRight(text: String, progress: Float, modifier: Modifier = Modifier) {
     Text(
         text = text,
-        style = com.gratis.app.ui.theme.HeaderTitle,
+        style = com.gratis.app.ui.theme.HeaderTitle.copy(
+            color = Color.Unspecified,
+            brush = chatTitleRevealBrush(progress, ChatTopBarInk),
+        ),
         maxLines = 1,
         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-        modifier = modifier
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithContent {
-                drawContent()
-                val p = progress.coerceIn(0f, 1f)
-                if (p <= 0f) {
-                    drawRect(Color.Transparent, blendMode = BlendMode.DstIn)
-                } else if (p < 1f) {
-                    val soft = 0.28f
-                    val stops: Array<Pair<Float, Color>> = if (p >= soft) {
-                        arrayOf(
-                            0f to Color.Black,
-                            (p - soft) to Color.Black,
-                            p to Color.Transparent,
-                            1f to Color.Transparent,
-                        )
-                    } else {
-                        arrayOf(
-                            0f to Color.Black,
-                            p to Color.Transparent,
-                            1f to Color.Transparent,
-                        )
-                    }
-                    drawRect(brush = Brush.horizontalGradient(*stops), blendMode = BlendMode.DstIn)
-                }
-            }
-            .testTag("screen_title"),
+        modifier = modifier.testTag("screen_title"),
     )
 }
 

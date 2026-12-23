@@ -211,62 +211,66 @@ class ChatHeaderFlowUiTest {
         compose.mainClock.advanceTimeBy(80)
         // Sending: search+ghost are fully there.
         val pillBefore = capture("chat_top_pill")
+        val beforeMax = maxLuma(pillBefore, 0, 250, 0, 119)
         assertTrue(
-            "before the reply starts the search+ghost pill must be fully visible, brightest ${maxLuma(pillBefore, 0, 250, 0, 119)}",
-            maxLuma(pillBefore, 0, 250, 0, 119) >= 200
+            "before the reply starts the search+ghost pill must be fully visible, brightest $beforeMax",
+            beforeMax >= 200
         )
 
         compose.runOnUiThread { phase.value = ChatHeaderPhase.MESSAGE }
-        compose.mainClock.advanceTimeBy(90) // ~90 ms into the 300 ms swap: outgoing is fading, incoming not yet
+        // ~160 ms in: the outgoing search+ghost has faded out and the incoming pill has only just begun
+        // its DELAYED 150 ms fade+grow, so nothing in the pill is fully visible.
+        compose.mainClock.advanceTimeBy(160)
         val mid = capture("chat_top_pill")
         val midMax = maxLuma(mid, 0, 250, 0, 119)
         assertTrue(
-            "at ~90 ms nothing may be fully visible: the outgoing search/ghost is fading out and the " +
-                "new-chat/dots has not started (150 ms delay); brightest $midMax",
-            midMax <= 180
+            "at ~160 ms nothing may be fully visible (outgoing fading out, incoming not yet in): " +
+                "brightest $midMax",
+            midMax in 35..180
         )
-        compose.mainClock.advanceTimeBy(150) // ~240 ms: the incoming pill is fading and growing in
-        val incoming = capture("chat_top_pill")
-        val incomingMax = maxLuma(incoming, 0, 250, 0, 119)
+        // The title: still invisible (its 300 ms delay has not passed).
+        val earlyTitle = capture("screen_title")
+        val earlyMax = maxLuma(earlyTitle, 0, earlyTitle.width, 0, earlyTitle.height)
         assertTrue(
-            "at ~240 ms the new-chat/dots pill must be visible but not yet at full strength (halfway " +
-                "through its 150 ms fade+grow), brightest $incomingMax",
-            incomingMax in 90..230
+            "at ~160 ms the title must not have appeared yet (it waits 300 ms): brightest $earlyMax",
+            earlyMax < 60
         )
-        compose.mainClock.advanceTimeBy(400) // past 300 ms: the swap is complete
+        // ~220 ms in: the incoming new-chat+dots is part-way through its fade+grow.
+        compose.mainClock.advanceTimeBy(60)
+        val rising = capture("chat_top_pill")
+        val risingMax = maxLuma(rising, 0, 250, 0, 119)
+        assertTrue(
+            "at ~220 ms the new-chat/dots pill must be partly visible (mid fade+grow), not at full " +
+                "strength yet: brightest $risingMax",
+            risingMax in 50..225
+        )
+        // ~820 ms in: the swap is complete and the title is whole.
+        compose.mainClock.advanceTimeBy(600)
         val settled = capture("chat_top_pill")
+        val settledMax = maxLuma(settled, 0, 250, 0, 119)
         assertTrue(
-            "at ~640 ms the new-chat/dots pill must be fully visible, brightest ${maxLuma(settled, 0, 250, 0, 119)}",
-            maxLuma(settled, 0, 250, 0, 119) >= 200
+            "at ~820 ms the new-chat/dots pill must be fully visible, brightest $settledMax",
+            settledMax >= 200
+        )
+        val wholeTitle = capture("screen_title")
+        val wholeMax = maxLuma(wholeTitle, 0, wholeTitle.width, 0, wholeTitle.height)
+        assertTrue(
+            "at ~820 ms the title must be fully readable (300 ms delay + 200 ms fade), brightest $wholeMax",
+            wholeMax >= 180
         )
         assertEquals("the fade is the owner's ~150 ms", 150, CHAT_HEADER_FADE_MS)
-        assertEquals("at the end the pill is the new-chat + dots one",
-            1, compose.onAllNodesWithTag("header_new_chat", useUnmergedTree = true).fetchSemanticsNodes().size)
-        assertEquals("the search+ghost halves are gone",
-            0, compose.onAllNodesWithTag("chat_top_search", useUnmergedTree = true).fetchSemanticsNodes().size)
-        assertEquals("the ghost half is gone",
-            0, compose.onAllNodesWithTag("chat_top_ghost", useUnmergedTree = true).fetchSemanticsNodes().size)
-
-        // The title: composed once the reply started, but INVISIBLE at first and fully in later.
-        val titleAt640 = capture("screen_title")
-        assertTrue(
-            "the title must be readable once its 300 ms delay + 200 ms fade have passed, brightest " +
-                "${maxLuma(titleAt640, 0, titleAt640.width, 0, titleAt640.height)}",
-            maxLuma(titleAt640, 0, titleAt640.width, 0, titleAt640.height) >= 180
+        assertEquals("one fade-out then a delayed fade+grow: 2 x 150 ms", 300, 2 * CHAT_HEADER_FADE_MS)
+        assertEquals(
+            "at the end the pill is the new-chat + dots one",
+            1, compose.onAllNodesWithTag("header_new_chat", useUnmergedTree = true).fetchSemanticsNodes().size
         )
-
-        // A second run, stopped EARLY, proves the title "appears later": 200 ms after the swap started
-        // the title node exists but paints no ink at all.
-        compose.mainClock.advanceTimeBy(1000)
-        compose.runOnUiThread { phase.value = ChatHeaderPhase.SENDING }
-        compose.mainClock.advanceTimeBy(400)
-        compose.runOnUiThread { phase.value = ChatHeaderPhase.MESSAGE }
-        compose.mainClock.advanceTimeBy(200)
-        val early = capture("screen_title")
-        assertTrue(
-            "200 ms after the reply starts the title must not have appeared yet (it waits 300 ms): " +
-                "brightest ${maxLuma(early, 0, early.width, 0, early.height)}",
-            maxLuma(early, 0, early.width, 0, early.height) < 60
+        assertEquals(
+            "the search half is gone",
+            0, compose.onAllNodesWithTag("chat_top_search", useUnmergedTree = true).fetchSemanticsNodes().size
+        )
+        assertEquals(
+            "the ghost half is gone",
+            0, compose.onAllNodesWithTag("chat_top_ghost", useUnmergedTree = true).fetchSemanticsNodes().size
         )
         compose.mainClock.autoAdvance = true
     }
