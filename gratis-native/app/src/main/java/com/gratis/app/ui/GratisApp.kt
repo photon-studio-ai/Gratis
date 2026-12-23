@@ -1155,8 +1155,9 @@ internal fun chatTitleRevealBrush(progress: Float, ink: Color): Brush {
 internal fun TitleFadeInLeftToRight(text: String, progress: Float, modifier: Modifier = Modifier) {
     Text(
         text = text,
+        // TextStyle.copy has two overloads (one with `brush`, one with `color`); the brush overload is
+        // the one to call - it sets the colour to Unspecified so the brush paints the text.
         style = com.gratis.app.ui.theme.HeaderTitle.copy(
-            color = Color.Unspecified,
             brush = chatTitleRevealBrush(progress, ChatTopBarInk),
         ),
         maxLines = 1,
