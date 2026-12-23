@@ -142,8 +142,21 @@ class EmptyChatHeaderUiTest {
         val rootAfter = boundsDp("home_root")
         assertEquals("the band must not move when the first message lands (top)", bandBefore.top, bandAfter.top, 0.34f)
         assertEquals("the band must keep its height", bandBefore.height, bandAfter.height, 0.34f)
-        assertEquals("the page must not move", rootBefore.top, rootAfter.top, 0.34f)
-        assertEquals("the page must not move", rootBefore.bottom, rootAfter.bottom, 0.34f)
+        assertEquals("the page top must not move", rootBefore.top, rootAfter.top, 0.34f)
+        // ROUND 2 ITEM 3 (owner, 2026-12-23): the bottom bar is ONLY on an empty new chat. When the
+        // first message lands the bar is gone and the small composer box rests on the plain 46 px gap,
+        // so the page's bottom edge now reaches the window bottom minus 46 px. Expected value replaced,
+        // line by line: "the page must not move: rootBefore.bottom == rootAfter.bottom" (the page
+        // bottom stayed 2168 px = 788.36 dp with the bar under it) -> the two explicit values below:
+        // before = 2400 - 232 px (the bar's 232 px lift, 788.36 dp) and after = 2400 - 46 px (855.99 dp).
+        assertEquals(
+            "with the bar on the empty chat the page bottom is 232 px above the window bottom",
+            (2400f - 232f) / 2.75f, rootBefore.bottom, 0.34f
+        )
+        assertEquals(
+            "once the first message lands the bar is gone and the page bottom is the plain 46 px gap",
+            (2400f - 46f) / 2.75f, rootAfter.bottom, 0.34f
+        )
         assertEquals("the panel must not move", panelBefore.top, panelAfter.top, 0.34f)
     }
 
