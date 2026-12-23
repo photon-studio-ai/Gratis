@@ -140,11 +140,40 @@ class HeaderIconsUiTest {
         val stroke = topStrokeRows(bmp, bmp.width / 2)
         assertTrue("the ghost stroke must be the owner's 5 px, measured $stroke px", stroke in 4..6)
 
-        // THE WAVY BOTTOM: the lowest ink row of each column across the body must go up and down by
-        // several pixels. A flat bottom (the old glyph) gives a spread of 0-1 px.
+        // THE WAVY BOTTOM. The wave stroke occupies y 34..48 only (the body sides are at x 5 and 45, the
+        // eyes are above y 30), so for every column the first ink row at/under y=30 is the TOP of the
+        // bottom-edge stroke: at a notch (valley) it rises to ~34 px, at a crest it sits at ~42 px.
+        // The old flat bottom gives 0-1 px of notch. (An earlier version of this test measured the LOWEST
+        // ink row instead - CI 51288119275 showed that envelope varying only 3 px because a 5 px stroke
+        // rounds the narrow V valleys, while the drawn wave itself is 8 px deep; the notch depth is the
+        // true measure of "wavy".)
+        var minWaveTop = Int.MAX_VALUE
+        var maxWaveTop = -1
+        val waveTops = IntArray(30) { -1 }
+        for (x in 10 until 40) {
+            var top = -1
+            for (y in 30 until bmp.height) {
+                if (ink(bmp, x, y)) {
+                    top = y
+                    break
+                }
+            }
+            waveTops[x - 10] = top
+            if (top >= 0) {
+                if (top < minWaveTop) minWaveTop = top
+                if (top > maxWaveTop) maxWaveTop = top
+            }
+        }
+        val notchDepth = maxWaveTop - minWaveTop
+        assertTrue(
+            "the ghost's bottom must be wavy: the notch depth of the bottom-edge stroke is only $notchDepth px " +
+                "(bitmap ${bmp.width}x${bmp.height}, ink $w x $h, wave tops x=10..39: ${waveTops.joinToString(",")})",
+            notchDepth >= 5
+        )
+        // And the lowest ink does vary too (the crests reach the bottom of the glyph): a flat bottom
+        // would give 0-1 px here.
         var minBottom = Int.MAX_VALUE
         var maxBottom = -1
-        val bottoms = IntArray(30) { -1 }
         for (x in 10 until 40) {
             var bottom = -1
             for (y in bmp.height - 1 downTo 0) {
@@ -153,17 +182,14 @@ class HeaderIconsUiTest {
                     break
                 }
             }
-            bottoms[x - 10] = bottom
             if (bottom >= 0) {
                 if (bottom < minBottom) minBottom = bottom
                 if (bottom > maxBottom) maxBottom = bottom
             }
         }
-        val spread = maxBottom - minBottom
         assertTrue(
-            "the ghost's bottom must be wavy: lowest ink spread is only $spread px " +
-                "(bitmap ${bmp.width}x${bmp.height}, ink $w x $h, bottoms x=10..39: ${bottoms.joinToString(",")})",
-            spread >= 4
+            "the ghost's lowest ink must still follow the wave: spread ${maxBottom - minBottom} px",
+            maxBottom - minBottom >= 3
         )
 
         // The two eyes: small filled dots around the middle of the body, at ~32 % and ~68 % of the width.
