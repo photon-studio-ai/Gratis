@@ -1563,3 +1563,250 @@ Logo art/size, greeting words/font/colours, the 980/590/33/66 end positions, the
 composer's size/growth/outline/fill, its `imePadding()` keyboard travel (unchanged when the seam is
 null), tap handling/keyboard/focus, the card height, the header, every other screen. One new hoisted
 seam (the keyboard inset) - the same pattern as `keyboardVisibleOverride`.
+
+## ROUND 4 (owner, 2026-12-24) — THE MODEL SHEET, THE ADD-TO-CHAT SHEET AND ATTACHMENTS
+
+### FIRST: WHAT THE MODEL PILL AND THE + DID BEFORE, AND WHICH MODELS THE APP HAS
+
+**The model pill** (`VoiceComposer.kt`, `ModelChip` → `onModelClick` in `ChatScreen.kt`) opened the OLD
+`ModelPickerSheet` (`ui/ModelPickerSheet.kt`): a Material3 `ModalBottomSheet` (#151515, 43.3 dp corners, the
+Material drag handle) with the title "Choose a model", model rows of 60.62 dp with a CLAY check mark on the
+selected row, a two-line footnote, an "Effort" row whose value opened a Material `DropdownMenu` with only
+Low / Medium / High, and a "More models" row that expanded the remaining models INLINE. It read and wrote
+`NativePreferences`: `selectedProvider()/selectedModel()/setModel()`, `effort()/setEffort()`.
+
+**The + button** (`VoiceComposer.kt`, tag `attach_file`, the small dark disc left of the pill) had
+`onClick = {}` — it did NOTHING in the live composer. The old `AddToChatSheet` (#151515, 346.8 dp tall,
+Camera / Photos / Files tiles, "Add to project", "Web search", no Record video, no Connectors) existed only in
+the legacy `ComposerBar.kt`, which the live ChatScreen does not use.
+
+**The app's real models** (`data/ProviderCatalog.kt`, `modelOptions`, the ONLY list): Gratis 1 (offline,
+"Gratis" provider), Gratis 2 Fast (`gemini/gemini-2.0-flash`), Gratis 2 Deep (`gemini/gemini-2.5-pro`),
+Gratis 3 Chat (`openrouter/openai/gpt-4o-mini`), Gratis 3 Flash (`openrouter/google/gemini-2.0-flash-001`),
+Gratis 4 Lean (`nvidia/meta/llama-3.1-8b-instruct`), Gratis 4 Pro (`nvidia/nvidia/llama-3.1-nemotron`).
+Seven models, each with the exact display name and subtitle from the catalog. No model was invented; the
+sheets show exactly these names/descriptions.
+
+### A. THE SHARED SHEET — ONE COMPONENT FOR BOTH
+
+`ui/GratisSheetHost.kt` (new) is the one overlay both sheets use: a full-screen `Dialog`
+(`usePlatformDefaultWidth = false`, `decorFitsSystemWindows = false`, dim removed so the only dimming is ours,
+window laid out MATCH_PARENT with FLAG_LAYOUT_IN_SCREEN/NO_LIMITS) with
+- a 60 % black scrim over the page AND the status bar that fades with the sheet: alpha = 0.60 x the visible
+  fraction of the travel; at the first frame (78 % up) it is 0.468, at rest 0.60, at close 0;
+- the sheet #181818, 100 px top corners, bottom-anchored, moved by a layout offset (so `boundsInRoot` is the
+  real screen rectangle);
+- the owner's open curve: 78, 88, 96, 98, 100 % at 0/33/66/99/132 ms (`sheetProgressAt`, the keyframe spec is
+  built from the same arrays);
+- close by X, outside tap, Back or a downward drag of 60 px+ in 150 ms (`SHEET_CLOSE_MS`); the overlay is
+  removed only when the close animation ends;
+- a finger drag that follows 1:1 (`detectVerticalDragGestures`), 200 ms snap to the nearer detent;
+- a 200 ms page glide between pages (`SHEET_PAGE_MS`), with the content cross-fading;
+- our own Canvas glyphs (X, back, chevron, tick, camera, photos, files, video, project, web, connectors);
+- `SheetHeader`: title centred 105 px below the sheet top, X/back target centred at x = 105, same y.
+
+### B. THE MODEL SHEET (`ui/ModelMenuSheet.kt`, new)
+
+- Sheet top 961 (height 1439; bottom = screen bottom). Title "Select model" at +105 centre; X at x = 105.
+- Four model cards from y = 1182 (sheet top + 221): x 33..1047, radius 44, 162 px tall, 6 px gaps; name +
+  grey subtitle. Selected: BLUE name (#2977D5), BLUE subtitle, BLUE tick; others reserve the tick's space so
+  the text cannot reflow when the selection moves.
+- 33 px under the last card: the Effort row (154 px, current value + chevron); 33 px under that: the More
+  models row (154 px). Both #1F1F1F, radius 44.
+- "More models" page (the app has 7 models, more than 4, so it exists): same sheet top 961, back arrow,
+  ALL 7 models (7 x 162 + 6 x 6 = 1170 px, ending y 2352); picking one saves and closes.
+- Effort page: the SAME sheet glides its top to 1228 in 200 ms, title "Effort", back arrow, five 154 px rows
+  (6 px gaps) from 1228 + 221 = 1449: Low, Medium (grey "Recommended" tag), High, Extra, Max; the current
+  level has the blue tick. Tapping a row moves the tick (`currentEffort`), saves immediately and STAYS on the
+  page; Back returns to the model page (top 961).
+- Picking a model: `preferences.setModel(provider, id)` then `onSelectionChanged()` then the 150 ms close.
+  The pill's label is rebuilt from preferences (model name + effort word).
+- `NativePreferences` now stores `low`, `medium`, `high`, `extra`, `max` (the old setter accepted only three);
+  `setModel`/`setEffort` survive restart; tests in `ModelMenuSheetTest`.
+
+### C. THE ADD-TO-CHAT SHEET (`ui/AddToChatMenu.kt`, new), same motion and component
+
+- Handle 99 x 14 px, 15 px below the sheet top, centred.
+- Sheet height 2274 px; RESTS at y = 1263, can be dragged UP to y = 126 (two detents; release snaps to the
+  nearer one, a downward drag of 60 px+ closes).
+- From the full-open top (y = 126): tiles +209..+495 (x 33-357, 379-702, 724-1047; 286 px tall; 122 px grey
+  circle icon + label: Camera, Photos, Files); rows +528..+682 "Record video" (154), +715..+889 "Add to
+  project" with "None"/current name + chevron (174), +922..+1076 "Web search" with the BLUE switch (154),
+  +1082..+1236 "Connectors" + chevron (154). All cards #1F1F1F x 33..1047 radius 44; rows' icon plates 110 px.
+  At the resting 1263 the lower part of Connectors is off-screen, as in the owner's reference.
+- Camera: `ActivityResultContracts.TakePicture` into a private cache file handed to the camera through a
+  `FileProvider` (manifest provider `${applicationId}.fileprovider`, `res/xml/file_paths.xml` = cache only).
+  Photos: `GetContent` for images. Files: `OpenDocument` for any type. Video: `CaptureVideo` to a cache file,
+  then its duration and first frame are read on `Dispatchers.IO` with `MediaMetadataRetriever` and the cache
+  file is deleted. NO storage permission is requested (manifest only has INTERNET, RECORD_AUDIO,
+  ACCESS_NETWORK_STATE, as before).
+- Cancel adds nothing: only the tile/row callbacks add; X, outside tap, Back and drag close call no picker.
+- "Add to project": a chooser page on the SAME sheet (title "Add to project", back arrow, top 1263, rows
+  "None" + the app's existing projects from `ProjectRepository`); picking assigns immediately if a chat
+  exists, otherwise it is remembered and assigned when the chat is created by the first message.
+- "Web search": the owner's BLUE switch (ON #2977D5, OFF #373735, white thumb), saved on/off ONLY in
+  `NativePreferences.webSearchEnabled()`; nothing else is promised by it.
+- "Connectors": tapping shows "Coming soon" in the row (the chevron is replaced by the text).
+- Tiles/rows call their picker; the sheet closes immediately first (`controller.dismissNow()`), then the
+  picker opens; no picker result = no attachment.
+
+### D. ATTACHMENT LAYOUT IN THE CHAT BOX
+
+- **Row**: 214 px square thumbnails, radius 40 px, 20 px from the box's left edge, 24 px from its top, 28 px
+  gaps, sideways-scrolling (`ComposerAttachmentStrip.kt`), placed above the text. It is inside the card; a
+  flying thumbnail starts at the + and is clipped only at the card/screen edges.
+- **Video**: a "0:25" style duration chip bottom-left while ready; until the duration/frame have been read
+  the tile shows a white spinning arc.
+- **Files**: the same square with the file name and its type (e.g. "notes.txt" / "TXT") plus our own document
+  glyph; images show the bitmap; a video shows its first frame.
+- **Remove**: 44 px light-grey circle (#E4E4E0) with a dark X, its centre 40 px in from the tile's top-right
+  corner, inside a 48 dp touch target.
+- **Box**: 270 px taller (`AttachmentMotion.EXTRA_HEIGHT_PX`) and stays tall with the keyboard closed; the
+  bottom edge never moves - the top grows upward; the text and controls move down inside the card by the same
+  lift so their screen positions are unchanged. Height changes ONLY for attachments (plus the locked text
+  line steps); with no attachments `attachmentLiftPx` is 0 and the locked 155/287 px card is untouched.
+- **Send**: the white send disc is shown whenever an attachment is pending, even with no text; tapping it
+  sends; with no text the prompt falls back to "Please analyze this image." / "Please look at the
+  attachments." Text files carry their content as "Attached file: name" blocks; videos/binary files are named
+  in the prompt. Attachments are saved with the message (`ChatMessageAttachment`: path, mimeType, kind, name,
+  sizeBytes, durationMs) and reload after restart; a sent message shows its attachments in a small
+  sideways row; old single-image messages keep their old path unchanged.
+- **Greeting**: `composerBoxTopProgress(..., attachmentLiftPx = the same lift)` - the greeting (logo and
+  words) is still computed in the draw phase from the box's own top progress, so it moves WITH the box when
+  attachments grow/shrink it, in the same frame; the 980/590 end positions and 33/66 px steps are unchanged
+  when there are no attachments.
+- **Rotation**: the activity declares `configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"`,
+  so rotation does not recreate `ChatScreen` and the pending list (remembered in the composition) survives;
+  sent attachments are in the repository JSON. (A JVM test cannot rotate the window; this is a code path
+  argument, not a measured test - see NOT VERIFIED.)
+- **State**: `ChatRepository.addMessage(..., attachments = ...)` (new last parameter, defaults empty, old calls
+  unchanged), `ChatMessageRecord.attachments` (new last field, default empty; old records load with
+  `emptyList()` and keep `attachmentPath`), a new `ChatAttachment` data class and `ChatAttachmentStore.saveAny`
+  / `readAny` (images 5 MB, video/files 20 MB, private app storage, traversal-guarded, extension allow-list).
+  Deleting a chat or removing/retrying a message deletes every attached file.
+
+### E. ADD ANIMATION (after the picker closes)
+
+`AttachmentMotion.enterScaleSpec/enterScaleAt`: 65 %, 90 %, 99 %, 100 % size at 33 ms steps; a second new
+thumbnail starts one frame (33 ms) later. `addBoxSpec`: the box grows upward 0 -> 270 px in the same frames
+(70 / 92 / 99 / 100 % at 33/66/99/132 ms, done at 132 ms, about 150 ms). The X fades in after the tile has
+landed: xAlpha 0 until 100 ms, 1 at 180 ms (`xFadeSpec/xAlphaAt`). The greeting follows the same frames.
+
+### F. REMOVE ANIMATION
+
+- Not the last item: the removed thumbnail disappears at once; its X shrinks to a dot and fades over 200 ms
+  (concurrently with the slide); the remaining tiles slide left 40 / 62 / 74 / 90 / 100 % at 33 ms steps
+  (165 ms); the box height (and the greeting) does not move.
+- Last item: the thumbnail shrinks to nothing toward its TOP-LEFT in 100 ms; its X shrinks to a dot over
+  200 ms; the box shrinks 7 / 27 / 41 / 63 / 79 / 90 / 96 / 99 / 100 % at 33 ms steps (297 ms) and the
+  greeting moves down in the same frames from the same `attachmentLift` value.
+- With no text: the model pill fades out with the shrinking lift and the send arrow cross-fades to the voice
+  button in the same shrink (the one white disc draws both glyphs with alpha = lift/270); with text the send
+  arrow stays and the pill stays.
+- Every animated visual reads one `Animatable` per event; there are no jumps: every frame in the timed tests
+  is monotone and within the owner's keyframe values.
+
+### TESTS (all new files; no existing test was edited or weakened)
+
+- `ComposerAttachmentUiTest` (5): box and greeting with 0 / 1 / 2 items at rest and with the keyboard open,
+  tile/row/remove-circle bounds, video spinner -> duration chip, sending with attachments (saved privately,
+  first image mirrored, bubble row), effort/web-search persistence across a new `NativePreferences`.
+- `ComposerAttachmentAddMotionTest` (1): the E frames (65/90/99/100 at 33 ms, second +33 ms, box ~150 ms,
+  greeting follows, X after landing), measured from real pixels, animation start derived from the data.
+- `ComposerAttachmentRemoveMotionTest` (3): middle removal (instant disappear, X fade, slide 40..100 %,
+  box/greeting fixed), last removal (box 7..100 %, greeting follows, tile shrink to top-left, X 200 ms, pill
+  fades, send -> voice), and with text the send arrow and pill stay.
+- `ModelMenuSheetTest` (8): main-page bounds (top 961, rows 1182/162/6, x 33..1047, Effort 1881, More 2068),
+  open-slide table + first frame + scrim, pick a model (saves, reports, closes), Effort page (glide to 1228,
+  five rows, tick moves and stays, Back), More models page (all 7, last ends 2352), X close ~150 ms, outside
+  tap, Back on subpage/main, drag down.
+- `AddToChatMenuTest` (10): resting bounds (top 1263, handle 99x14 at +15, tiles +209/+286, rows
+  +528/+715/+922/+1082, gaps, labels, off track, 60 % scrim), drag up to 126 with the full layout, open-slide
+  table, each picker callback + close, blue switch on/off, project chooser, Coming soon, X/outside/Back add
+  nothing, Back on a subpage returns first, drag down closes.
+- `ChatMessageAttachmentTest` (10): private save/read (image/video/text), size and traversal guards, several
+  attachments through a fresh repository, first-image mirror, video/file-only keeps legacy fields null, old
+  records load unchanged, deletion cleanup for chat / remove message / retry.
+- `ComposerAttachment.kt` table functions are unit-tested exactly: enter scale, box add growth, X alpha,
+  shift fractions, box shrink fractions, X fade, duration formatting.
+- Existing suites that passed unchanged: all 325 previous tests (including GreetingFollowsBox,
+  GreetingLogo/GreetingMotion, every composer geometry/height/motion test, ChatScreenshot, ChatDock,
+  ChatFrame, AddToChatSheetUiTest and ModelSheetUiTest for the legacy composer).
+
+### RUNS
+- 51516767222 (`4235c6b`) compile fail: `LocalView.current` read inside `SideEffect` in `GratisSheetHost.kt`
+  -> read outside; fixed `2dd8c2d`.
+- 51517131452 (`2dd8c2d`) test compile fail: missing `click` import in the two new sheet tests.
+- 51519788114 (`007362a`) compile fail: public `ChatScreen`/`VoiceComposer` exposed internal attachment types;
+  missing `InterTight` import (ChatScreen) and `kotlin.math.roundToInt` (VoiceComposer).
+- 51520403435 (`6362eef`) test compile fail: duplicate helper block in `ComposerAttachmentUiTest` and the split
+  motion test files referenced the old private shot counter.
+- 51522035162 (`2012bcf`) 370 tests, 358 pass: 11 of my new tests failed; every pre-existing test passed. Found
+  and fixed: the X shrink/fade ran AFTER the slide/shrink instead of concurrently (so it finished at ~365 ms,
+  not ~200 ms); the X test sampled the dark cross's centre instead of the grey disc; the timed tests assumed
+  an exact sample phase (the test clock quantises the state change and first frame) - they now derive the
+  animation's start from the measured frames; a state change needs one frame with autoAdvance off; the sent
+  attachment row is inside the clickable bubble (unmerged tree); a Compose Dialog has its own
+  OnBackPressedDispatcher (Back is now pressed on the dialog); the project callback carries the project id.
+- 51532785469 (`656e3fa`) ENVIRONMENT failure: Robolectric failed to fetch `android-all-instrumented:15`
+  (the APP PACKAGE is loaded with targetSdk 35 even though every test runs sdk 34) with HTTP 429 from Maven
+  Central; 263 Robolectric tests failed before running. The workflow now pre-fetches BOTH jars (14 for the
+  tests, 15 for the app package) with bounded attempts (`6d60620`).
+- 51533901702 (`6d60620`) 370 tests, 367 pass: only two of my timed tests failed (the add-motion start was
+  expected at the + centre but measured inside the + disc; the middle-removal stop search matched the
+  transient pre-animation frame). Fixed `4230c1d`.
+- GREEN RUN: see the final line below.
+- 51536194019 (`4230c1d`) **SUCCESS**: `total=370 passed=369 failures=0 errors=0 skipped=1` (the one skip is
+  the pre-existing `BottomNavigationUiTest.selectedTabIsClippedIntoOneRoundedPillInsideSingleOutline`), 177
+  Roborazzi captures recorded, release APK 11,593,730 bytes, `debuggable` attribute absent (= false), V2
+  signer Android Debug key (SHA-256 `949084f4b41e55e2...31c7100`), artifact `gratis-native-249`; the log says
+  `NO release keystore secret (GRATIS_RELEASE_KEYSTORE_BASE64): the release APK will be signed with the CI
+  debug key` (the same situation as v1.6/v1.7; the fixed key secret is still not configured and the agent's
+  token cannot write Actions secrets - the owner must uninstall the old build before installing because each
+  CI run gets a different debug key).
+
+### SIGNING, HONESTLY
+The owner asked for the release APK "with the same key". The apk is a RELEASE build (`debuggable=false`,
+minify off), but the fixed release keystore secret is still absent (run log line above), so it is signed with
+the CI debug key - the same situation as every round so far. Adding `GRATIS_RELEASE_KEYSTORE_BASE64`,
+`GRATIS_RELEASE_STORE_PASSWORD`, `GRATIS_RELEASE_KEY_ALIAS`, `GRATIS_RELEASE_KEY_PASSWORD` in the repository's
+Actions secrets makes the workflow sign with one fixed key from then on; the agent's PAT cannot write secrets.
+
+### THE OWNER'S TEST LIST, WHERE EACH ONE LIVES
+- "bounds for B, C, D": ModelMenuSheetTest.theMainPageSitsAtTheOwnersBounds,
+  AddToChatMenuTest.theRestingSheetSitsAt1263WithTheOwnersBounds and dragUpRevealsTheFullLayoutAt126 (all the
+  +209..+1236 offsets at 126), ComposerAttachmentUiTest.theAttachmentRowUsesTheOwnersBounds (tile 214, 20/24
+  insets, 28 gap, 44 remove circle 40 in).
+- "box and greeting positions with 0, 1, 2 items": ComposerAttachmentUiTest.
+  theBoxAndGreetingFollowTheAttachmentsAtRestAndOpen (rest and keyboard-open; 0/1/2 items; remove back to 0).
+- "timed tests for E and F": ComposerAttachmentAddMotionTest and ComposerAttachmentRemoveMotionTest (frames
+  measured from the drawn pixels; the owner's 33 ms tables are asserted exactly as pure functions and the UI
+  frames are checked against the same stops with the animation start derived from the measured data).
+- "save/restore": ChatMessageAttachmentTest (repository JSON + private store round-trip, old records,
+  cleanup) and ComposerAttachmentUiTest.modelEffortAndWebSearchChoicesSurviveARestart.
+
+### WHAT IS NOT VERIFIED (honest)
+- On glass: the real keyboard + sheet interaction (opening a sheet closes the keyboard; the sheet's slide
+  over the keyboard-closing frame), the real camera/photo/file/video pickers and the video metadata read, the
+  feel of the drag and the add/remove fly, the status-bar dim (the scrim is full-window in code, and the
+  Dialog is laid out full-screen, but a JVM test cannot see the real status bar), and rotation.
+- Rotation: the Activity declares `configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"`,
+  so it does not recreate ChatScreen and the pending list survives; no JVM test rotates the real window. A
+  real device rotation check is still needed.
+- The "More models" page shows ALL 7 models (7 x 162 + 6 x 6 = 1170 px, ending at 2352); the main page keeps
+  the first 4, which is what "More models ... only if the app has more than 4 models" asked for. The owner
+  did not say whether More should show the remaining 3 or all 7; all 7 was chosen so the page is a complete
+  list and the sheet is exactly filled (decided, not asked).
+- System Back is handled inside the Dialog's own OnBackPressedDispatcher; the JVM tests press the shown
+  Dialog's dispatcher (a Compose Dialog does not receive the Activity's dispatcher). It is the same code path
+  the system back key uses on the dialog window.
+- The dex contains the lowercase word "haiku" from the EXISTING `OfflineResponder` poem command (typing
+  "haiku" returns a poem); it is not a model name and was already in v1.6 and v1.7. No new source string names
+  any other product's model or brand.
+
+### LOCKED THINGS UNTOUCHED
+Logo art, size and position; the greeting words, font and colours; the 980 / 590 end positions, the 33 / 66 px
+line steps and the G2 line glide; the header; the bottom dock; the composer's closed 155 px and open 287 px
+heights, 66 px line step, outline, fill, radius, tap/keyboard/focus behaviour and `imePadding()` travel; the
+existing composer tests (all pass unchanged); every other screen. The old legacy `ModelPickerSheet.kt`,
+`AddToChatSheet.kt`, `ComposerBar.kt` and their tests are untouched (they belong to the dead legacy composer).
