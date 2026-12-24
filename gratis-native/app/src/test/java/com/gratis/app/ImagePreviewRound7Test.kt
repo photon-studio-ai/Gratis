@@ -402,13 +402,13 @@ class ImagePreviewRound7Test {
         // Pencil glyph occupies x 807..857, y 140..190 (50 px). Count the white ink and sample rows.
         val pencilInk = inkCount(headerShot, 807, 140, 857, 190)
         val pencilWhite = whiteCount(headerShot, 807, 140, 857, 190)
-        assertTrue("pencil must be drawn in white outline (ink $pencilInk, white core $pencilWhite)", pencilInk in 180..950 && pencilWhite > 40)
+        assertTrue("pencil must be drawn in white outline (ink $pencilInk, white core $pencilWhite)", pencilInk in 450..1000 && pencilWhite > 40)
         // THIN OUTLINE, NO FILL: the middle of the pencil is empty black, and ink coverage is low.
         assertTrue(
             "the pencil centre (832,165) must be empty (no fill), was r=${red(headerShot.getPixel(832, 165))} g=${green(headerShot.getPixel(832, 165))} b=${blue(headerShot.getPixel(832, 165))}",
             isOpaqueBlack(headerShot.getPixel(832, 165))
         )
-        assertTrue("the pencil must be an outline, not a fill (ink $pencilInk of 2500 px)", pencilInk < 950)
+        assertTrue("the pencil must be an outline, not a fill (ink $pencilInk of 2500 px)", pencilInk < 1000)
         // A horizontal cut through the centre hits two thin strokes (left and right outline), each <= 8 px.
         val runs = mutableListOf<Int>()
         var run = 0
@@ -417,12 +417,12 @@ class ImagePreviewRound7Test {
         }
         if (run > 0) runs += run
         assertTrue("the pencil centre row must cross two outline strokes, runs=$runs", runs.size == 2)
-        assertTrue("each pencil outline stroke must be thin (<= 8 px), runs=$runs", runs.all { it <= 8 })
+        assertTrue("each 5 px pencil outline stroke cuts ~7 px horizontally (runs=$runs)", runs.all { it in 5..10 })
 
         // X glyph occupies x 953..999, y 142..188 (46 px), thin white strokes crossing at its centre.
         val xInk = inkCount(headerShot, 953, 142, 999, 188)
         val xWhite = whiteCount(headerShot, 953, 142, 999, 188)
-        assertTrue("X must be drawn in white (ink $xInk, white core $xWhite)", xInk in 120..800 && xWhite > 30)
+        assertTrue("X must be drawn in white (ink $xInk, white core $xWhite)", xInk in 400..800 && xWhite > 30)
         assertTrue(
             "the X centre must be white (the two strokes cross), was r=${red(headerShot.getPixel(976, 165))}",
             isWhiteInk(headerShot.getPixel(976, 165))

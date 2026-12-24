@@ -190,45 +190,21 @@ class ImagePreviewRound6Test {
     }
 
     @Test
-    fun theImageWindowIsFullScreenAndHasNoPlatformAnimation() {
+    fun theImagePreviewIsATopLevelOverlayAndNotASeparateDialog() {
         renderImage()
         compose.waitForIdle()
-        val dialog = ShadowDialog.getLatestDialog()
-        assertTrue("an image preview dialog must be shown", dialog != null)
-        val window = dialog.window
-        assertTrue("the dialog must have a window", window != null)
-        val attrs = window!!.attributes
-        val flags = attrs.flags
+        // ROUND 8: the image preview moved out of a Dialog into the activity's own window, because the
+        // phone left the chat's bottom tab bar visible beneath the Dialog. There must be no second
+        // window at all, and the overlay must fill the full 1080 x 2400 screen.
         assertTrue(
-            "FLAG_DIM_BEHIND must be cleared (only our own black draws behind)",
-            flags and android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND == 0
+            "the image preview must not use a separate Dialog window (the bottom-leak cause)",
+            ShadowDialog.getLatestDialog() == null
         )
-        assertTrue(
-            "the preview window must be laid out in screen (edge-to-edge, behind the status bar)",
-            flags and android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN != 0
-        )
-        assertTrue(
-            "the preview window must not be bounded by system bars",
-            flags and android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS != 0
-        )
-        assertTrue(
-            "the preview window must draw its own system-bar background",
-            flags and android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS != 0
-        )
-        val sysUi = window.decorView.systemUiVisibility
-        assertTrue(
-            "the decor must lay out behind the status bar (old-API edge-to-edge)",
-            sysUi and android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN != 0
-        )
-        assertTrue(
-            "the decor must lay out behind the navigation bar (old-API edge-to-edge)",
-            sysUi and android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION != 0
-        )
-        assertEquals(
-            "the platform window animation must be zero (this was the extra ~200 ms on close)",
-            0,
-            attrs.windowAnimations
-        )
+        val root = bounds("preview_overlay")
+        near("overlay left", 0f, root.left, 1f)
+        near("overlay top", 0f, root.top, 1f)
+        near("overlay width", 1080f, root.width, 1f)
+        near("overlay height", 2400f, root.height, 1f)
     }
 
     // ---- whole-preview cross-fade: open 100 ms, close 130 ms -----------------------------------

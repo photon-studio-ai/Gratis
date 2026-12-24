@@ -1,11 +1,13 @@
 package com.gratis.app
 
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,8 +19,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import com.gratis.app.ui.DebugLog
+import com.gratis.app.ui.ComposerAttachmentKind
 import com.gratis.app.ui.DebugOverlay
 import com.gratis.app.ui.GratisApp
+import com.gratis.app.ui.ImagePreviewHostOverlay
+import com.gratis.app.ui.ImagePreviewHostState
+import com.gratis.app.ui.LocalImagePreviewHost
+import androidx.core.view.WindowInsetsControllerCompat
 import com.gratis.app.ui.theme.GratisPalette
 import com.gratis.app.ui.theme.GratisTheme
 
@@ -42,9 +49,36 @@ class MainActivity : ComponentActivity() {
                 "light" -> false
                 else -> isSystemInDarkTheme()
             }
+            // ROUND 8: the image preview lives at the top of THIS activity window, above GratisApp,
+            // DebugOverlay, the header, the tab bar, the composer and the system-bar areas. No Dialog.
+            val imagePreviewHost = remember { ImagePreviewHostState() }
+            val imagePreviewOpen = imagePreviewHost.item?.kind == ComposerAttachmentKind.IMAGE
             GratisTheme(darkTheme = nowDark) {
                 // The system bars follow the selected app theme, including Light/Dark/System.
                 SideEffect {
+                    if (imagePreviewOpen) {
+                        // A black image preview wants black bars and light icons, even in the light theme,
+                        // and no contrast scrim: the preview root is #000000 edge to edge.
+                        val black = android.graphics.Color.BLACK
+                        enableEdgeToEdge(
+                            statusBarStyle = SystemBarStyle.dark(black),
+                            navigationBarStyle = SystemBarStyle.dark(black),
+                        )
+                        this@MainActivity.window.statusBarColor = black
+                        this@MainActivity.window.navigationBarColor = black
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            this@MainActivity.window.isStatusBarContrastEnforced = false
+                            this@MainActivity.window.isNavigationBarContrastEnforced = false
+                        }
+                        WindowInsetsControllerCompat(
+                            this@MainActivity.window,
+                            this@MainActivity.window.decorView,
+                        ).apply {
+                            isAppearanceLightStatusBars = false
+                            isAppearanceLightNavigationBars = false
+                        }
+                        return@SideEffect
+                    }
                     // THE TOP MUST BE ONE COLOUR. Measured from the owner's two recordings: Claude's
                     // status bar and header are BOTH #090909 and only the panel below is lighter; ours
                     // painted the status bar with PageDark (#151515) while the header sat on ShellDark
@@ -69,14 +103,19 @@ class MainActivity : ComponentActivity() {
                         }
                     )
                 }
-                Box(Modifier.fillMaxSize()) {
-                    GratisApp(appearance = appearance, onAppearanceChange = { selected ->
-                        appearance = selected
-                        preferences.setAppearance(selected)
-                    })
-                    // VARIANT B: the shared overlay. It is an align(TopStart) Column with a background and
-                    // no pointerInput, so it is not a hit target and touches pass through to the composer.
-                    DebugOverlay()
+                CompositionLocalProvider(LocalImagePreviewHost provides imagePreviewHost) {
+                    Box(Modifier.fillMaxSize()) {
+                        GratisApp(appearance = appearance, onAppearanceChange = { selected ->
+                            appearance = selected
+                            preferences.setAppearance(selected)
+                        })
+                        // VARIANT B: the shared overlay. It is an align(TopStart) Column with a background and
+                        // no pointerInput, so it is not a hit target and touches pass through to the composer.
+                        DebugOverlay()
+                        // ROUND 8: the image preview is the LAST child, so it is above everything in this
+                        // window; it draws #000000 over the whole window (including the system-bar areas).
+                        ImagePreviewHostOverlay(imagePreviewHost)
+                    }
                 }
             }
         }

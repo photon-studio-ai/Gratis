@@ -82,6 +82,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -140,6 +141,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.gratis.app.data.VoiceController
 import com.gratis.app.ui.theme.GratisPalette
+import com.gratis.app.ui.LocalImagePreviewHost
 import com.gratis.app.ui.theme.InterTight
 import com.gratis.app.ui.theme.SourceSerif
 import androidx.compose.runtime.DisposableEffect
@@ -296,6 +298,11 @@ fun ChatScreen(
     // ROUND 5 ITEM 4: the attachment currently being previewed (null = none). Opening a preview closes
     // the keyboard; closing it changes nothing else (the box, the files and the typed text stay).
     var previewItem by remember { mutableStateOf<PreviewAttachment?>(null) }
+    // ROUND 8: the image preview is hosted at the top of the activity window (MainActivity) so it covers
+    // the tab bar, composer, header and system bars. If a test renders ChatScreen alone, use a local host.
+    val externalImagePreviewHost = LocalImagePreviewHost.current
+    val localImagePreviewHost = remember { ImagePreviewHostState() }
+    val imagePreviewHost = externalImagePreviewHost ?: localImagePreviewHost
     var attachmentPreviousIds by remember { mutableStateOf(attachmentState.value.map { it.id }) }
     val attachmentScope = rememberCoroutineScope()
     var streaming by remember { mutableStateOf(false) }
@@ -345,27 +352,9 @@ fun ChatScreen(
         attachmentState.value = current.filterNot { it.id == attachment.id }
     }
 
-    // ROUND 6: open/close the preview. Opening clears focus (the keyboard closes UNDER the preview) and
-    // captures the IME the chat is currently laid out with, so the page behind stays frozen through the
-    // 100 ms open fade. The freeze is released only once the black is fully opaque.
-    fun openPreview(item: PreviewAttachment) {
-        // ONLY the image preview freezes the page (round 6). Video and file previews are locked and keep
-        // their round-5 behavior exactly: the keyboard closes and the chat follows it as before.
-        if (item.kind == ComposerAttachmentKind.IMAGE) {
-            previewFreezeImePx = imeNowPx
-            previewCovered = false
-            previewClosing = false
-            previewHoldKeyboardAfterDismiss = false
-        } else {
-            previewFreezeImePx = null
-            previewCovered = false
-            previewClosing = false
-            previewHoldKeyboardAfterDismiss = false
-        }
-        previewItem = item
-        focusManager.clearFocus(force = true)
-    }
-
+    // ROUND 6/8 callbacks from the overlay. They are defined before openPreview because openPreview
+    // hands them to the top-level image host.
+    //
     // Called by the image overlay when its 100 ms open cross-fade has reached alpha 1.
     fun onPreviewFadeCovered() {
         previewCovered = true
@@ -391,12 +380,36 @@ fun ChatScreen(
     // Called by the image overlay after its 130 ms close fade is finished.
     fun onPreviewDismissed() {
         previewItem = null
+        imagePreviewHost.item = null
         previewCovered = false
         previewClosing = false
         if (!previewHoldKeyboardAfterDismiss || liveImeNowPx == 0) {
             previewFreezeImePx = null
             previewHoldKeyboardAfterDismiss = false
         }
+    }
+
+    // ROUND 6/8: open the preview. Opening clears focus (the keyboard closes UNDER the preview) and
+    // captures the IME the chat is currently laid out with, so the page behind stays frozen through the
+    // 100 ms open fade. The overlay itself is shown by the top-level image host (or this screen's local
+    // fallback host), so it sits above the tab bar, composer, header and system bars.
+    fun openPreview(item: PreviewAttachment) {
+        // ONLY the image preview freezes the page (round 6). Video and file previews are locked and keep
+        // their round-5 behavior exactly: the keyboard closes and the chat follows it as before.
+        if (item.kind == ComposerAttachmentKind.IMAGE) {
+            previewFreezeImePx = imeNowPx
+            previewCovered = false
+            previewClosing = false
+            previewHoldKeyboardAfterDismiss = false
+        } else {
+            previewFreezeImePx = null
+            previewCovered = false
+            previewClosing = false
+            previewHoldKeyboardAfterDismiss = false
+        }
+        previewItem = item
+        imagePreviewHost.item = item
+        focusManager.clearFocus(force = true)
     }
 
     // Release the open-fade freeze only after the black is opaque AND one more frame has elapsed, so the
@@ -419,6 +432,16 @@ fun ChatScreen(
             previewFreezeImePx = null
             previewHoldKeyboardAfterDismiss = false
         }
+    }
+
+    // ROUND 8: refresh the host callbacks on EVERY composition. The callbacks capture this
+    // composition's liveImeNowPx; assigning them only in openPreview left the close callback looking at
+    // the keyboard height from opening time (the round-6 composer test caught the close freezing at the
+    // stale 832 px instead of the current 0).
+    SideEffect {
+        imagePreviewHost.onDismiss = { onPreviewDismissed() }
+        imagePreviewHost.onOpened = { onPreviewFadeCovered() }
+        imagePreviewHost.onCloseStart = { onPreviewCloseStart() }
     }
 
     fun boxPreview(attachment: ComposerAttachment): PreviewAttachment = PreviewAttachment(
@@ -1467,16 +1490,11 @@ fun ChatScreen(
                 .graphicsLayer { translationY = dockLiftPx },
         )
     }
+    // ROUND 8: only when there is no activity-level image host (tests rendering ChatScreen alone) does
+    // this screen draw its own top-of-screen fallback overlay, above the dock and composer.
+    if (externalImagePreviewHost == null) {
+        ImagePreviewHostOverlay(localImagePreviewHost)
     }
-    // ROUND 5 ITEM 4: the preview sits in a full-screen Dialog over everything. Closing it only clears
-    // this state; the box, the files and the typed text are untouched.
-    previewItem?.let { item ->
-        AttachmentPreviewOverlay(
-            item = item,
-            onDismiss = { onPreviewDismissed() },
-            onOpened = { onPreviewFadeCovered() },
-            onCloseStart = { onPreviewCloseStart() },
-        )
     }
 }
 

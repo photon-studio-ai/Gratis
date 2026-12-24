@@ -97,12 +97,17 @@ class AttachmentPreviewTest {
         compose.waitForIdle()
     }
 
-    private fun pressBackOnDialog() {
+    private fun pressBack() {
+        // ROUND 8: the image preview is an in-window overlay (no Dialog), so Back goes through the
+        // ACTIVITY dispatcher; video/file previews still use a Dialog, so support both.
         val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog()
-        assertTrue("expected a shown Dialog", dialog != null)
-        val owner = dialog as? androidx.activity.OnBackPressedDispatcherOwner
         compose.runOnUiThread {
-            if (owner != null) owner.onBackPressedDispatcher.onBackPressed() else dialog.onBackPressed()
+            if (dialog != null) {
+                val owner = dialog as? androidx.activity.OnBackPressedDispatcherOwner
+                if (owner != null) owner.onBackPressedDispatcher.onBackPressed() else dialog.onBackPressed()
+            } else {
+                compose.activity.onBackPressedDispatcher.onBackPressed()
+            }
         }
         compose.waitForIdle()
     }
@@ -283,7 +288,7 @@ class AttachmentPreviewTest {
     fun backClosesEveryPreview() {
         dismissed = 0
         render(imageItem())
-        pressBackOnDialog()
+        pressBack()
         compose.mainClock.advanceTimeBy(400)
         compose.waitForIdle()
         assertEquals("Back closes the image preview", 1, dismissed)

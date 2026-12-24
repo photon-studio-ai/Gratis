@@ -175,3 +175,61 @@ New `ImagePreviewRound7Test`: tall 1080×2400 screenshot and wide 3000×1000 ima
 contain-fit; zoomed bounds/clipping with pixel scans (no image pixels in the header band y<260 or below
 y>2240); no header overlap; full-window black coverage; double-tap 1x↔2x and pinch; pixel assertions on the
 thin-outline pencil (empty middle) and X; golden header/icons captures. Round-6 motion/composer tests stay.
+
+---
+
+# ROUND 8 (owner, 2026-12-25): BOTTOM LEAK, VISIBLE ICON SIZE, REGULAR NAME
+
+## 1. Why the bottom tab bar leaked at y≈2260-2340
+The image preview was a Compose `Dialog`: a SECOND window over the activity. Even with round-6/7's
+full-screen flags, on the real phone that window's frame did not cover the chat's bottom tab bar (the
+`ChatBottomDock`, 2168..2400), so the tab bar showed under the preview around y 2260-2340. The activity
+window itself already draws edge to edge (MainActivity enableEdgeToEdge); the fix is to keep the image
+preview in that window.
+
+Round 8 moves the image preview to a **top-level overlay in MainActivity's full-window Box**, after
+GratisApp and DebugOverlay. `ChatScreen` no longer draws a Dialog for an image; it hands the item and its
+fade callbacks to a shared `ImagePreviewHostState` (`LocalImagePreviewHost`), and `MainActivity` renders
+`ImagePreviewHostOverlay` last. The black root of `ImagePreview` fills the whole activity window
+(0..2400) with NO padding or safe-area inset; the header and image keep their fixed owner coordinates
+(so those areas, and only those, sit below the status bar / above the nav bar). While an image preview is
+open MainActivity also makes the status and navigation bars black with light icons and no contrast
+scrim, and restores the normal theme bars on close. The chat behind still freezes (round 6).
+Video and file previews keep their Dialog and are untouched.
+
+## 2. Visible icon size vs icon box
+The owner measures the white strokes. Round 7 drew the 24×24 vectors inside 50 px / 46 px boxes, so the
+visible ink was only ~40×40 (pencil) and ~34×34 (X), with a 4.17/3.83 px scaled stroke. Round 8 scales the
+actual path extents so the INK (including rounded caps/joins) is exactly 50×50 and 46×46 on screen,
+centred at (832,165) and (976,165), and keeps the stroke at a constant **5 px** on screen (not scaled with
+the path). The pencil is still an outline with an empty centre, no fill, no circle/background; both
+targets stay 130 px.
+
+Exact geometry:
+- pencil path real extents x 4..20.25, y 3.75..20 (16.25×16.25 units; the quadratic tops are y=3.75 and
+  x=20.25). With a 5 px stroke, ink = path*scale + 5, so scale = (50-5)/16.25 = 45/16.25 ≈ 2.769 and the
+  path is offset by (2.5 - 4*s, 2.5 - 3.75*s). Ink box then spans 0..50 in its 50 px Canvas.
+- X path extents 4..20 (16 units). scale = (46-5)/16 = 41/16 = 2.5625, offset (2.5 - 4*s) on both axes;
+  ink box spans 0..46 in its 46 px Canvas.
+
+## 3. Name weight
+The header name was `FontWeight.Medium` (500). It is now `FontWeight.Normal` (400), pure white, unchanged
+position (left 88, centre y 165) and size (17.92 sp), one line, ellipsis before 760. A semantics key
+`PreviewNameWeightKey` publishes 400 so the weight is tested, not assumed; the header golden is re-recorded.
+
+## 4. Tests (round 8)
+New `ImagePreviewRound8Test`:
+- `thePreviewCoversTheTabBarWithTheKeyboardClosedAndOpen`: ChatScreen under the SAME top-level host
+  MainActivity uses, empty chat with the bottom dock at 2168..2400, keyboard closed and open; captures the
+  full window and scans EVERY pixel: only the fitted image rect and the header name/pencil/X zones may be
+  non-black; every other pixel, the bottom row and the whole y 2260..2340 band must be opaque #000000.
+- `thePreviewCoversTheChatWithTheTabBarHiddenAndKeyboardClosedAndOpen`: same with a seeded chat (dock
+  absent) and keyboard closed/open.
+- `theVisibleIconsAre50And46WithFivePxStrokesAndTheNameIsRegular400`: captures the header and measures the
+  white ink bounding boxes (pencil 50×50 at 832,165; X 46×46 at 976,165; each within 2 px), the 45° stroke
+  runs (5 px stroke cuts ~7 px horizontally, 6..9 px), the empty pencil centre, and the name weight 400,
+  pure white, 17.92 sp, left 88, centre 165.
+- Existing tests updated only where the new requirement replaces an expected value: round-6 window test is
+  now "image preview is a top-level overlay, not a separate Dialog"; the image Back test uses the activity
+  dispatcher when there is no Dialog; round-7 icon ink ranges/stroke runs follow the 5 px / visible-50/46
+  rule; the old header golden baseline is re-recorded from the first green round-8 run.

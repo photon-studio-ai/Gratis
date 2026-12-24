@@ -24,14 +24,7 @@ package com.gratis.app.ui
 
 import android.content.Intent
 import android.graphics.BitmapFactory
-import android.os.Build
-import android.graphics.drawable.ColorDrawable
 import android.net.Uri
-import android.view.Gravity
-import android.view.View
-import android.view.ViewGroup
-import android.view.Window
-import android.view.WindowManager
 import android.widget.VideoView
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -68,17 +61,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -96,7 +88,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.contentDescription
@@ -111,10 +102,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.content.FileProvider
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import com.gratis.app.ui.theme.InterTight
 import java.io.File
 import kotlinx.coroutines.delay
@@ -143,6 +131,9 @@ internal val PreviewAlphaKey = SemanticsPropertyKey<Float>("PreviewAlpha")
 internal val PreviewFillArgbKey = SemanticsPropertyKey<Int>("PreviewFillArgb")
 internal val PreviewNameArgbKey = SemanticsPropertyKey<Int>("PreviewNameArgb")
 internal val PreviewNameSizeSpKey = SemanticsPropertyKey<Float>("PreviewNameSizeSp")
+
+/** ROUND 8: the name's font weight (400 regular). Published so the weight is tested, not assumed. */
+internal val PreviewNameWeightKey = SemanticsPropertyKey<Int>("PreviewNameWeight")
 
 /** ROUND 7: the current zoom (1 = fitted) on the clipped image area, published for the gesture tests. */
 internal val PreviewZoomKey = SemanticsPropertyKey<Float>("PreviewZoom")
@@ -225,66 +216,39 @@ private val PreviewTrackRest = Color(0xFF3A3A38)
 private fun previewDp(px: Float): androidx.compose.ui.unit.Dp = composerDpFromPx(px).dp
 
 /**
- * ROUND 6: the IMAGE preview window is a true full-screen edge-to-edge window.
+ * ROUND 8: WHERE THE IMAGE PREVIEW LIVES.
  *
- * WHY THIS IS A SEPARATE FUNCTION: Round 5 read `LocalView.current` at the top of the overlay, BEFORE the
- * Dialog, so the parent was the activity's view; the DialogWindowProvider cast was null and every window
- * setting below silently never ran. That left the platform Dialog's own exit animation (~200 ms) after
- * our fade, an inset window (the image ~20 px low and grey system-bar strips), and a non-black backdrop.
- * It is called only for an IMAGE preview; the locked video/file pages keep their exact round-5 window.
+ * The owner saw the chat's bottom tab bar under the preview at y≈2260-2340. A Compose Dialog is a second
+ * window; on the phone its frame did not cover the bottom bar. The image preview is therefore drawn as an
+ * in-window, top-level overlay in the SAME activity window as the chat: MainActivity renders
+ * [ImagePreviewHostOverlay] after GratisApp (and the debug overlay) inside its full-window Box, so a
+ * solid #000000 Box covers the tab bar, composer, header and the system-bar areas with no window frame
+ * and no insets on the black. Video/file previews keep their round-5 Dialog and are untouched.
+ *
+ * ChatScreen finds the host through [LocalImagePreviewHost]; if a test renders ChatScreen alone, it uses
+ * its own local host overlay so the same paths are exercised.
  */
-@Suppress("DEPRECATION")
-private fun configureImagePreviewWindow(window: Window) {
-    runCatching { window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND) }
-    runCatching { window.setDimAmount(0f) }
-    runCatching { window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT)) }
-    runCatching {
-        window.addFlags(
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS
+internal class ImagePreviewHostState {
+    var item by mutableStateOf<PreviewAttachment?>(null)
+    var onDismiss: () -> Unit = {}
+    var onOpened: () -> Unit = {}
+    var onCloseStart: () -> Unit = {}
+}
+
+internal val LocalImagePreviewHost = staticCompositionLocalOf<ImagePreviewHostState?> { null }
+
+@Composable
+internal fun ImagePreviewHostOverlay(host: ImagePreviewHostState) {
+    host.item?.let { item ->
+        AttachmentPreviewOverlay(
+            item = item,
+            onDismiss = {
+                host.item = null
+                host.onDismiss()
+            },
+            onOpened = { host.onOpened() },
+            onCloseStart = { host.onCloseStart() },
         )
-    }
-    // Pre-API-30 edge-to-edge: these are View.SYSTEM_UI_* flags, not WindowManager flags.
-    runCatching {
-        window.decorView.systemUiVisibility =
-            window.decorView.systemUiVisibility or
-                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
-                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
-                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-    }
-    runCatching { window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS) }
-    runCatching { window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION) }
-    runCatching {
-        window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-    }
-    runCatching { window.setGravity(Gravity.TOP or Gravity.START) }
-    runCatching { window.setWindowAnimations(0) }
-    runCatching {
-        window.attributes = window.attributes.apply {
-            windowAnimations = 0
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                layoutInDisplayCutoutMode =
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-            }
-        }
-    }
-    // The keyboard may be closing underneath while the preview fades in. It must not resize or pan the
-    // preview window; the chat below is frozen separately by ChatScreen.
-    runCatching { window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING) }
-    runCatching { WindowCompat.setDecorFitsSystemWindows(window, false) }
-    // Transparent bars + no contrast scrim: the only pixels behind the bars are our #000000 root.
-    runCatching { window.statusBarColor = android.graphics.Color.TRANSPARENT }
-    runCatching { window.navigationBarColor = android.graphics.Color.TRANSPARENT }
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        runCatching { window.isStatusBarContrastEnforced = false }
-        runCatching { window.isNavigationBarContrastEnforced = false }
-    }
-    runCatching { window.decorView.setBackgroundColor(android.graphics.Color.TRANSPARENT) }
-    runCatching {
-        val controller = WindowInsetsControllerCompat(window, window.decorView)
-        controller.isAppearanceLightStatusBars = false
-        controller.isAppearanceLightNavigationBars = false
     }
 }
 
@@ -297,34 +261,23 @@ internal fun AttachmentPreviewOverlay(
     onOpened: () -> Unit = {},
     onCloseStart: () -> Unit = {},
 ) {
-    Dialog(
-        onDismissRequest = { },
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-            dismissOnClickOutside = false,
-            dismissOnBackPress = false,
-        ),
-    ) {
-        // ROUND 6: LocalView is read INSIDE the Dialog content, where it is the dialog's own view. Only
-        // the image preview reconfigures the window; the locked video/file pages change nothing.
-        if (item.kind == ComposerAttachmentKind.IMAGE) {
-            val dialogView = LocalView.current
-            SideEffect {
-                runCatching {
-                    val window = (dialogView.parent as? DialogWindowProvider)?.window
-                        ?: return@runCatching
-                    configureImagePreviewWindow(window)
-                }
-            }
-        }
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val screenH = if (constraints.maxHeight > 0) constraints.maxHeight.toFloat() else 2400f
-            when (item.kind) {
-                ComposerAttachmentKind.IMAGE ->
-                    ImagePreview(item, onDismiss, onOpened, onCloseStart)
-                ComposerAttachmentKind.VIDEO -> PagePreview(item, screenH, onDismiss, isVideo = true)
-                ComposerAttachmentKind.FILE -> PagePreview(item, screenH, onDismiss, isVideo = false)
+    if (item.kind == ComposerAttachmentKind.IMAGE) {
+        // ROUND 8: inline in the activity window, edge to edge, no Dialog and no window animation.
+        ImagePreview(item, onDismiss, onOpened, onCloseStart)
+    } else {
+        // VIDEO / FILE: locked round-5 behaviour and window. Only the image preview moved out of a Dialog.
+        Dialog(
+            onDismissRequest = { },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+                dismissOnClickOutside = false,
+                dismissOnBackPress = false,
+            ),
+        ) {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val screenH = if (constraints.maxHeight > 0) constraints.maxHeight.toFloat() else 2400f
+                PagePreview(item, screenH, onDismiss, isVideo = item.kind == ComposerAttachmentKind.VIDEO)
             }
         }
     }
@@ -492,7 +445,7 @@ private fun ImagePreview(
                     item.name,
                     color = Color.White,
                     fontFamily = InterTight,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.Normal,
                     fontSize = IMAGE_PREVIEW_NAME_SIZE_SP.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -500,6 +453,7 @@ private fun ImagePreview(
                         .semantics {
                             this[PreviewNameArgbKey] = Color.White.toArgb()
                             this[PreviewNameSizeSpKey] = IMAGE_PREVIEW_NAME_SIZE_SP
+                            this[PreviewNameWeightKey] = FontWeight.Normal.weight
                         }
                         .testTag("preview_name"),
                 )
@@ -1088,45 +1042,80 @@ private fun ImageHeaderIconButton(
             .testTag(tag),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(previewDp(glyphPx)).testTag(glyphTag)) {
+        // The vector ink is scaled to the glyph box edge to edge; clip so its antialias fringe cannot
+        // paint a 1 px haze outside the 50/46 px visible box (caught by the round-8 full-window scan).
+        Canvas(Modifier.size(previewDp(glyphPx)).clipToBounds().testTag(glyphTag)) {
             drawGlyph(Color.White, glyphPx)
         }
     }
 }
 
+/** ROUND 8: stroke width on screen for both header icons, in the owner's screen px. */
+private const val IMAGE_ICON_STROKE_PX = 5f
+
 /**
  * The owner's exact pencil vector on a 24 x 24 viewBox:
  * `M4 20 L5 15.5 L16 4.5 Q17.5 3 19 4.5 L19.5 5 Q21 6.5 19.5 8 L8.5 19 Z`
- * Stroke 2, round caps and joins, no fill. It is scaled to the requested box (50 px in the header).
+ * Stroke 2 in the 24-unit drawing, round caps and joins, no fill.
+ *
+ * ROUND 8: the VISIBLE drawing must be 50 x 50 px, not the icon box. The real path extents (including the
+ * two quadratic tops) are x 4..20.25 and y 3.75..20 — both 16.25 units. With a 5 px on-screen stroke the
+ * visible box adds 2.5 px on every side, so we scale the path to 45 units of ink and offset it to the
+ * stroke half-width. The stroke itself stays 5 px (not scaled with the path). The glyph Canvas is 50 px
+ * and the ink fills it edge to edge, centred on (832, 165).
  */
 private fun DrawScope.drawPencilVector(tint: Color, glyphPx: Float) {
-    val u = glyphPx / 24f
+    val ink = glyphPx - IMAGE_ICON_STROKE_PX
+    val s = ink / 16.25f
+    val dx = IMAGE_ICON_STROKE_PX / 2f - 4f * s
+    val dy = IMAGE_ICON_STROKE_PX / 2f - 3.75f * s
+    fun px(x: Float) = dx + x * s
+    fun py(y: Float) = dy + y * s
     val path = Path().apply {
-        moveTo(4f * u, 20f * u)
-        lineTo(5f * u, 15.5f * u)
-        lineTo(16f * u, 4.5f * u)
-        quadraticBezierTo(17.5f * u, 3f * u, 19f * u, 4.5f * u)
-        lineTo(19.5f * u, 5f * u)
-        quadraticBezierTo(21f * u, 6.5f * u, 19.5f * u, 8f * u)
-        lineTo(8.5f * u, 19f * u)
+        moveTo(px(4f), py(20f))
+        lineTo(px(5f), py(15.5f))
+        lineTo(px(16f), py(4.5f))
+        quadraticBezierTo(px(17.5f), py(3f), px(19f), py(4.5f))
+        lineTo(px(19.5f), py(5f))
+        quadraticBezierTo(px(21f), py(6.5f), px(19.5f), py(8f))
+        lineTo(px(8.5f), py(19f))
         close()
     }
     drawPath(
         path = path,
         color = tint,
-        style = Stroke(width = 2f * u, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        style = Stroke(width = IMAGE_ICON_STROKE_PX, cap = StrokeCap.Round, join = StrokeJoin.Round),
     )
 }
 
 /**
  * The owner's exact X vector on a 24 x 24 viewBox: `M4 4 L20 20 M20 4 L4 20`, stroke 2, round caps,
- * no fill. It is scaled to the requested box (46 px in the header).
+ * no fill.
+ *
+ * ROUND 8: visible drawing 46 x 46 px with a 5 px on-screen stroke. The path is 16 units in both axes
+ * (4..20); with 2.5 px of stroke on each side we scale it to 41 units of ink and offset to the stroke
+ * half-width, so the white strokes touch all four edges of the 46 px glyph Canvas. The ink centre is
+ * (23, 23) of that Canvas, i.e. screen (976, 165).
  */
 private fun DrawScope.drawXVector(tint: Color, glyphPx: Float) {
-    val u = glyphPx / 24f
-    val stroke = 2f * u
-    drawLine(tint, Offset(4f * u, 4f * u), Offset(20f * u, 20f * u), strokeWidth = stroke, cap = StrokeCap.Round)
-    drawLine(tint, Offset(20f * u, 4f * u), Offset(4f * u, 20f * u), strokeWidth = stroke, cap = StrokeCap.Round)
+    val ink = glyphPx - IMAGE_ICON_STROKE_PX
+    val s = ink / 16f
+    val dx = IMAGE_ICON_STROKE_PX / 2f - 4f * s
+    val dy = IMAGE_ICON_STROKE_PX / 2f - 4f * s
+    drawLine(
+        tint,
+        Offset(dx + 4f * s, dy + 4f * s),
+        Offset(dx + 20f * s, dy + 20f * s),
+        strokeWidth = IMAGE_ICON_STROKE_PX,
+        cap = StrokeCap.Round,
+    )
+    drawLine(
+        tint,
+        Offset(dx + 20f * s, dy + 4f * s),
+        Offset(dx + 4f * s, dy + 20f * s),
+        strokeWidth = IMAGE_ICON_STROKE_PX,
+        cap = StrokeCap.Round,
+    )
 }
 
 @Composable
