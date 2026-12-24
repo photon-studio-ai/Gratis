@@ -283,6 +283,9 @@ fun ChatScreen(
     // ROUND 5 ITEM 1: after a picker returns, the field takes focus and the keyboard opens. Bumping this
     // token is the one request; the composer's default token 0 makes no focus/keyboard call at all.
     var focusRequestToken by remember { mutableStateOf(0) }
+    // ROUND 5 ITEM 4: the attachment currently being previewed (null = none). Opening a preview closes
+    // the keyboard; closing it changes nothing else (the box, the files and the typed text stay).
+    var previewItem by remember { mutableStateOf<PreviewAttachment?>(null) }
     var attachmentPreviousIds by remember { mutableStateOf(attachmentState.value.map { it.id }) }
     val attachmentScope = rememberCoroutineScope()
     var streaming by remember { mutableStateOf(false) }
@@ -330,6 +333,54 @@ fun ChatScreen(
         attachmentRemovalToken += 1
         attachmentRemoval = AttachmentRemovalEvent(attachmentRemovalToken, attachment, index, wasLast)
         attachmentState.value = current.filterNot { it.id == attachment.id }
+    }
+
+    // ROUND 5 ITEM 4: open/close the preview. Opening closes the keyboard; nothing else changes.
+    fun openPreview(item: PreviewAttachment) {
+        previewItem = item
+        focusManager.clearFocus(force = true)
+    }
+
+    fun boxPreview(attachment: ComposerAttachment): PreviewAttachment = PreviewAttachment(
+        id = attachment.id,
+        kind = attachment.kind,
+        name = attachment.name,
+        mimeType = attachment.mimeType,
+        bytes = attachment.bytes,
+        bitmap = attachment.bitmap,
+        durationMs = attachment.durationMs,
+        durationLabel = attachment.durationLabel,
+        typeLabel = attachment.typeLabel,
+        textContent = attachment.textContent,
+    )
+
+    fun messagePreview(attachment: com.gratis.app.data.ChatMessageAttachment): PreviewAttachment {
+        val bytes = attachmentStore.readAny(attachment.path, ChatAttachmentStore.MAX_ATTACHMENT_BYTES)
+        val kind = when (attachment.kind) {
+            com.gratis.app.data.ChatMessageAttachment.KIND_IMAGE -> ComposerAttachmentKind.IMAGE
+            com.gratis.app.data.ChatMessageAttachment.KIND_VIDEO -> ComposerAttachmentKind.VIDEO
+            else -> ComposerAttachmentKind.FILE
+        }
+        val textTypes = setOf(
+            "txt", "md", "json", "csv", "kt", "kts", "java", "js", "jsx", "ts", "tsx", "html", "htm",
+            "css", "xml", "py", "yaml", "yml", "log", "ini", "sql", "sh", "gradle", "properties", "toml",
+        )
+        val ext = attachment.name.substringAfterLast('.', "").lowercase()
+        val isText = attachment.mimeType.startsWith("text/") || ext in textTypes
+        return PreviewAttachment(
+            id = attachment.path,
+            kind = kind,
+            name = attachment.name,
+            mimeType = attachment.mimeType,
+            bytes = bytes,
+            bitmap = if (kind == ComposerAttachmentKind.IMAGE && bytes != null) {
+                runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull()
+            } else null,
+            durationMs = attachment.durationMs,
+            durationLabel = attachment.durationMs?.let { AttachmentMotion.formatDuration(it) },
+            typeLabel = ext.uppercase().take(5).ifBlank { attachment.mimeType.substringAfter('/', "FILE").uppercase().take(5) },
+            textContent = if (isText) bytes?.let { String(it, Charsets.UTF_8).take(200_000) } else null,
+        )
     }
 
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
@@ -1180,7 +1231,8 @@ fun ChatScreen(
                                 messages = repository.get(currentId)?.messages.orEmpty()
                                 onChanged()
                             }
-                        }
+                        },
+                        onPreviewAttachment = { attachment -> openPreview(messagePreview(attachment)) }
                     )
                 }
                 // Reference 32 puts the offline notice directly under the last message, inside the
@@ -1282,6 +1334,7 @@ fun ChatScreen(
                 showAddMenu = true
             },
             onRemoveAttachment = { removeAttachment(it) },
+            onPreviewAttachment = { openPreview(boxPreview(it)) },
             focusRequestToken = focusRequestToken,
         )
         if (showModelMenu) {
@@ -1333,6 +1386,11 @@ fun ChatScreen(
         )
     }
     }
+    // ROUND 5 ITEM 4: the preview sits in a full-screen Dialog over everything. Closing it only clears
+    // this state; the box, the files and the typed text are untouched.
+    previewItem?.let { item ->
+        AttachmentPreviewOverlay(item = item, onDismiss = { previewItem = null })
+    }
 }
 
 /**
@@ -1347,6 +1405,7 @@ private fun MessageAttachmentsRow(
     attachments: List<com.gratis.app.data.ChatMessageAttachment>,
     attachmentStore: ChatAttachmentStore,
     modifier: Modifier = Modifier,
+    onPreview: (com.gratis.app.data.ChatMessageAttachment) -> Unit = {},
 ) {
     val tileDp = composerDpFromPx(AttachmentMotion.TILE_PX).dp
     val gapDp = composerDpFromPx(AttachmentMotion.TILE_GAP_PX).dp
@@ -1369,6 +1428,8 @@ private fun MessageAttachmentsRow(
                     .size(tileDp)
                     .clip(RoundedCornerShape(radiusDp))
                     .background(Color(0xFF2A2A2A))
+                    // ROUND 5 ITEM 4: a sent thumbnail previews on tap, with the shared press state.
+                    .gratisTap(onClick = { onPreview(attachment) })
                     .testTag("message_attachment_$index"),
                 contentAlignment = Alignment.Center,
             ) {
@@ -1492,7 +1553,8 @@ private fun MessageBubble(
     onShare: () -> Unit,
     onEdit: () -> Unit,
     onRetry: () -> Unit,
-    onFeedback: (String) -> Unit
+    onFeedback: (String) -> Unit,
+    onPreviewAttachment: (com.gratis.app.data.ChatMessageAttachment) -> Unit = {},
 ) {
     val user = message.role == "user"
     var actionsExpanded by remember(message.id) { mutableStateOf(false) }
@@ -1512,6 +1574,7 @@ private fun MessageBubble(
               MessageAttachmentsRow(
                   attachments = message.attachments,
                   attachmentStore = attachmentStore,
+                  onPreview = onPreviewAttachment,
                   modifier = Modifier.widthIn(max = 360.dp),
               )
           }

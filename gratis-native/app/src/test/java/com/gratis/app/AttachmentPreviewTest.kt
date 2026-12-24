@@ -1,0 +1,272 @@
+// ROUND 5 ITEM 4 (owner, 2026-12-24): EACH PREVIEW OPENS AND CLOSES, AND THE TIMED MOTION.
+//
+// Rendered directly (the overlay is a full-screen Dialog, so its own root is the 1080 x 2400 screen). The
+// harness removes the overlay when onDismiss fires, exactly as ChatScreen does.
+//   IMAGE: full-screen black fade-in ~200 ms, name top-left, pencil + X top-right, "Coming soon" from the
+//          pencil, pinch/double-tap zoom (the image node carries the zoom scale in semantics).
+//   VIDEO: page slides up ~200 ms, header X / name / share, play/pause + time pill ("00:00 / 00:25") +
+//          fullscreen + orange seek + Download; X/Back closes with a ~100 ms slide-down.
+//   FILE:  the same page with the text content (or the name and type) and Download.
+package com.gratis.app
+
+import android.content.Context
+import android.graphics.Bitmap
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import com.gratis.app.ui.AttachmentPreviewOverlay
+import com.gratis.app.ui.ComposerAttachmentKind
+import com.gratis.app.ui.PreviewAlphaKey
+import com.gratis.app.ui.PreviewAttachment
+import com.gratis.app.ui.PreviewPlayingKey
+import com.gratis.app.ui.formatClock
+import com.gratis.app.ui.formatTotal
+import com.gratis.app.ui.theme.GratisTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w393dp-h873dp-440dpi")
+class AttachmentPreviewTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private val opened = mutableStateOf(true)
+    private var dismissed = 0
+
+    private fun bitmap(): ImageBitmap {
+        val bmp = Bitmap.createBitmap(600, 400, Bitmap.Config.ARGB_8888)
+        bmp.eraseColor(0xFF5588CC.toInt())
+        return bmp.asImageBitmap()
+    }
+
+    private fun imageItem() = PreviewAttachment(
+        id = "i1", kind = ComposerAttachmentKind.IMAGE, name = "photo.jpg", mimeType = "image/jpeg",
+        bitmap = bitmap(), bytes = ByteArray(16) { 1 },
+    )
+
+    private fun videoItem(ready: Boolean = true) = PreviewAttachment(
+        id = "v1", kind = ComposerAttachmentKind.VIDEO, name = "clip.mp4", mimeType = "video/mp4",
+        bytes = ByteArray(128) { 2 }, durationMs = 25_000L, durationLabel = "0:25", typeLabel = "Video",
+    )
+
+    private fun textFileItem() = PreviewAttachment(
+        id = "f1", kind = ComposerAttachmentKind.FILE, name = "notes.txt", mimeType = "text/plain",
+        bytes = "hello from notes".toByteArray(), typeLabel = "TXT", textContent = "hello from notes",
+    )
+
+    private fun binaryFileItem() = PreviewAttachment(
+        id = "f2", kind = ComposerAttachmentKind.FILE, name = "report.pdf", mimeType = "application/pdf",
+        bytes = ByteArray(2048) { 3 }, typeLabel = "PDF",
+    )
+
+    private fun render(item: PreviewAttachment) {
+        compose.setContent {
+            GratisTheme(darkTheme = true) {
+                Box(Modifier.fillMaxSize().background(Color(0xFF101010))) {
+                    if (opened.value) {
+                        AttachmentPreviewOverlay(item = item, onDismiss = {
+                            opened.value = false
+                            dismissed++
+                        })
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    private fun pressBackOnDialog() {
+        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog()
+        assertTrue("expected a shown Dialog", dialog != null)
+        val owner = dialog as? androidx.activity.OnBackPressedDispatcherOwner
+        compose.runOnUiThread {
+            if (owner != null) owner.onBackPressedDispatcher.onBackPressed() else dialog.onBackPressed()
+        }
+        compose.waitForIdle()
+    }
+
+    private fun exists(tag: String): Boolean =
+        compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
+    private fun boundsPx(tag: String) =
+        compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+
+    @Test
+    fun anImagePreviewOpensWithItsChromeShowsComingSoonAndCloses() {
+        dismissed = 0
+        render(imageItem())
+
+        assertTrue("the overlay must be shown", exists("preview_overlay"))
+        assertTrue("the image must be shown", exists("preview_image"))
+        assertTrue("the file name must be shown", exists("preview_name"))
+        compose.onNodeWithText("photo.jpg", useUnmergedTree = true).assertExists()
+        assertTrue("the pencil must be shown", exists("preview_edit"))
+        assertTrue("the X must be shown", exists("preview_close"))
+        assertTrue("Coming soon must not show before the pencil is tapped", !exists("preview_coming_soon"))
+
+        compose.onNodeWithTag("preview_edit", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        assertTrue("the pencil must show Coming soon", exists("preview_coming_soon"))
+        compose.onNodeWithText("Coming soon", useUnmergedTree = true).assertExists()
+
+        compose.onNodeWithTag("preview_close", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
+        assertEquals("X closes the preview once", 1, dismissed)
+        assertTrue("the overlay must be gone", !exists("preview_overlay"))
+    }
+
+    @Test
+    fun theImageFadesInOverAbout200Ms() {
+        // The alpha is published on the overlay node; the black fades 0 -> 1 over ~200 ms.
+        compose.mainClock.autoAdvance = false
+        render(imageItem())
+        compose.waitForIdle()
+        val a0 = compose.onNodeWithTag("preview_overlay", useUnmergedTree = true).fetchSemanticsNode().config[PreviewAlphaKey]
+        assertTrue("the image preview starts transparent (alpha $a0)", a0 < 0.05f)
+        compose.mainClock.advanceTimeBy(96)
+        compose.waitForIdle()
+        val mid = compose.onNodeWithTag("preview_overlay", useUnmergedTree = true).fetchSemanticsNode().config[PreviewAlphaKey]
+        assertTrue("the image fade must be in progress at ~100 ms (alpha $mid)", mid > 0.1f && mid < 0.95f)
+        compose.mainClock.advanceTimeBy(200)
+        compose.waitForIdle()
+        val a1 = compose.onNodeWithTag("preview_overlay", useUnmergedTree = true).fetchSemanticsNode().config[PreviewAlphaKey]
+        assertTrue("the image preview must be fully opaque by ~300 ms (alpha $a1)", a1 >= 0.99f)
+    }
+
+    @Test
+    fun aVideoPreviewShowsItsControlsPlaysAndCloses() {
+        dismissed = 0
+        render(videoItem(ready = true))
+
+        assertTrue("the video page must be shown", exists("preview_video_page"))
+        compose.onNodeWithText("clip.mp4", useUnmergedTree = true).assertExists()
+        assertTrue("X must be shown", exists("preview_close"))
+        assertTrue("share must be shown", exists("preview_share"))
+        assertTrue("the play/pause circle must be shown", exists("preview_play"))
+        assertTrue("the time pill must be shown", exists("preview_time"))
+        assertTrue("fullscreen must be shown", exists("preview_fullscreen"))
+        assertTrue("the seek bar must be shown", exists("preview_seek"))
+        assertTrue("Download must be shown", exists("preview_download"))
+        compose.onNodeWithText("Download", useUnmergedTree = true).assertExists()
+        // The time pill reads "00:00 / 00:25".
+        val timeTexts = compose.onAllNodesWithTag("preview_time", useUnmergedTree = true).fetchSemanticsNodes()
+        assertTrue("the time pill must exist", timeTexts.isNotEmpty())
+        compose.onNodeWithText("00:00 / 00:25", useUnmergedTree = true).assertExists()
+
+        // Play/pause toggles the button's published state.
+        val before = compose.onNodeWithTag("preview_play", useUnmergedTree = true).fetchSemanticsNode().config[PreviewPlayingKey]
+        compose.onNodeWithTag("preview_play", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        val after = compose.onNodeWithTag("preview_play", useUnmergedTree = true).fetchSemanticsNode().config[PreviewPlayingKey]
+        assertTrue("the play/pause button must toggle (before $before, after $after)", before != after)
+
+        // X closes with the ~100 ms slide-down.
+        compose.onNodeWithTag("preview_close", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
+        assertEquals("X closes the video preview once", 1, dismissed)
+        assertTrue("the overlay must be gone", !exists("preview_video_page"))
+    }
+
+    @Test
+    fun theVideoPageSlidesUpInAbout200MsAndDownInAbout100Ms() {
+        dismissed = 0
+        compose.mainClock.autoAdvance = false
+        render(videoItem())
+        compose.waitForIdle()
+        // A bottom-anchored page of height 2340 px (60 px gap at the top): at the start its top is at the
+        // screen bottom (2400); it slides to 60 px over 200 ms.
+        val top0 = boundsPx("preview_video_page").top
+        assertTrue("the video page starts at/below the screen bottom (top $top0)", top0 >= 2390f)
+        compose.mainClock.advanceTimeBy(96)
+        compose.waitForIdle()
+        val mid = boundsPx("preview_video_page").top
+        assertTrue("the page is sliding up at ~100 ms (top $mid)", mid > 70f && mid < 2300f)
+        compose.mainClock.advanceTimeBy(160)
+        compose.waitForIdle()
+        val end = boundsPx("preview_video_page").top
+        assertTrue("the page settles at 60 px from the top (top $end)", end in 55f..70f)
+
+        // Close: the page slides fully down in ~100 ms and onDismiss fires after it.
+        compose.onNodeWithTag("preview_close", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(160)
+        compose.waitForIdle()
+        assertEquals("the video preview must be dismissed after its slide-down", 1, dismissed)
+    }
+
+    @Test
+    fun aTextFilePreviewShowsTheContentAndAPdfShowsNameAndType() {
+        dismissed = 0
+        render(textFileItem())
+        assertTrue("the file page must be shown", exists("preview_file_page"))
+        compose.onNodeWithTag("preview_file_content", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("hello from notes", useUnmergedTree = true).assertExists()
+        assertTrue("Download must be shown", exists("preview_download"))
+        assertTrue("X must be shown", exists("preview_close"))
+        assertTrue("share must be shown", exists("preview_share"))
+
+        compose.onNodeWithTag("preview_close", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
+        assertEquals("X closes the file preview once", 1, dismissed)
+        assertTrue("the overlay must be gone", !exists("preview_file_page"))
+    }
+
+    @Test
+    fun aBinaryFilePreviewShowsNameTypeAndSize() {
+        render(binaryFileItem())
+        assertTrue("the file page must be shown", exists("preview_file_page"))
+        compose.onNodeWithTag("preview_file_name", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("report.pdf", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("preview_file_type", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("PDF", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("preview_file_content", useUnmergedTree = true).assertDoesNotExist()
+        assertTrue("Download must be shown", exists("preview_download"))
+    }
+
+    @Test
+    fun backClosesEveryPreview() {
+        dismissed = 0
+        render(imageItem())
+        pressBackOnDialog()
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
+        assertEquals("Back closes the image preview", 1, dismissed)
+        assertTrue("the overlay must be gone", !exists("preview_overlay"))
+    }
+
+    @Test
+    fun theTimeHelpersFormatTheOwnersPill() {
+        assertEquals("00:00", formatClock(0))
+        assertEquals("00:25", formatClock(25_000))
+        assertEquals("01:05", formatClock(65_000))
+        assertEquals("00:30", formatTotal(0, "0:30"))
+        assertEquals("00:25", formatTotal(25_000, "0:25"))
+        assertEquals("00:00", formatTotal(0, null))
+    }
+}

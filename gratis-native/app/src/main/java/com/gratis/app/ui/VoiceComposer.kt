@@ -1175,6 +1175,8 @@ fun VoiceComposer(
     attachmentRemoval: AttachmentRemovalEvent? = null,
     onAddClick: () -> Unit = {},
     onRemoveAttachment: (ComposerAttachment) -> Unit = {},
+    // ROUND 5 ITEM 4: tapping a thumbnail (not its X) opens the preview.
+    onPreviewAttachment: (ComposerAttachment) -> Unit = {},
     // ROUND 5 ITEM 1: after the picker returns the field takes focus and the keyboard opens. The token
     // is incremented by ChatScreen after a pick; 0 (the default, and every existing test) makes NO
     // focus or keyboard request, so the locked "this composer requests no keyboard" tests still hold.
@@ -1828,6 +1830,7 @@ fun VoiceComposer(
                             boxHeightPx = boxHeightNowPx,
                             removal = attachmentRemoval,
                             onRemove = onRemoveAttachment,
+                            onPreview = onPreviewAttachment,
                             // The strip fills the card (under the text row and the buttons), so the flight
                             // from the + is never clipped at the row's edge.
                             modifier = Modifier.align(Alignment.TopStart),

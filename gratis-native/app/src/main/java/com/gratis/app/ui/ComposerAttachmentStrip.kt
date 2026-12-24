@@ -94,6 +94,7 @@ internal fun ComposerAttachmentStrip(
     boxHeightPx: Float,
     removal: AttachmentRemovalEvent?,
     onRemove: (ComposerAttachment) -> Unit,
+    onPreview: (ComposerAttachment) -> Unit = {},
     modifier: Modifier = Modifier,
     testTag: String = "attachment_strip",
 ) {
@@ -178,6 +179,7 @@ internal fun ComposerAttachmentStrip(
                             AttachmentMotion.PLUS_CENTRE_FROM_BOTTOM_PX,
                         shiftPx = slotShift,
                         onRemove = onRemove,
+                        onPreview = onPreview,
                         dpOf = dpOf,
                     )
                 }
@@ -259,6 +261,7 @@ private fun AttachmentTile(
     startOffsetY: Float,
     shiftPx: Float,
     onRemove: (ComposerAttachment) -> Unit,
+    onPreview: (ComposerAttachment) -> Unit,
     dpOf: (Float) -> Dp,
 ) {
     // The fly-in: scale 0.65 -> 0.90 -> 0.99 -> 1.00 at 33 ms steps. A settled tile is at rest already.
@@ -289,6 +292,9 @@ private fun AttachmentTile(
                 translationY = startOffsetY * (1f - fly)
                 transformOrigin = TransformOrigin(0.5f, 0.5f)
             }
+            // ROUND 5 ITEM 4: tapping the thumbnail (anywhere but the X, which is a child and consumes
+            // its own tap) opens the preview; the shared press state gives the tap its visible response.
+            .gratisTap(onClick = { onPreview(attachment) })
             .testTag("attachment_tile_${attachment.id}")
     ) {
         AttachmentThumbnail(attachment, dpOf)
