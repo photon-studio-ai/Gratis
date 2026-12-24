@@ -12,9 +12,9 @@ import androidx.compose.animation.core.KeyframesSpec
 import androidx.compose.animation.core.keyframes
 import androidx.compose.ui.graphics.ImageBitmap
 
-internal enum class ComposerAttachmentKind { IMAGE, VIDEO, FILE }
+enum class ComposerAttachmentKind { IMAGE, VIDEO, FILE }
 
-internal data class ComposerAttachment(
+data class ComposerAttachment(
     val id: String,
     val kind: ComposerAttachmentKind,
     val name: String,
@@ -37,7 +37,7 @@ internal data class ComposerAttachment(
 }
 
 /** One remove event, handed to the strip so its ghost/shift animation runs once per tap. */
-internal data class AttachmentRemovalEvent(
+data class AttachmentRemovalEvent(
     val token: Long,
     val attachment: ComposerAttachment,
     val index: Int,
