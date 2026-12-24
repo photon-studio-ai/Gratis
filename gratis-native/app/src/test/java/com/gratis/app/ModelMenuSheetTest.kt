@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -55,14 +56,22 @@ class ModelMenuSheetTest {
         onDismiss: () -> Unit = {},
         onSelectionChanged: () -> Unit = {},
     ) {
+        // The real ChatScreen removes the sheet when onDismiss fires; the harness does the same so a
+        // dismissed sheet really is absent from the tree.
+        val open = mutableStateOf(true)
         compose.setContent {
             GratisTheme(darkTheme = true) {
                 Box(Modifier.fillMaxSize()) {
-                    ModelMenuSheet(
-                        preferences = preferences,
-                        onDismiss = onDismiss,
-                        onSelectionChanged = onSelectionChanged,
-                    )
+                    if (open.value) {
+                        ModelMenuSheet(
+                            preferences = preferences,
+                            onDismiss = {
+                                open.value = false
+                                onDismiss()
+                            },
+                            onSelectionChanged = onSelectionChanged,
+                        )
+                    }
                 }
             }
         }
