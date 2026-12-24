@@ -1759,7 +1759,7 @@ landed: xAlpha 0 until 100 ms, 1 at 180 ms (`xFadeSpec/xAlphaAt`). The greeting 
 - 51536194019 (`4230c1d`) **SUCCESS**: `total=370 passed=369 failures=0 errors=0 skipped=1` (the one skip is
   the pre-existing `BottomNavigationUiTest.selectedTabIsClippedIntoOneRoundedPillInsideSingleOutline`), 177
   Roborazzi captures recorded, release APK 11,593,730 bytes, `debuggable` attribute absent (= false), V2
-  signer Android Debug key (SHA-256 `949084f4b41e55e2...31c7100`), artifact `gratis-native-249`; the log says
+  signer Android Debug key (SHA-256 `949084f4b41e55e2...31c7100`), artifact `gratis-native-254`; the log says
   `NO release keystore secret (GRATIS_RELEASE_KEYSTORE_BASE64): the release APK will be signed with the CI
   debug key` (the same situation as v1.6/v1.7; the fixed key secret is still not configured and the agent's
   token cannot write Actions secrets - the owner must uninstall the old build before installing because each
