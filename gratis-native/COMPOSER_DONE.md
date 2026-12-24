@@ -1810,3 +1810,176 @@ line steps and the G2 line glide; the header; the bottom dock; the composer's cl
 heights, 66 px line step, outline, fill, radius, tap/keyboard/focus behaviour and `imePadding()` travel; the
 existing composer tests (all pass unchanged); every other screen. The old legacy `ModelPickerSheet.kt`,
 `AddToChatSheet.kt`, `ComposerBar.kt` and their tests are untouched (they belong to the dead legacy composer).
+
+## ROUND 5 (owner, 2026-12-24) — THE PHONE FAILED: FIELD, THUMBNAILS, HONESTY, PREVIEW, MOTION, SHEETS
+
+The build before this round was `4230c1d` (v1.8, run 51536194019). The causes of all seven items are
+written in `gratis-native/ROUND5_CAUSE_LOG.md` (written before the fixes); the short form follows.
+
+### ITEM 1 — THE TEXT FIELD WITH ATTACHMENTS (the most important bug)
+**Cause.** `VoiceComposer.kt` (v1.8) grew the card by the attachment lift (270 px) but also pushed the
+text row down by the same 270 px inside a card whose base height stayed the old two-row height: with one
+file the field sat at 314.5..380.5 px of a 425 px card while the bottom controls row occupied 270..425 px
+and was drawn AFTER the field, so the field and its caret were painted UNDER the buttons. Separately,
+nothing focused the field after a picker returned (the composer had no FocusRequester and the picker
+callbacks only added the file).
+**Fix.** The owner's three-row box: with attachments the box is 572 px for one line (`287 + 285`), i.e.
+thumbnails 22..286, text field 330..396 (centre 363), buttons 445.5..544.5 (centre 495) pinned to the
+bottom; +66 px per extra line. The box height is ONE value (`composerLayoutHeightPx`): the field's own row
+is inside the lift. With attachments the field is always in its open position (x 82, all its lines, the
+"Ask Gratis" hint when empty), even with the keyboard down. A `focusRequestToken` (0 = never, so every
+locked no-keyboard test holds; ChatScreen bumps it after each pick) focuses the field and calls
+`softwareKeyboard.show()`. The strip's tiles are 264 px at 21/22 with 33 px gaps.
+
+### ITEM 2 — THUMBNAILS AND BUTTONS
+264 x 264 px tiles at 21 px from the box's left and 22 px from its top, 33 px gaps, centre crop (264 px
+bitmaps), sideways scrolling. Remove: 66 px `#EDEDED` disc, dark X, thin dark ring (25 % black) at the
+edge so it reads on a white photo; centre 50 px in from the tile's top and right; 48 dp touch target.
+Video: 86 x 52 px dark chip "0:25" 22 px in from the bottom-left; white ring spinner in the centre until
+ready. File: the same square with name and type. Right-hand buttons: dark voice circle with five white
+bars (fades with the attachment block), mic, send — all 99 px; send is shown with an attachment and no
+text. (The visuals themselves landed in `a609b77` with the item-1 compile fix because they share the two
+files; this round's item-2 commit adds the tests.)
+
+### ITEM 3 — NO INVENTED TEXT, AND THE TRUTH ABOUT THE BYTES
+**Cause.** v1.8's `send()` built the user's message text: "Please analyze this image.", "Please look at
+the attachments.", "Attached file: <name>\n\n<content>", "[Attached video: ...]"; the chat title was
+built from that text; the bubble held the attachments and was drawn even with no text; every provider was
+handed the first image and nothing told the user that videos and files are never sent and that NVIDIA's
+two models here are text-only.
+**Fix.** The user's message text is exactly the typed text (empty allowed); the title comes only from
+that text (empty -> "New chat"); sent attachments are right-aligned ABOVE the text bubble, 264 px tiles,
+and with no text there is NO bubble; the model's input is computed honestly:
+- **Images:** the FIRST image only, as base64, to **Gemini** (Gratis 2 Fast, Gratis 2 Deep) and
+  **OpenRouter** (Gratis 3 Chat, Gratis 3 Flash) — the two request builders that put an image part in the
+  body. **NVIDIA** (Gratis 4 Lean, Gratis 4 Pro) receives no image (its two models are text-only in this
+  app); **Gratis 1** is the offline demo (fixed text, no input).
+- **Videos:** no model receives video bytes — no request path here carries a video.
+- **Files:** no model receives file bytes — no request path here carries a file.
+Everything not delivered is named in a system message in the chat ("Note from Gratis: ..."), so the app
+never pretends the model saw it. A video/file-only send still creates the user message with empty text;
+the model's reply is its normal text answer and the note says the attachment was not sent.
+
+### ITEM 4 — THE PREVIEW
+Tapping a thumbnail in the box or in a sent message opens the preview (the X still removes; the shared
+press state shows the tap); opening closes the keyboard; closing changes nothing else. IMAGE: full-screen
+black fade-in ~200 ms; name top-left, pencil and X top-right; image fitted to width, pinch and double-tap
+zoom; pencil shows "Coming soon". VIDEO: page slides up from the bottom in ~200 ms with 100 px rounded
+top corners; header X / name / share; white ring spinner while loading; centre play/pause circle; time
+pill "00:00 / 00:25" bottom-left; fullscreen bottom-right; orange (#DB6B4A) seek bar (tap or drag);
+"Download" (system save-a-copy picker, no storage permission). It really plays: the saved bytes go to a
+cache file and a real `VideoView` plays it. FILE: the same page with the text content (or the name, type
+and size) and "Download". X or Back closes (image fades out 150 ms; video/file slide down 100 ms). Own
+drawings for pencil, share, play/pause, ring, fullscreen corners, X.
+
+### ITEM 5 — THE ADD ANIMATION
+**Cause.** v1.8 animated a 270 px lift on top of a base height that still came from the keyboard morph,
+while the field's row was not part of the height value; the box's jump came from the parts appearing at
+once, and the 65/90/99/100 % table animated only the tile scale.
+**Fix.** One value: height = 155 + 417 t at rest (`t = attachmentLift / 285`), so the box, the field's
+row, the buttons and the greeting all move in the same 33 ms frames; the thumbnails fly from the + at
+65/90/99/100 % with the second one frame later; the X fades in after landing. The first moving frame
+moves ~142 px of the 417 px (no one-frame jump) and no frame moves more than 170 px.
+
+### ITEM 6 — THE REMOVE ANIMATION
+Middle: the tile is gone at once, its X shrinks to a dot and fades concurrently over 200 ms, the rest
+slide left 40/62/74/90/100 % at 33 ms steps (165 ms), box and greeting unchanged. Last: the tile shrinks
+toward its top-left in 100 ms, its X to a dot over 200 ms, the box and greeting move together on
+7/27/41/63/79/90/96/99/100 % at 33 ms steps (297 ms); with no text the white disc cross-fades the send
+arrow to the voice glyph at the half-way point and the dark five-bar voice circle fades out with the
+block; with text the send arrow and the pill stay.
+
+### ITEM 7 — THE SHEETS
+**Cause.** The pages cross-faded through `Crossfade(tween(200))`, which composes the old and the new page
+together; the platform Dialog window kept its own enter/exit animation and dim flag, which could leave a
+stale window frame (the "leftover sheet" / "half-drawn bottom bar" line) after our 150 ms close; the
+scrim's reference top made the dim dip between pages.
+**Fix.** One close fraction (1 -> 0 over 150 ms) drives BOTH the sheet top (exactly screen height at 0)
+and the scrim (0.6 x the fraction); `onDismiss` fires on the frame the slide ends and the overlay pins
+itself at the end state while still composed. The Dialog window clears FLAG_DIM_BEHIND, its background,
+its window animations and keeps a transparent full-screen layout. A page change is sequential: the old
+page fades out in 70 ms, only then the new page is composed and fades in over 130 ms (never both), while
+the sheet top glides monotonically to the new page's top over 200 ms and the scrim reference glides with
+it. The open table (78/88/96/98/100 % at 33 ms, first frame 78 %) and all rows/models/Add sheet are kept.
+An end-to-end empty-chat test opens the add sheet from the +, closes it, and checks the dock and the
+composer are back exactly in place with no overlay or scrim left.
+
+### TESTS ADDED/CHANGED THIS ROUND (all new files or the round-4 attachment tests; no pre-round-4 test
+was edited or weakened)
+- `ComposerAttachmentFieldUiTest` (4): the field exists and accepts text with 0 / 1 / 3 files; text
+  survives adding and removing files; the three-row box bounds (572; 22..286; 332..? field 330..396;
+  buttons 494.5; two lines 638); the focus token focuses the field (token 0 never does).
+- `ComposerAttachmentThumbnailUiTest` (5): 264/21/22/33; the remove disc 66 px #EDEDED + dark X + ring at
+  50/50 on a WHITE photo; the 86 x 52 chip 22 in + the white ring spinner; the file name and type; the
+  right-hand voice/mic/send buttons 99 px with send with no text, and the empty state unchanged.
+- `ChatAttachmentHonestyTest` (5): the exact delivery table (Gemini/OpenRouter first image, NVIDIA and
+  Gratis 1 no image, no video, no file, the "other image" rule); empty send stored as empty with title
+  "New chat" and no invented text; typed text exactly as typed and the title from it; sent attachments
+  right-aligned above the bubble with no bubble when empty; file-only no bubble.
+- `AttachmentPreviewTest` (8): each preview opens/closes; pencil -> Coming soon; the 200 ms image fade
+  (alpha published in semantics); the video page controls, play/pause state, "00:00 / 00:25", the 200 ms
+  slide-up and 100 ms slide-down; the text file content and the PDF name/type/size; Back; time helpers.
+- `AttachmentPreviewIntegrationTest` (4): tapping a box thumbnail previews and closing leaves the box top,
+  height, bottom, the tile and the typed text unchanged; the X still removes without previewing; a video
+  tile opens the video page; a sent thumbnail previews.
+- `ComposerAttachmentUiTest` / `AddMotion` / `RemoveMotion`: the round-4 attachment tests updated to the
+  owner's new numbers (264 tiles, 66 disc at 50, 572 box, 1596 rest top, 950 open top, 636/638 two lines,
+  the three-row positions) and extended with the shared-value frame checks and the voice-circle fade;
+  the 200 ms X fade, the 7..100 % box table and the 40..100 % slide table remain asserted.
+- `ModelMenuSheetTest` (+4), `AddToChatMenuTest` (+2), `SheetCloseIntegrationTest` (1): the close from
+  one progress (sheet top and dim move together; fully off at the end; removed on that frame), the
+  sequential page swaps for Effort / More models / project chooser and back (never both pages; the old is
+  gone before the new is composed), the one-way 200 ms top glide, and the bottom bar / composer returning
+  cleanly after the add sheet closes.
+
+### RUNS (all declared)
+- 51548713373 (`5b40acb`) compile fail: item 1 read `attachPresent` before its declaration; `openHeightDp`
+  is a Dp (delegated) so the conversion is `.toPx()`, not `.value.toPx()`; fixed `a609b77`.
+- 51549644726 (`a609b77`) 374 tests, 371 pass, 2 of the new tests failed: the add-motion still-frame tile
+  is 160 px because the 65 % tile at the + is clipped at the card's left edge (not 171.6), and a text
+  box with no attachments rests at 287 px (top 1881), not 155 (2013); fixed in the item-5 commit.
+- 51551482402 (`1c57da9`) test compile fail: `assertTrue(condition, message)` swapped in
+  ChatAttachmentHonestyTest; fixed.
+- 51556763005 (`f2e6544`) compile fail: the same swapped assert (as a nullable deref) and a duplicated
+  `boundsPx` helper in the add-motion test; fixed `b0d3488`.
+- 51558059665 (`b0d3488`) 403 tests, 395 pass, 7 failed - all in the new preview tests plus one tolerance:
+  `formatTotal` returned the raw "0:30" label instead of "00:30"; the video preview tests hung because
+  the white ring spinner is an endless animation under the auto-advancing test clock (they now hold the
+  clock); two `onNodeWithText` assertions matched two nodes (the name is in the header AND the body); the
+  chip darkness sampled the text; the More-models "top stays" tolerance was 0.5 px for a 1 px rounding.
+  Fixed `5d1b549`.
+- 51560403235 (`5d1b549`) 403 tests, 401 pass, 1 failed: only the chip-darkness sample (2 of 4 points on
+  the "0:25" glyphs); now sampled just inside the chip's left/right edges. Fixed `4393ce1`.
+- 51561928842 (`4393ce1`) **SUCCESS**: `total=403 passed=402 failures=0 errors=0 skipped=1` (the skip is the
+  pre-existing `BottomNavigationUiTest.selectedTabIsClippedIntoOneRoundedPillInsideSingleOutline`), 180
+  Roborazzi captures, release APK 11,642,878 bytes, `debuggable` attribute absent (= false), V2 signer
+  Android Debug key (SHA-256 `42cf455b2846ce352de00a3dbe3210f01ddb79cd33b35594df42911c1113bfed`), artifact
+  `gratis-native-264`; the log says `NO release keystore secret (GRATIS_RELEASE_KEYSTORE_BASE64): the
+  release APK will be signed with the CI debug key`.
+- 51522035162 / 51536194019: the previous round (v1.8) green.
+
+### SIGNING
+The APK is a RELEASE build (`debuggable=false`), signed - as in every round so far - with the CI debug key:
+the workflow log still says `NO release keystore secret (GRATIS_RELEASE_KEYSTORE_BASE64): the release APK
+will be signed with the CI debug key`. The fixed key cannot be used until the owner puts the four
+`GRATIS_RELEASE_*` secrets in the repository's Actions settings (the agent's token cannot write secrets);
+each CI run's debug key differs, so the old app must be uninstalled before installing this one.
+The v1.9 APK: `final-apk/gratis-composer-v1.9.apk`, 11,642,878 bytes, from commit `4393ce1`; the dex carries
+"Ask Gratis", "Gratis 1 Medium", "Note from Gratis", "Download", "Coming soon" - and the only banned-word
+hit is the pre-existing lowercase "haiku" poem command in `OfflineResponder.kt` (already in v1.6/v1.7/v1.8;
+it is the poem form, not a model name). No new source string names any other product's model or brand.
+
+### WHAT IS NOT VERIFIED (honest)
+- On glass: the real keyboard opening after a picker, the real camera/photo/file/video pickers, real
+  video playback and its audio/seek smoothness, the pinch/double-tap feel, the fullscreen button, the
+  real Dialog window after a sheet closes (the half-drawn bottom bar was a window animation; the
+  Robolectric test proves our overlay/dock/composer tree is clean, not the absence of a stale GPU frame),
+  the status-bar black preview, rotation, and the "Coming soon" pill's timing.
+- Text file contents are NOT sent to any model (only the first image is); the chat note says so. Videos
+  are not sent either. If text files should be readable by the model later, that is a new feature.
+- File/video "Download" uses the system save-a-copy picker; the Robolectric tests check the button, not
+  the system picker result.
+- The image zoom is clamped 1x..4x and the double-tap zooms 1x <-> 2x; the fullscreen page for video/file
+  only hides the header and lets the page fill the screen (the bottom controls stay).
+- The 264 px thumbnail row in the composer scrolls sideways; a very long list is not virtualised (a
+  handful of attachments is expected).
