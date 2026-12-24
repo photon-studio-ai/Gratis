@@ -2206,3 +2206,109 @@ image**:
 - Video and file previews keep their old window path; this round deliberately did not touch them.
 - The 1 px black border is a Robolectric Dialog-window capture artifact; the root bounds are exactly
   1080×2400. The attached screenshot is cropped to 1080×2400.
+
+---
+
+## ROUND 8 (owner, 2026-12-25): BOTTOM LEAK, VISIBLE ICON SIZE, REGULAR NAME — IMAGE ONLY
+
+Scope: ONLY the image preview. Video/file previews, sheets, composer, thumbnails, chat header and every locked
+screen are untouched. Causes were logged before the fix in `IMAGE_PREVIEW_CAUSE_LOG.md` (Round 8 section).
+
+### CAUSE
+1. **Bottom leak y≈2260-2340:** the image preview was a Compose `Dialog` — a second window over the activity.
+   Even with round-6/7 full-screen flags, on the phone that window's frame did not cover the chat's bottom
+   tab bar (`ChatBottomDock`, 2168..2400), so the tab bar showed under the preview.
+2. **Icon size:** round 7 drew the 24×24 vectors inside 50/46 px boxes, so the VISIBLE white ink was only
+   ~40×40 (pencil) and ~34×34 (X), with ~4.17/3.83 px strokes. The owner measures the strokes, not the box.
+3. **Name weight:** the header name was `FontWeight.Medium` (500), not regular 400.
+
+### FIX (final code commit `b7c9375`; all round-8 runs amended into this single commit)
+- **Top-level overlay (`MainActivity`):** the image preview no longer uses a Dialog. `MainActivity` creates
+  `ImagePreviewHostState`, provides it with `LocalImagePreviewHost`, and renders `ImagePreviewHostOverlay`
+  as the LAST child of its full-window Box — above `GratisApp`, `DebugOverlay`, the header, the bottom tab
+  bar, the composer and the system-bar areas. The image overlay root is a solid `#000000` `fillMaxSize`
+  Box with NO padding and NO safe-area insets; the header and image keep their fixed owner coordinates
+  (so only they sit below the status bar / above the nav bar). ChatScreen hands the item + fade callbacks
+  to the host; if a test renders ChatScreen alone it uses a local fallback host. The host callbacks are
+  refreshed with `SideEffect` on every composition so they see the CURRENT keyboard inset (a stale open-time
+  callback had made the close freeze at the old 832 px).
+- **Black system bars:** while an image preview is open, MainActivity sets the status and navigation bars
+  black with light icons and no contrast scrim; on close it restores the normal theme bars via
+  `enableEdgeToEdge` again. This applies even in the light theme.
+- **Visible icon size:** the vectors are rescaled so the INK (including round caps/joins) is exactly 50×50
+  for the pencil and 46×46 for the X, centred at (832,165) and (976,165), and the stroke is a constant
+  5 px on screen. Pencil path real extents are 16.25×16.25 units (x 4..20.25, y 3.75..20), so scale =
+  (50−5)/16.25 = 45/16.25 with offset (2.5−4s, 2.5−3.75s); X is 16×16 units, scale = (46−5)/16 = 41/16,
+  offset (2.5−4s) on both axes. The glyph Canvas is clipped to its 50/46 px box so the 1 px antialias fringe
+  cannot leave the box. Pencil stays a thin outline with an empty centre, no fill, no circle/background;
+  both targets stay 130 px.
+- **Name:** `FontWeight.Normal` (400), pure white, same position (left 88, centre y 165) and size
+  (17.92 sp), one line, ellipsis before x=760. `PreviewNameWeightKey` publishes 400 for the test.
+- **Unchanged:** 100 ms / 130 ms whole-preview cross-fade, chat freeze, 60 ms press circle, contain-fit
+  area and zoom clipping, and the video/file Dialog previews.
+
+### TESTS (415 total; no assertion weakened)
+New `ImagePreviewRound8Test` (3):
+- `thePreviewCoversTheTabBarWithTheKeyboardClosedAndOpen`: ChatScreen under the same top-level host as
+  MainActivity, empty chat with the tab bar at 2168..2400, keyboard closed and open (composer moved
+  >300 px), captures the full 1080×2400 window and scans EVERY pixel: only the fitted image rectangle and
+  the header name/pencil/X zones may be non-black; every other pixel, the bottom row and the entire
+  y 2260..2340 band must be opaque #000000. Image/name/pencil/X are also required to be painted.
+- `thePreviewCoversTheChatWithTheTabBarHiddenAndKeyboardClosedAndOpen`: same with a seeded chat (tab bar
+  absent) and keyboard closed/open.
+- `theVisibleIconsAre50And46WithFivePxStrokesAndTheNameIsRegular400`: measured from the real header capture:
+  pencil visible ink **50×50**, centre (832,165); X **46×46**, centre (976,165), each within 2 px; a 45°
+  cut of each 5 px stroke is 7 px horizontally (6..9); pencil centre empty; name weight **400**, white,
+  17.92 sp, left 88, centre 165.
+- Updated only for the new requirements: round-6 window test is now "top-level overlay, no separate
+  Dialog"; the image Back test uses the activity dispatcher (video/file still Dialog); round-7 icon ink
+  ranges and stroke-run bounds follow the 5 px / visible-50/46 rule; the header golden was re-recorded.
+- Round-6 (5/5), round-7 (4/4) and all older preview/attachment/composer tests still pass.
+
+### RUNS (all declared; one code commit by amendment)
+- `51653341177` (`d8faf4c`) app compiled; test compile failed: `ImagePreviewRound8Test` used
+  `Color.White.toArgb()` without importing `androidx.compose.ui.graphics.toArgb`. Fixed.
+- `51654545402` (`676be72`) 415 total, 411 pass, **3 fail**, 1 skip:
+  1. round-6 keyboard composer test: at close +16 ms the composer jumped to 950 (keyboard-open) instead of
+     the settled 1596; host callbacks assigned only in `openPreview` captured the opening IME (832), so
+     `onCloseStart` freed the page at 832. Fixed with a `SideEffect` callback refresh each composition.
+  2. both round-8 cover tests stopped at pixel (846,139) = 16-grey: the 1 px antialias fringe of the pencil
+     outside the exact icon box. Fixed by `clipToBounds()` on the glyph Canvas (measured capture showed the
+     ink itself already 50×50 / 46×46 and only 5 fringe pixels outside: (846,139), (955,141), (996,141),
+     (952,144), (952,185)).
+- `51658290963` (`37008c2`) **SUCCESS** before the golden was re-enabled: 415 total, 414 pass, 0 fail,
+  1 skip; round-8 3/3, round-7 4/4; this run's 1080×260 header capture became the new golden baseline.
+- `51667077605` (`b7c9375`) **SUCCESS (final)**: `total=415 passed=414 failures=0 errors=0 skipped=1`
+  (skip = pre-existing `BottomNavigationUiTest.selectedTabIsClippedIntoOneRoundedPillInsideSingleOutline`),
+  `overall: PASS`, `R7-GOLDEN image-preview-header.png: 1080x260, differing px=0/280800, maxDiff=0`,
+  artifact `gratis-native-278`, release APK 11,659,266 bytes, `debuggable` absent, V2 signer Android Debug
+  SHA-256 `772f10c598e2a633a18453c0e085951d1bc0980157b24897295086d4ee923c15`.
+- Earlier round-8 pushes were amended into `b7c9375`; one code commit remains, followed by this docs-only
+  ledger commit (no CI run).
+
+### APK, SCREENSHOT, SIGNING (honest)
+- **APK:** `final-apk/gratis-composer-v1.12.apk`, 11,659,266 bytes, SHA-256
+  `2978f7aaa9902be46e60a74fe567d5dfa0f71e037fab0e539101abd046135e1b`, from run `51667077605`, code commit
+  `b7c9375`. Dex check: "Ask Gratis", "Gratis 1 Medium", "Coming soon" present; 0 hits for
+  Claude / Anthropic / Fable / Opus / Sonnet / Haiku.
+- **Screenshot:** `final-apk/image-preview-top-level.png`, 1080×2400, from the final artifact — the empty
+  chat with its tab bar visible before opening; the preview shows the whole 1080×2400 fixture inside
+  y 260..2240 and opaque black everywhere else, including the former leak band and the bottom row.
+- **Golden:** `app/src/test/resources/goldens/image-preview-header.png`, 1080×260, recorded by
+  `51658290963` from this same app; final capture differs by 0/280800 pixels. It is a self-recorded
+  Robolectric baseline plus the independent pixel checks (visible 50/46, 5 px strokes, empty pencil centre,
+  white X, weight 400), not an external reference.
+- **Signing:** still **NOT the same key**. The workflow log says `NO release keystore secret
+  (GRATIS_RELEASE_KEYSTORE_BASE64): the release APK will be signed with the CI debug key`; the four
+  `GRATIS_RELEASE_*` secrets are absent (agent token cannot set them). Each run's debug key differs;
+  uninstall the old app first.
+
+### WHAT IS NOT VERIFIED ON GLASS (honest)
+- The real phone's bottom tab bar area and real status/navigation bars during the preview (the JVM tests
+  prove the in-window top-level overlay, the full-window pixel rule, and the black-bar code path; MIUI's
+  own bar rendering must be seen).
+- Real keyboard open/closed layout under the preview and real pinch/double-tap feel; real icon stroke
+  rendering at 5 px (measured 50×50 / 46×46 and 5 px in the Robolectric capture; device Skia may differ
+  within the 2 px tolerance).
+- The golden is a Robolectric capture recorded from this same code, not a phone screenshot.
+- Video and file previews keep their Dialog and were deliberately not changed.
