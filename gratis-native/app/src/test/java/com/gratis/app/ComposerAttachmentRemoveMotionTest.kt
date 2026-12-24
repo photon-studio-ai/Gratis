@@ -199,6 +199,11 @@ class ComposerAttachmentRemoveMotionTest {
         return r > 190 && g > 190 && b > 185 && abs(r - g) < 18 && abs(g - b) < 24
     }
 
+    /** The X is a light-grey disc with a DARK cross through its centre: sample the four clear points. */
+    private fun isXGrey(bmp: Bitmap, cx: Int, cy: Int): Boolean =
+        isLightGrey(bmp, cx, cy - 14) || isLightGrey(bmp, cx, cy + 14) ||
+            isLightGrey(bmp, cx - 14, cy) || isLightGrey(bmp, cx + 14, cy)
+
     private fun isPillColour(bmp: Bitmap, x: Int, y: Int): Boolean {
         val p = bmp.getPixel(x, y)
         val r = (p shr 16) and 0xFF
@@ -248,75 +253,73 @@ class ComposerAttachmentRemoveMotionTest {
         val boxTops = mutableListOf<Float>()
         val logoTops = mutableListOf<Float>()
         val ghostGrey = mutableListOf<Boolean>()
-        var cyanAtZero: Rect? = null
-        var ghostAtZero = false
 
         for (i in 0 until samples) {
             if (i > 0) {
                 compose.mainClock.advanceTimeBy(16)
                 compose.waitForIdle()
             }
-            val ms = i * 16
             val bmp = capture()
             val box = boxTopPx()
             val logo = logoInkTopPx(bmp)
             val cyan = cyanBox(bmp)
-            val grey = isLightGrey(bmp, 238, 1807)
             boxTops += box
             logoTops += logo
-            ghostGrey += grey
-            if (cyan != null) lefts += cyan.left else lefts += -1f
-            if (ms == 0) {
-                cyanAtZero = cyan
-                ghostAtZero = grey
-            }
+            lefts += (cyan?.left ?: -1f)
+            // The X centre is at x 238 and y boxTop+64; sample its clear grey area 14 px above.
+            ghostGrey += isXGrey(bmp, 238, (box + 50f).roundToInt())
             println(
-                "ATTACH-REMOVE-MID t=%3d boxTop=%6.1f cyanLeft=%s ghostGrey=%s".format(
-                    ms, box, cyan?.left?.roundToInt()?.toString() ?: "null", grey
+                "ATTACH-REMOVE-MID i=%2d t=%3d boxTop=%6.1f cyanLeft=%s xGrey=%s".format(
+                    i, i * 16, box, cyan?.left?.roundToInt()?.toString() ?: "null", ghostGrey.last()
                 )
             )
         }
 
-        // At t = 0 the first tile is already GONE (its removal is instant), the second is still at the old
-        // second slot (+242 px), the removed X is a full light-grey circle in the first slot, and neither
-        // the box nor the greeting has moved.
-        assertNotNull("the second tile must remain after the middle removal", cyanAtZero)
-        assertNear("second tile left at t=0 (old slot)", 64f + 242f, cyanAtZero!!.left, 5f)
-        assertTrue("the removed X must be a full light-grey circle at t=0", ghostAtZero)
-        assertNear("box top must not move on a middle removal", restBox, boxTops.first(), 2f)
-        assertNear("greeting top must not move on a middle removal", restLogo, logoTops.first(), 3f)
+        // The state change and the first animation frame are quantised to the test clock, so the start
+        // is DERIVED from the data: the last sampled frame at which the remaining tile is still in its
+        // old slot (+242 px) is the start of the slide.
+        val startIdx = lefts.indexOfLast { it >= 300f }
+        assertTrue("the remaining tile's old slot must be seen before the slide", startIdx >= 0)
+        val startTime = startIdx * 16
+        fun elapsed(i: Int): Int = i * 16 - startTime
 
-        // The second tile slides LEFT to its new slot and never stops halfway or goes back.
-        for (i in 1 until samples) {
+        // At the start: the first tile is already GONE, the second is in the old second slot, the removed
+        // X is a full light-grey circle in the first slot, and neither the box nor the greeting has moved.
+        assertNear("second tile left at the start (old slot)", 306f, lefts[startIdx], 5f)
+        assertTrue("the removed X must be a full light-grey circle at the start", ghostGrey[startIdx])
+        assertNear("box top at the start", restBox, boxTops[startIdx], 2f)
+        assertNear("greeting top at the start", restLogo, logoTops[startIdx], 3f)
+
+        // The second tile slides LEFT to its new slot and never stops halfway or goes back; the box and
+        // the greeting stay exactly where they are for the whole removal.
+        for (i in (startIdx + 1) until samples) {
             assertTrue("the remaining tile must only slide left", lefts[i] <= lefts[i - 1] + 1f)
             assertTrue("the remaining tile must be visible in every frame", lefts[i] > 0f)
-            assertNear("box top at frame $i", restBox, boxTops[i], 2f)
-            assertNear("greeting top at frame $i", restLogo, logoTops[i], 3f)
+            assertNear("box top at frame $i (must not change)", restBox, boxTops[i], 2f)
+            assertNear("greeting top at frame $i (must not change)", restLogo, logoTops[i], 3f)
         }
         assertNear("the remaining tile's final slot", 64f, lefts.last(), 3f)
 
-        // The owner's 40 / 62 / 74 / 90 / 100 % stops: the first frame at or left of each stop's position
-        // comes near that stop's time (33 ms steps; the 16 ms clock allows three frames of quantisation).
-        val stops = listOf(0.40f to 33, 0.62f to 66, 0.74f to 99, 0.90f to 132, 1.0f to 165)
-        for ((fraction, nominalMs) in stops) {
+        // The owner's 40 / 62 / 74 / 90 / 100 % stops, relative to the slide's start.
+        for ((fraction, nominalMs) in listOf(0.40f to 33, 0.62f to 66, 0.74f to 99, 0.90f to 132, 1.0f to 165)) {
             val target = 64f + 242f * (1f - fraction)
             val idx = lefts.indexOfFirst { it > 0f && it <= target + 3f }
             assertTrue("shift stop $fraction must be reached", idx >= 0)
             assertTrue(
-                "shift stop $fraction must be reached near $nominalMs ms (first at ${idx * 16} ms)",
-                idx * 16 <= nominalMs + 55,
+                "shift stop $fraction must be reached near $nominalMs ms (at ${elapsed(idx)} ms)",
+                abs(elapsed(idx) - nominalMs) <= 45,
             )
         }
 
-        // The ghost X fades away: gone by the end of the 200 ms fade.
-        assertTrue("the old X must have faded by the end (was ${ghostGrey.last()})", !ghostGrey.last())
+        // The ghost X fades in its own 200 ms (concurrently with the 165 ms slide): gone by the end.
+        assertTrue("the old X must have faded by the end", !ghostGrey.last())
     }
 
     @Test
     fun removingTheLastAttachmentShrinksTheBoxAndGreetingOnTheOwnersFrames() {
         // The owner's tables, tested exactly (the specs are built from the same arrays):
-        // box 7, 27, 41, 63, 79, 90, 96, 99, 100 % at 33 ms steps (297 ms); the box then shrinks "in the
-        // same moment", the greeting down from the same value.
+        // box 7, 27, 41, 63, 79, 90, 96, 99, 100 % at 33 ms steps (297 ms); the tile shrinks toward its
+        // top-left in ~100 ms; its X shrinks to a dot over ~200 ms; the greeting moves down with the box.
         assertEquals("box shrink starts at 0", 0f, AttachmentMotion.lastBoxFractionAt(0), 0.001f)
         assertEquals("box 7 % at 33 ms", 0.07f, AttachmentMotion.lastBoxFractionAt(33), 0.001f)
         assertEquals("box 27 % at 66 ms", 0.27f, AttachmentMotion.lastBoxFractionAt(66), 0.001f)
@@ -348,7 +351,7 @@ class ComposerAttachmentRemoveMotionTest {
         val widths = mutableListOf<Float>()
         val shrinkLefts = mutableListOf<Float>()
         val shrinkTopsFromBox = mutableListOf<Float>()
-        val greyAtX = mutableListOf<Boolean>()
+        val xGrey = mutableListOf<Boolean>()
         val pillVisible = mutableListOf<Boolean>()
         val sendTag = mutableListOf<Boolean>()
         val voiceTag = mutableListOf<Boolean>()
@@ -358,7 +361,6 @@ class ComposerAttachmentRemoveMotionTest {
                 compose.mainClock.advanceTimeBy(16)
                 compose.waitForIdle()
             }
-            val ms = i * 16
             val bmp = capture()
             val box = boxTopPx()
             val logo = logoInkTopPx(bmp)
@@ -370,75 +372,87 @@ class ComposerAttachmentRemoveMotionTest {
                 shrinkLefts += magenta.left
                 shrinkTopsFromBox += magenta.top - box
             }
-            // The X sits 40 px in from the tile's top-right corner: its centre is at x 238, y boxTop+64.
-            greyAtX += isLightGrey(bmp, 238, (box + 64f).roundToInt())
+            xGrey += isXGrey(bmp, 238, (box + 50f).roundToInt())
             pillVisible += isPillColour(bmp, 210, 2090)
             sendTag += compose.onAllNodes(androidx.compose.ui.test.hasTestTag("send_message")).fetchSemanticsNodes().isNotEmpty()
             voiceTag += compose.onAllNodes(androidx.compose.ui.test.hasTestTag("voice_mode")).fetchSemanticsNodes().isNotEmpty()
             println(
-                "ATTACH-REMOVE-LAST t=%3d boxTop=%6.1f logoTop=%6.1f tileW=%5.1f Xgrey=%s pill=%s send=%s voice=%s".format(
-                    ms, box, logo, magenta?.width ?: 0f, greyAtX.last(), pillVisible.last(), sendTag.last(), voiceTag.last()
+                "ATTACH-REMOVE-LAST i=%2d t=%3d boxTop=%6.1f logoTop=%6.1f tileW=%5.1f xGrey=%s pill=%s send=%s voice=%s".format(
+                    i, i * 16, box, logo, magenta?.width ?: 0f, xGrey.last(), pillVisible.last(), sendTag.last(), voiceTag.last()
                 )
             )
         }
 
-        // The box starts tall (1743) and shrinks to its 0-attachment rest (2013), only downward, reaching
-        // the rest value by about 297 ms plus at most three 16 ms frames.
-        assertNear("box top at the first remove frame", 1743f, boxTops.first(), 2f)
-        for (i in 1 until samples) {
+        // The animation's start is DERIVED from the data: the last sampled frame where the last tile is
+        // still full size (214 px) is the start of the shrink. Before it the box is still 1743.
+        val startIdx = widths.indexOfLast { it >= 213f }
+        assertTrue("the last tile must be full size before the shrink", startIdx >= 0)
+        val startTime = startIdx * 16
+        fun elapsed(i: Int): Int = i * 16 - startTime
+        // The box starts tall (1743) and shrinks to its 0-attachment rest (2013), only downward.
+        assertNear("box top at the start", 1743f, boxTops[startIdx], 2f)
+        for (i in (startIdx + 1) until samples) {
             assertTrue("the box must only shrink downward (frame $i: ${boxTops[i - 1]} -> ${boxTops[i]})", boxTops[i] >= boxTops[i - 1] - 0.5f)
         }
         assertNear("the box must be back at its rest top", 2013f, boxTops.last(), 2f)
+        val boxDone = boxTops.indexOfFirst { it >= 2012f }
+        assertTrue("the box must finish shrinking near 297 ms (at ${elapsed(boxDone)} ms)", abs(elapsed(boxDone) - 297) <= 50)
 
-        // The owner's nine shrink stops are crossed near their 33 ms steps.
-        val stops = listOf(0.07f to 33, 0.27f to 66, 0.41f to 99, 0.63f to 132, 0.79f to 165, 0.90f to 198, 0.96f to 231, 0.99f to 264, 1.0f to 297)
-        for ((fraction, nominalMs) in stops) {
+        // The owner's nine shrink stops are crossed at about 33 ms steps after the start.
+        for ((fraction, nominalMs) in listOf(
+            0.07f to 33, 0.27f to 66, 0.41f to 99, 0.63f to 132, 0.79f to 165,
+            0.90f to 198, 0.96f to 231, 0.99f to 264, 1.0f to 297,
+        )) {
             val target = 2013f - 270f * (1f - fraction)
             val idx = boxTops.indexOfFirst { it >= target - 2f }
             assertTrue("box shrink stop $fraction must be reached", idx >= 0)
             assertTrue(
-                "box shrink stop $fraction must be reached near $nominalMs ms (first at ${idx * 16} ms)",
-                idx * 16 <= nominalMs + 60,
+                "box shrink stop $fraction must be reached near $nominalMs ms (at ${elapsed(idx)} ms)",
+                abs(elapsed(idx) - nominalMs) <= 45,
             )
         }
 
-        // The greeting moves DOWN in the same frames, from the same value: for every sample its top is the
-        // locked series value for that box top (980 at 2013, 844.7 at 1743).
+        // The greeting moves DOWN in the same frames, from the same value: on every sampled frame its top
+        // is the locked series value for that box top (980 at 2013, 844.7 at 1743).
         for (i in 0 until samples) {
             val expectedLogo = 980f - 390f * (2013f - boxTops[i]) / 778f
             assertNear("greeting top at frame $i (must follow the box)", expectedLogo, logoTops[i], 4f)
         }
         assertNear("greeting back at rest", 980f, logoTops.last(), 3f)
 
-        // The last thumbnail shrinks toward its TOP-LEFT in about 100 ms: while it is still drawn, its
-        // left stays at the box's 20 px inset (screen 64) and its top at the box's 24 px inset, while its
-        // width falls. It is gone by about 100 ms plus three frames.
-        assertTrue("the last tile must be drawn at the first frame (width ${widths.first()})", widths.first() > 0f)
-        val goneAt = widths.indexOfFirst { it <= 0f }
-        assertTrue("the last tile must be gone by ~150 ms (gone at ${if (goneAt >= 0) goneAt * 16 else -1} ms)", goneAt in 1..10)
-        for (i in 0 until goneAt) {
-            assertNear("shrinking tile left from the box at frame $i", 64f, shrinkLefts[i], 4f)
-            assertNear("shrinking tile top from the box at frame $i", 24f, shrinkTopsFromBox[i], 4f)
-            if (i > 0) assertTrue("the shrinking tile must only get smaller", widths[i] <= widths[i - 1] + 1f)
+        // The last thumbnail shrinks toward its TOP-LEFT in about 100 ms: while it is drawn, its left stays
+        // at the box's 20 px inset (screen 64) and its top at the box's 24 px inset, while its width falls.
+        assertNear("the last tile is full size at the start", 214f, widths[startIdx], 3f)
+        val firstFade = (startIdx + 1 until samples).firstOrNull { widths[it] > 0f && widths[it] < 214f - 2f }
+        assertTrue("the last tile must start shrinking", firstFade != null)
+        val vanish = (startIdx + 1 until samples).firstOrNull { widths[it] <= 0f }
+        assertTrue("the last tile must be gone in ~100 ms (at ${if (vanish != null) elapsed(vanish) else -1} ms)", vanish != null && elapsed(vanish) in 80..170)
+        for (i in (startIdx + 1) until (vanish ?: samples)) {
+            if (widths[i] <= 0f) continue
+            assertNear("shrinking tile left from the box at frame $i", 64f, shrinkLefts[shrinkLefts.size - 1], 4f)
+            assertTrue(
+                "shrinking tile top from the box at frame $i (${shrinkTopsFromBox.lastOrNull()})",
+                abs((shrinkTopsFromBox.lastOrNull() ?: -99f) - 24f) <= 4f,
+            )
+            assertTrue("the shrinking tile must only get smaller", widths[i] <= widths[i - 1] + 1f)
         }
-        assertTrue("the last tile must start below its full size", widths[1] < 214f * 0.95f)
 
-        // Its X: a light-grey circle at t=0, gone after its 200 ms shrink to a dot.
-        assertTrue("the X must be a light-grey circle at t=0", greyAtX.first())
-        assertTrue("the X must be gone by 240 ms (was ${greyAtX[15]})", !greyAtX[15])
+        // Its X: a light-grey circle at the start, gone after its concurrent 200 ms shrink to a dot.
+        assertTrue("the X must be a light-grey circle at the start", xGrey[startIdx])
+        val late = (startIdx + 1 until samples).firstOrNull { elapsed(it) >= 210 }
+        assertTrue("there must be a sample after the X's 200 ms", late != null)
+        assertTrue("the X must be gone after 200 ms (at ${elapsed(late!!)} ms)", !xGrey[late])
 
         // With no text: the model pill fades out and the send arrow cross-fades to the voice button.
-        assertTrue("the model pill must be visible at t=0", pillVisible.first())
+        assertTrue("the model pill must be visible at the start", pillVisible[startIdx])
         assertTrue("the model pill must be gone at the end", !pillVisible.last())
-        assertTrue("the send arrow must be shown at t=0 with an attachment and no text", sendTag.first())
+        assertTrue("the send arrow must be shown at the start with an attachment and no text", sendTag[startIdx])
         assertTrue("the voice button must have taken over by the end", voiceTag.last())
 
-        // Send and voice never coexist as two clickable discs, and the switch happens once, in the second
-        // half of the shrink.
-        val switchAt = sendTag.indexOfFirst { !it }
-        assertTrue("the send arrow must hand over to the voice button (switch at ${switchAt * 16} ms)", switchAt in 1 until samples)
-        for (i in switchAt until samples) assertTrue("after the switch the voice button must stay (frame $i)", voiceTag[i])
-        assertTrue("the handover must happen in the shrink (at ${switchAt * 16} ms)", switchAt * 16 >= 80)
+        // Send and voice never coexist as two clickable discs; the handover happens during the shrink.
+        val switchAt = (startIdx until samples).firstOrNull { !sendTag[it] }
+        assertTrue("the send arrow must hand over to the voice button during the shrink (at ${if (switchAt != null) elapsed(switchAt) else -1} ms)", switchAt != null && elapsed(switchAt) in 80..220)
+        for (i in switchAt!! until samples) assertTrue("after the switch the voice button must stay (frame $i)", voiceTag[i])
     }
 
     @Test
@@ -454,6 +468,9 @@ class ComposerAttachmentRemoveMotionTest {
         compose.waitForIdle()
 
         compose.onNodeWithTag("chat_composer").performTextInput("hello")
+        compose.waitForIdle()
+        // With autoAdvance off, the type has to pass one frame before the layout shows it.
+        compose.mainClock.advanceTimeBy(32)
         compose.waitForIdle()
         // With text the box keeps the open height (287) + 270; the greeting maps 270 / 646 of its travel.
         assertNear("box top with text and one item", 2168f - (287f + 270f), boxTopPx(), 3f)

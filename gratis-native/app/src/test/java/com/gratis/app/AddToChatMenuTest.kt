@@ -101,6 +101,21 @@ class AddToChatMenuTest {
     private fun boundsPx(tag: String) =
         compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
 
+    /**
+     * System Back for a Compose Dialog: the dialog window has its own OnBackPressedDispatcher, so the
+     * activity's dispatcher never reaches a BackHandler inside a Dialog. Robolectric exposes the shown
+     * Dialog; press Back on ITS dispatcher (this is what the system back key does to the dialog window).
+     */
+    private fun pressBackOnDialog() {
+        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog()
+        assertTrue("expected a shown Dialog", dialog != null)
+        val owner = dialog as? androidx.activity.OnBackPressedDispatcherOwner
+        compose.runOnUiThread {
+            if (owner != null) owner.onBackPressedDispatcher.onBackPressed() else dialog.onBackPressed()
+        }
+        compose.waitForIdle()
+    }
+
     private fun assertNear(what: String, expected: Float, actual: Float, tolerance: Float = 3f) {
         assertEquals("$what: expected $expected, measured $actual", expected, actual, tolerance)
     }
@@ -341,7 +356,7 @@ class AddToChatMenuTest {
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(300)
         compose.waitForIdle()
-        assertEquals("Alpha", h.selectedProject)
+        assertEquals("the chosen project's id is reported", "p1", h.selectedProject)
         assertExists("add_menu_main_page")
         assertEquals("Alpha", h.projectName.value)
         compose.onNodeWithText("Alpha", useUnmergedTree = true).assertIsDisplayed()
@@ -388,8 +403,7 @@ class AddToChatMenuTest {
 
         // Back
         reopen(h)
-        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        compose.waitForIdle()
+        pressBackOnDialog()
         compose.mainClock.advanceTimeBy(300)
         compose.waitForIdle()
         assertEquals("Back closes", 3, h.dismissed)
@@ -407,8 +421,7 @@ class AddToChatMenuTest {
         compose.waitForIdle()
         assertExists("add_menu_project_page")
 
-        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        compose.waitForIdle()
+        pressBackOnDialog()
         compose.mainClock.advanceTimeBy(300)
         compose.waitForIdle()
         assertEquals("Back on the project page must not dismiss", 0, h.dismissed)

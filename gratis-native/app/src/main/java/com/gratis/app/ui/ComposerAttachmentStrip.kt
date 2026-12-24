@@ -68,8 +68,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gratis.app.ui.theme.InterTight
-import kotlin.math.cos
-import kotlin.math.sin
+import kotlinx.coroutines.launch
 
 private val AttachmentTileFill = Color(0xFF2A2A2A)
 private val AttachmentChipFill = Color(0xCC111111)
@@ -112,16 +111,20 @@ internal fun ComposerAttachmentStrip(
     val token = removal?.token ?: -1L
     LaunchedEffect(token) {
         val ev = removal ?: return@LaunchedEffect
+        // The two animations run CONCURRENTLY, not one after the other: the owner's last-item removal
+        // has the tile shrinking over 100 ms and its X over 200 ms at the same time, and the middle-item
+        // removal has the X fading over 200 ms while the others slide for 165 ms. (Running them in
+        // sequence made the X wait for the slide and finish at ~365 ms - the timed tests caught it.)
         if (ev.wasLast) {
             lastContent.snapTo(0f)
             lastX.snapTo(0f)
-            lastContent.animateTo(1f, AttachmentMotion.lastContentSpec())
-            lastX.animateTo(1f, AttachmentMotion.lastXSpec())
+            launch { lastContent.animateTo(1f, AttachmentMotion.lastContentSpec()) }
+            launch { lastX.animateTo(1f, AttachmentMotion.lastXSpec()) }
         } else {
             shift.snapTo(0f)
             ghost.snapTo(0f)
-            shift.animateTo(1f, AttachmentMotion.shiftSpec())
-            ghost.animateTo(1f, AttachmentMotion.ghostSpec())
+            launch { shift.animateTo(1f, AttachmentMotion.shiftSpec()) }
+            launch { ghost.animateTo(1f, AttachmentMotion.ghostSpec()) }
         }
     }
 

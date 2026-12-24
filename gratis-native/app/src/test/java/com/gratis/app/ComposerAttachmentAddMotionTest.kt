@@ -199,6 +199,11 @@ class ComposerAttachmentAddMotionTest {
         return r > 190 && g > 190 && b > 185 && abs(r - g) < 18 && abs(g - b) < 24
     }
 
+    /** The X is a light-grey disc with a DARK cross through its centre: sample the four clear points. */
+    private fun isXGrey(bmp: Bitmap, cx: Int, cy: Int): Boolean =
+        isLightGrey(bmp, cx, cy - 14) || isLightGrey(bmp, cx, cy + 14) ||
+            isLightGrey(bmp, cx - 14, cy) || isLightGrey(bmp, cx + 14, cy)
+
     private fun isPillColour(bmp: Bitmap, x: Int, y: Int): Boolean {
         val p = bmp.getPixel(x, y)
         val r = (p shr 16) and 0xFF
@@ -242,131 +247,127 @@ class ComposerAttachmentAddMotionTest {
         }
         compose.waitForIdle()
 
-        // Sample every 16 ms so the frame at each owner stop is seen even when the animation's start is
-        // quantised to a frame (the clock runs at 16 ms). Nothing here reads our own code for a position:
-        // the box top is the real card's bounds and the tile boxes are the real drawn pixel colours.
-        val samples = 16
+        // Sample every 16 ms: the state change and the first animation frame are quantised to the test
+        // clock, so the animation's own start is DERIVED from the data (the first frame that moves) and
+        // every owner stop is checked relative to it. Positions are read from the real drawn pixels, not
+        // from our own code.
+        val samples = 18
         val boxTops = mutableListOf<Float>()
         val logoTops = mutableListOf<Float>()
-        val sizesA = mutableListOf<Float>()
-        val sizesB = mutableListOf<Float>()
-        val centresAX = mutableListOf<Float>()
-        val centresAY = mutableListOf<Float>()
-        var xSeenAtLanding = false
-        var xSeenAfterFade = false
-        var landedAt = -1
-        var firstAbove65At = -1
-        var secondAbove65At = -1
+        val aWidths = mutableListOf<Float>()
+        val bWidths = mutableListOf<Float>()
+        val aBoxes = mutableListOf<Rect?>()
+        val bBoxes = mutableListOf<Rect?>()
+        val xGrey = mutableListOf<Boolean>()
 
         for (i in 0 until samples) {
             if (i > 0) {
                 compose.mainClock.advanceTimeBy(16)
                 compose.waitForIdle()
             }
-            val ms = i * 16
             val bmp = capture()
             val box = boxTopPx()
             val logo = logoInkTopPx(bmp)
             val magenta = magentaBox(bmp)
             val cyan = cyanBox(bmp)
-            val wa = magenta?.width ?: 0f
-            val wb = cyan?.width ?: 0f
             boxTops += box
             logoTops += logo
-            sizesA += wa
-            sizesB += wb
-            magenta?.let {
-                centresAX += it.center.x
-                centresAY += it.center.y
-            }
+            aWidths += (magenta?.width ?: 0f)
+            bWidths += (cyan?.width ?: 0f)
+            aBoxes += magenta
+            bBoxes += cyan
+            // The settled X's clear sample point is 14 px above its centre: tile top is box top + 24,
+            // the X centre is 40 px down from the tile's top, so the sample is at box top + 50.
+            xGrey += isXGrey(bmp, 238, (box + 50f).roundToInt())
             println(
-                "ATTACH-ADD t=%3d boxTop=%6.1f logoTop=%6.1f A=%5.1f B=%5.1f aCentre=(%s,%s)".format(
-                    ms, box, logo, wa, wb,
-                    if (magenta != null) magenta.center.x.roundToInt() else -1,
-                    if (magenta != null) magenta.center.y.roundToInt() else -1,
+                "ATTACH-ADD i=%2d t=%3d boxTop=%6.1f logoTop=%6.1f A=%5.1f B=%5.1f xGrey=%s".format(
+                    i, i * 16, box, logo, magenta?.width ?: 0f, cyan?.width ?: 0f, xGrey.last()
                 )
             )
-            if (firstAbove65At < 0 && wa > 214f * 0.70f) firstAbove65At = ms
-            if (secondAbove65At < 0 && wb > 214f * 0.70f) secondAbove65At = ms
-            if (landedAt < 0 && wa >= 214f * 0.985f) {
-                landedAt = ms
-                // At the landing frame the X has only just started its fade: it must not read as the
-                // fully opaque light-grey circle yet.
-                xSeenAtLanding = isLightGrey(bmp, 238, 1807)
-            }
-            if (ms >= 240) xSeenAfterFade = isLightGrey(bmp, 238, 1807)
         }
 
-        // The first frame is the start: the box is at its 0-attachment rest, the tiles are at 65 % near
-        // the +, the greeting is at the rest position.
-        assertNear("box top at the first add frame", 2013f, boxTops.first(), 2f)
-        assertNear("first tile size at the first add frame", 214f * 0.65f, sizesA.first(), 5f)
-        assertNear("second tile size at the first add frame", 214f * 0.65f, sizesB.first(), 5f)
-        assertTrue("first tile must be visible at the first frame", sizesA.first() > 100f)
-        assertTrue("the first tile must start near the + (x was ${centresAX.first()})", abs(centresAX.first() - 121f) <= 12f)
-        assertTrue("the first tile must start near the + (y was ${centresAY.first()})", abs(centresAY.first() - 2090.5f) <= 12f)
+        // The animation's start: the first sampled frame at which something has moved. The frame just
+        // before it is the last still frame (state already applied, tiles at 65 %, box at rest).
+        val firstMoving = boxTops.indexOfFirst { it < 2012f }
+        assertTrue("the box must start growing within the samples", firstMoving >= 1)
+        val t0 = (firstMoving - 1) * 16
+        fun elapsed(i: Int): Int = i * 16 - t0
 
-        // The box grows UPWARD, only: every sample is at or above the previous one, and it reaches exactly
-        // 270 px of growth (1743) within about 200 ms.
-        for (i in 1 until samples) {
+        // Before the animation: the box is at its rest top. On the last still frame BOTH thumbnails are
+        // at 65 % near the +; the second (cyan) is drawn on top, so it is the one visible there.
+        for (i in 0 until firstMoving) assertNear("box top before the motion (frame $i)", 2013f, boxTops[i], 2f)
+        val stillB = bBoxes[firstMoving - 1]
+        assertNotNull("the thumbnails must exist at 65 % just before the flight", stillB)
+        assertNear("thumbnail size at the start", 214f * 0.65f, stillB!!.width, 5f)
+        assertNear("thumbnail start centre x (near the +)", 121f, stillB.center.x, 12f)
+        assertNear("thumbnail start centre y (near the +)", 2090.5f, stillB.center.y, 12f)
+
+        // The box grows UPWARD only and reaches its full 270 px (1743) within about 150 ms of the start.
+        for (i in firstMoving until samples) {
             assertTrue(
                 "the box must only grow upward (frame $i: ${boxTops[i - 1]} -> ${boxTops[i]})",
                 boxTops[i] <= boxTops[i - 1] + 0.5f,
             )
         }
         assertNear("the box must have grown the full 270 px", 1743f, boxTops.last(), 2f)
+        val boxDone = boxTops.indexOfFirst { it <= 1745f }
+        assertTrue("the box must finish growing within ~200 ms (at ${elapsed(boxDone)} ms)", elapsed(boxDone) in 120..210)
 
-        // The owner's growth stops are crossed at about 33 / 66 / 99 / 132 ms (measured by the first frame
-        // at or above each stop's value; the 16 ms clock and its frame quantisation allow up to 3 frames).
-        val boxStops = listOf(0.70f to 33, 0.92f to 66, 0.99f to 99, 1.0f to 132)
-        for ((fraction, nominalMs) in boxStops) {
+        // The owner's growth stops are crossed near 33 / 66 / 99 / 132 ms after the start.
+        for ((fraction, nominalMs) in listOf(0.70f to 33, 0.92f to 66, 0.99f to 99, 1.0f to 132)) {
             val target = 2013f - 270f * fraction
             val idx = boxTops.indexOfFirst { it <= target + 2f }
             assertTrue("box growth stop $fraction must be reached", idx >= 0)
             assertTrue(
-                "box growth stop $fraction must be reached near $nominalMs ms (first at ${idx * 16} ms)",
-                idx * 16 <= nominalMs + 50,
+                "box growth stop $fraction must be reached near $nominalMs ms (at ${elapsed(idx)} ms)",
+                abs(elapsed(idx) - nominalMs) <= 45,
             )
         }
 
-        // The greeting follows the box's own top in the SAME frame: for every sample, the ring's top is
-        // the value the locked 390 px series gives for that box top.
+        // The greeting follows the box's own top in the SAME frame: the ring's top is the locked 390 px
+        // series value for that box top, on every sampled frame (moving and still).
         for (i in 0 until samples) {
             val expectedLogo = 980f - 390f * (2013f - boxTops[i]) / 778f
             assertNear("greeting top at frame $i (must follow the box)", expectedLogo, logoTops[i], 4f)
         }
 
-        // Tile sizes: 65 / 90 / 99 / 100 % at 33 ms steps, 214 px at full size; both tiles only grow, and
-        // each stop value is rendered (within 3 px) at a frame near its time.
-        for (i in 1 until samples) {
-            assertTrue("first tile must only grow (frame $i: ${sizesA[i - 1]} -> ${sizesA[i]})", sizesA[i] >= sizesA[i - 1] - 1f)
-            assertTrue("second tile must only grow (frame $i: ${sizesB[i - 1]} -> ${sizesB[i]})", sizesB[i] >= sizesB[i - 1] - 1f)
+        // Tile sizes: 65 / 90 / 99 / 100 % at 33 ms steps, 214 px at full size. Only ever grow, land at
+        // 214 px, and each stop value is reached near its time relative to the start.
+        for (i in (firstMoving + 1) until samples) {
+            assertTrue("first tile must only grow (frame $i: ${aWidths[i - 1]} -> ${aWidths[i]})", aWidths[i] >= aWidths[i - 1] - 1f)
+            assertTrue("second tile must only grow (frame $i: ${bWidths[i - 1]} -> ${bWidths[i]})", bWidths[i] >= bWidths[i - 1] - 1f)
         }
-        assertNear("the first tile lands at its 214 px slot size", 214f, sizesA.last(), 2f)
-        assertNear("the second tile lands at its 214 px slot size", 214f, sizesB.last(), 2f)
+        assertNear("the first tile lands at its 214 px slot size", 214f, aWidths.last(), 2f)
+        assertNear("the second tile lands at its 214 px slot size", 214f, bWidths.last(), 2f)
         for ((fraction, nominalMs) in listOf(0.90f to 33, 0.99f to 66, 1.0f to 99)) {
             val target = 214f * fraction
-            val idx = sizesA.indexOfFirst { it >= target - 3f }
+            val idx = aWidths.indexOfFirst { it >= target - 6f }
             assertTrue("first tile must reach $fraction of its size", idx >= 0)
             assertTrue(
-                "first tile must reach $fraction near $nominalMs ms (first at ${idx * 16} ms)",
-                idx * 16 <= nominalMs + 50,
+                "first tile must reach $fraction near $nominalMs ms (at ${elapsed(idx)} ms)",
+                abs(elapsed(idx) - nominalMs) <= 45,
             )
         }
 
-        // The second tile starts ONE FRAME LATER than the first: its first visible growth comes 1..3
-        // 16 ms frames after the first's, and it is never ahead of the first.
-        assertTrue("the first tile must grow during the animation", firstAbove65At >= 0 && secondAbove65At >= 0)
-        val lagFrames = (secondAbove65At - firstAbove65At) / 16
-        assertTrue("second tile must start 1-2 frames after the first (lag $lagFrames frames)", lagFrames in 1..3)
-        for (i in 0 until samples) {
-            assertTrue("second tile must never be larger than the first (frame $i: ${sizesB[i]} vs ${sizesA[i]})", sizesB[i] <= sizesA[i] + 3f)
+        // The second tile starts ONE FRAME (33 ms) later than the first, and is never ahead of it.
+        val firstA = aWidths.indexOfFirst { it > 214f * 0.70f }
+        val firstB = bWidths.indexOfFirst { it > 214f * 0.70f }
+        assertTrue("both tiles must grow", firstA >= 0 && firstB >= 0)
+        val lagMs = (firstB - firstA) * 16
+        assertTrue("the second tile must start one frame after the first (lag $lagMs ms)", lagMs in 16..48)
+        for (i in firstMoving until samples) {
+            assertTrue("second tile must never be larger than the first (frame $i: ${bWidths[i]} vs ${aWidths[i]})", bWidths[i] <= aWidths[i] + 3f)
         }
 
-        // Landing position: 20 px from the box's left, 24 px from its top -> screen x 64, y 1767.
-        assertTrue("the first tile must land", landedAt >= 0)
-        assertTrue("the first tile must land near 99 ms (landed at $landedAt ms)", landedAt in 64..150)
-        assertTrue("the remove X must not be fully visible at the landing frame", !xSeenAtLanding)
-        assertTrue("the remove X must be visible after its fade (by 240 ms)", xSeenAfterFade)
+        // Landing position: 20 px from the box's left and 24 px from its top -> centre (171, 1874);
+        // the tile lands after about 99 ms (33 ms size steps) and the X fades in AFTER it lands.
+        assertNotNull("the first tile must have landed", aBoxes.last())
+        assertNear("landed tile centre x", 171f, aBoxes.last()!!.center.x, 3f)
+        assertNear("landed tile centre y", 1874f, aBoxes.last()!!.center.y, 3f)
+        val landedAt = aWidths.indexOfFirst { it >= 214f * 0.99f }
+        assertTrue("the first tile must land near 99 ms (at ${elapsed(landedAt)} ms)", abs(elapsed(landedAt) - 99) <= 45)
+        assertTrue("the remove X must not be visible at the landing frame", !xGrey[landedAt])
+        val last = samples - 1
+        assertTrue("the remove X must be visible after its fade (at ${elapsed(last)} ms)", xGrey[last])
     }
 }

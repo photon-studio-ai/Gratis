@@ -345,6 +345,9 @@ class ComposerAttachmentUiTest {
             }
         }
         compose.waitForIdle()
+        // autoAdvance is off in this test: a state change needs one frame before the layout shows it.
+        compose.mainClock.advanceTimeBy(32)
+        compose.waitForIdle()
         compose.onNodeWithTag("attachment_video_spinner_v", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithTag("attachment_duration_v", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("0:25", useUnmergedTree = true).assertIsDisplayed()
@@ -378,10 +381,8 @@ class ComposerAttachmentUiTest {
         assertNotNull("the first image must also be mirrored to the legacy path", user.attachmentPath)
         val store = ChatAttachmentStore(context)
         assertNotNull("the attachment bytes must be in private storage", store.readAny(attachment.path))
-        assertTrue(
-            "the sent bubble must show the attachment row",
-            compose.onAllNodes(androidx.compose.ui.test.hasTestTag("message_attachments_row")).fetchSemanticsNodes().isNotEmpty()
-        )
+        // The row is inside the clickable user bubble, so its semantics are merged: look in the unmerged tree.
+        compose.onNodeWithTag("message_attachments_row", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("message_attachment_0", useUnmergedTree = true).assertExists()
     }
 

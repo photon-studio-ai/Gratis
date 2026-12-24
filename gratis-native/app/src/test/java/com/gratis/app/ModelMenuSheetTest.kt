@@ -83,6 +83,21 @@ class ModelMenuSheetTest {
     private fun boundsPx(tag: String) =
         compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
 
+    /**
+     * System Back for a Compose Dialog: the dialog window has its own OnBackPressedDispatcher, so the
+     * activity's dispatcher never reaches a BackHandler inside a Dialog. Robolectric exposes the shown
+     * Dialog; press Back on ITS dispatcher (this is what the system back key does to the dialog window).
+     */
+    private fun pressBackOnDialog() {
+        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog()
+        assertTrue("expected a shown Dialog", dialog != null)
+        val owner = dialog as? androidx.activity.OnBackPressedDispatcherOwner
+        compose.runOnUiThread {
+            if (owner != null) owner.onBackPressedDispatcher.onBackPressed() else dialog.onBackPressed()
+        }
+        compose.waitForIdle()
+    }
+
     private fun assertNear(what: String, expected: Float, actual: Float, tolerance: Float = 3f) {
         assertEquals("$what: expected $expected, measured $actual", expected, actual, tolerance)
     }
@@ -275,6 +290,9 @@ class ModelMenuSheetTest {
         // Pick High: the tick moves, the sheet stays, the stored value changes.
         compose.onNodeWithTag("model_menu_effort_high", useUnmergedTree = true).performClick()
         compose.waitForIdle()
+        // autoAdvance is off: let the tick move show on the next frame.
+        compose.mainClock.advanceTimeBy(32)
+        compose.waitForIdle()
         assertEquals("high", preferences.effort())
         assertEquals("the effort page must stay open", 1228f, boundsPx("model_menu_sheet").top, 4f)
         assertExists("model_menu_effort_tick_high")
@@ -378,15 +396,13 @@ class ModelMenuSheetTest {
         compose.waitForIdle()
         assertNear("on the effort page", 1228f, boundsPx("model_menu_sheet").top, 4f)
 
-        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        compose.waitForIdle()
+        pressBackOnDialog()
         compose.mainClock.advanceTimeBy(300)
         compose.waitForIdle()
         assertEquals("Back on a subpage must not dismiss", 0, dismissed)
         assertNear("Back returned to the model page", 961f, boundsPx("model_menu_sheet").top, 4f)
 
-        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        compose.waitForIdle()
+        pressBackOnDialog()
         compose.mainClock.advanceTimeBy(300)
         compose.waitForIdle()
         assertEquals("Back on the main page closes", 1, dismissed)
