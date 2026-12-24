@@ -116,6 +116,129 @@ class ModelMenuSheetTest {
         )
     }
 
+    private fun scrimAlpha(tag: String): Float =
+        compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().config[SheetScrimAlphaKey]
+
+    private fun hasTag(tag: String): Boolean =
+        compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
+    /** One frame of the close, recorded with the clock held: what the owner would see in that frame. */
+    private class CloseFrame(
+        val ms: Int,
+        val present: Boolean,
+        val top: Float,
+        val alpha: Float,
+        val dismissed: Int,
+    )
+
+    /** One frame of a page change: which of the two pages is in the tree, the sheet top and the dim. */
+    private class PageFrame(
+        val ms: Int,
+        val old: Boolean,
+        val now: Boolean,
+        val top: Float,
+        val alpha: Float,
+    )
+
+    /** Records the 150 ms close frame by frame (16 ms steps) from the frame just after the X tap. */
+    private fun recordCloseFrames(sheetTag: String, scrimTag: String, dismissed: () -> Int): List<CloseFrame> {
+        val frames = mutableListOf<CloseFrame>()
+        var ms = 0
+        while (ms <= 336) {
+            if (ms > 0) {
+                compose.mainClock.advanceTimeBy(16)
+                compose.waitForIdle()
+            }
+            val present = hasTag(sheetTag)
+            frames += CloseFrame(
+                ms = ms,
+                present = present,
+                top = if (present) boundsPx(sheetTag).top else Float.NaN,
+                alpha = if (present) scrimAlpha(scrimTag) else Float.NaN,
+                dismissed = dismissed(),
+            )
+            ms += 16
+        }
+        return frames
+    }
+
+    /** Records a page change frame by frame (16 ms steps) from the frame just after the tap. */
+    private fun recordPageFrames(
+        sheetTag: String,
+        scrimTag: String,
+        oldTag: String,
+        newTag: String,
+        maxMs: Int = 336,
+    ): List<PageFrame> {
+        val frames = mutableListOf<PageFrame>()
+        var ms = 0
+        while (ms <= maxMs) {
+            if (ms > 0) {
+                compose.mainClock.advanceTimeBy(16)
+                compose.waitForIdle()
+            }
+            val old = hasTag(oldTag)
+            val now = hasTag(newTag)
+            frames += PageFrame(
+                ms = ms,
+                old = old,
+                now = now,
+                top = if (old || now) boundsPx(sheetTag).top else Float.NaN,
+                alpha = scrimAlpha(scrimTag),
+            )
+            ms += 16
+        }
+        return frames
+    }
+
+    /** The dim must stay at 60 % on every page (and while the top glides between two resting tops). */
+    private fun assertDimStaysAtRest(what: String, frames: List<PageFrame>) {
+        for (f in frames) {
+            assertNear("$what: dim at ${f.ms} ms", SHEET_SCRIM_ALPHA, f.alpha, 0.04f)
+        }
+    }
+
+    /**
+     * The sequential-swap rule, checked on every recorded frame: the two pages are never in the tree at
+     * the same time, the old page is still the only one drawn at ~40 ms, the swap frame has only the new
+     * page, and 90 ms after the swap the new page is present and the old page is still absent.
+     */
+    private fun assertSequentialSwap(what: String, frames: List<PageFrame>): PageFrame {
+        println("$what frames=${frames.joinToString { "${it.ms}:${if (it.old) "OLD" else ""}${if (it.now) "NEW" else ""}" }}")
+        for (f in frames) {
+            assertTrue("$what: both pages are composed at ${f.ms} ms", !(f.old && f.now))
+            assertTrue("$what: neither page is composed at ${f.ms} ms", f.old || f.now)
+        }
+        val at40 = frames.first { it.ms == 48 }
+        assertTrue("$what: the OLD page must be drawn at ~40 ms", at40.old)
+        assertTrue("$what: the NEW page must be absent at ~40 ms", !at40.now)
+        val swap = frames.first { it.now }
+        assertTrue("$what: the swap frame (${swap.ms} ms) must not draw the old page", !swap.old)
+        val after = frames.firstOrNull { it.ms >= swap.ms + 90 }
+        assertTrue("$what: need a frame about 90 ms after the swap", after != null)
+        val afterFrame = after!!
+        assertTrue("$what: the NEW page must be present 90 ms after the swap (${afterFrame.ms} ms)", afterFrame.now)
+        assertTrue("$what: the OLD page must stay absent after the swap (${afterFrame.ms} ms)", !afterFrame.old)
+        return swap
+    }
+
+    private fun assertTopMovesOneWay(what: String, frames: List<PageFrame>, from: Float, to: Float) {
+        val tops = frames.map { it.top }
+        for (i in 1 until tops.size) {
+            if (to >= from) {
+                assertTrue("$what: top must never move back (${frames[i - 1].ms} -> ${frames[i].ms}: ${tops[i - 1]} -> ${tops[i]})", tops[i] >= tops[i - 1] - 0.5f)
+            } else {
+                assertTrue("$what: top must never move back (${frames[i - 1].ms} -> ${frames[i].ms}: ${tops[i - 1]} -> ${tops[i]})", tops[i] <= tops[i - 1] + 0.5f)
+            }
+        }
+        assertNear("$what: first top", from, tops.first(), 4f)
+        for (t in tops) {
+            assertTrue("$what: top must stay between $from and $to (measured $t)", t >= minOf(from, to) - 0.5f && t <= maxOf(from, to) + 0.5f)
+        }
+        val at240 = frames.first { it.ms == 240 }
+        assertNear("$what: top lands at $to within ~240 ms", to, at240.top, 4f)
+    }
+
     @Test
     fun theMainPageSitsAtTheOwnersBounds() {
         clearPrefs()
@@ -427,5 +550,193 @@ class ModelMenuSheetTest {
         compose.waitForIdle()
         assertEquals("a downward drag closes", 1, dismissed)
         assertAbsent("model_menu_sheet")
+    }
+
+    // ---- ROUND 5 ITEM 7: ONE CLOSE PROGRESS, SEQUENTIAL PAGE SWAP ---------------------------------
+
+    /**
+     * The owner's close: the sheet slides fully off screen in 150 ms and the dim fades in the SAME frames.
+     * One Animatable fraction (1 -> 0) drives both: sheetTop = screenH - (screenH - restTop) * f and
+     * scrimAlpha = 0.6 * f. The dim is still > 0 while the sheet is partly visible, the overlay is
+     * removed on the frame the fraction reaches 0, and there is no frame after it with a sheet or a dim.
+     */
+    @Test
+    fun theCloseFadesTheDimAndSlidesTheSheetFromOneProgress() {
+        clearPrefs()
+        val preferences = NativePreferences(ApplicationProvider.getApplicationContext())
+        var dismissed = 0
+        render(preferences, onDismiss = { dismissed++ })
+        compose.mainClock.autoAdvance = false
+        compose.waitForIdle()
+        val restTop = boundsPx("model_menu_sheet").top
+        val restAlpha = scrimAlpha("model_menu_scrim")
+        assertNear("resting sheet top", 961f, restTop, 3f)
+        assertNear("resting scrim", SHEET_SCRIM_ALPHA, restAlpha, 0.01f)
+
+        compose.onNodeWithTag("model_menu_close", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        val frames = recordCloseFrames("model_menu_sheet", "model_menu_scrim") { dismissed }
+        println("MODEL-CLOSE frames=${frames.joinToString { "${it.ms}:${if (it.present) "%.1f/%.3f".format(it.top, it.alpha) else "gone"}#${it.dismissed}" }}")
+
+        // ~80 ms: the sheet has moved down, is still partly on screen, and the dim is > 0 but lighter.
+        val at80 = frames.first { it.ms == 80 }
+        assertTrue("at ~80 ms the sheet must still be composed", at80.present)
+        assertTrue("at ~80 ms the sheet must still be partly visible (top ${at80.top})", at80.top < 2396f)
+        assertTrue("at ~80 ms the sheet top must have moved down from $restTop (was ${at80.top})", at80.top > restTop + 20f)
+        assertTrue("at ~80 ms the scrim must still be > 0 (was ${at80.alpha})", at80.alpha > 0.05f)
+        assertTrue("at ~80 ms the scrim must be lighter than at rest (was ${at80.alpha})", at80.alpha < restAlpha - 0.05f)
+
+        // THE OWNER'S RATIO: the dim and the slide were read from the same progress value.
+        val dimProgress = at80.alpha / SHEET_SCRIM_ALPHA
+        val slideProgress = (2400f - at80.top) / (2400f - restTop)
+        assertEquals(
+            "the dim and the sheet must move together at ~80 ms (dim progress $dimProgress, slide progress $slideProgress)",
+            slideProgress,
+            dimProgress,
+            0.03f,
+        )
+
+        // Every moving frame: the sheet only goes down and the dim only gets lighter, in the same frames.
+        val present = frames.filter { it.present }
+        val moving = present.filter { it.top > restTop + 0.5f }
+        assertTrue("the close must produce moving frames (got ${moving.size})", moving.size >= 5)
+        for (i in 1 until moving.size) {
+            assertTrue(
+                "the sheet must only move down (${moving[i - 1].ms} -> ${moving[i].ms}: ${moving[i - 1].top} -> ${moving[i].top})",
+                moving[i].top > moving[i - 1].top,
+            )
+            assertTrue(
+                "the scrim must strictly decrease in the same frames (${moving[i - 1].ms} -> ${moving[i].ms}: ${moving[i - 1].alpha} -> ${moving[i].alpha})",
+                moving[i].alpha < moving[i - 1].alpha,
+            )
+            assertEquals(
+                "dim/slide ratio at ${moving[i].ms} ms",
+                (2400f - moving[i].top) / (2400f - restTop),
+                moving[i].alpha / SHEET_SCRIM_ALPHA,
+                0.03f,
+            )
+        }
+
+        // The overlay is removed on the exact frame the animation ends, with no leftover sheet.
+        val firstGone = frames.first { !it.present }
+        assertEquals("onDismiss must fire on the frame the overlay disappears", 1, firstGone.dismissed)
+        assertTrue("the overlay must be removed at about 150 ms (gone at ${firstGone.ms} ms)", firstGone.ms in 144..224)
+        val lastPresent = present.last()
+        assertTrue("the last composed close frame must be at/below the screen bottom (top ${lastPresent.top})", lastPresent.top >= 2398f)
+        assertTrue("the scrim must be ~0 on the last composed close frame (alpha ${lastPresent.alpha})", lastPresent.alpha <= 0.02f)
+        for (f in frames.filter { it.ms >= firstGone.ms }) {
+            assertTrue("no sheet may be drawn after the overlay was removed (${f.ms} ms)", !f.present)
+            assertEquals("onDismiss must fire exactly once (${f.ms} ms)", 1, f.dismissed)
+        }
+    }
+
+    /**
+     * The owner's page change: the OLD page fades out over 70 ms, then the NEW page fades in; both are
+     * never composed at once. The sheet top glides 961 -> 1228 over 200 ms in one direction only and
+     * never overshoots. The dim stays at 60 % while the top moves between two resting heights.
+     */
+    @Test
+    fun theEffortPageSwapsSequentiallyAndGlidesTheTopOneWay() {
+        clearPrefs()
+        val preferences = NativePreferences(ApplicationProvider.getApplicationContext())
+        var dismissed = 0
+        render(preferences, onDismiss = { dismissed++ })
+        compose.mainClock.autoAdvance = false
+        compose.waitForIdle()
+        val from = boundsPx("model_menu_sheet").top
+        assertNear("main page top before the change", 961f, from, 3f)
+
+        compose.onNodeWithTag("model_menu_effort_row", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        val frames = recordPageFrames(
+            sheetTag = "model_menu_sheet",
+            scrimTag = "model_menu_scrim",
+            oldTag = "model_menu_main_page",
+            newTag = "model_menu_effort_page",
+        )
+        val swap = assertSequentialSwap("MODEL-EFFORT", frames)
+        assertTopMovesOneWay("MODEL-EFFORT", frames, 961f, 1228f)
+        assertDimStaysAtRest("MODEL-EFFORT", frames)
+        assertTrue(
+            "the sheet must already be gliding by the swap frame (${swap.ms} ms: top ${swap.top})",
+            swap.top > 961f + 5f,
+        )
+        assertNear("the effort page settles at 1228", 1228f, boundsPx("model_menu_sheet").top, 3f)
+        assertExists("model_menu_effort_page")
+        assertAbsent("model_menu_main_page")
+        assertEquals("a page change must not dismiss", 0, dismissed)
+        compose.onNodeWithText("Recommended", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun backFromTheEffortPageSwapsSequentiallyAndGlidesBack() {
+        clearPrefs()
+        val preferences = NativePreferences(ApplicationProvider.getApplicationContext())
+        var dismissed = 0
+        render(preferences, onDismiss = { dismissed++ })
+        compose.onNodeWithTag("model_menu_effort_row", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(320)
+        compose.waitForIdle()
+        assertNear("on the effort page", 1228f, boundsPx("model_menu_sheet").top, 4f)
+        assertExists("model_menu_effort_page")
+
+        compose.mainClock.autoAdvance = false
+        compose.waitForIdle()
+        compose.onNodeWithTag("model_menu_back", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        val frames = recordPageFrames(
+            sheetTag = "model_menu_sheet",
+            scrimTag = "model_menu_scrim",
+            oldTag = "model_menu_effort_page",
+            newTag = "model_menu_main_page",
+        )
+        assertSequentialSwap("MODEL-BACK", frames)
+        assertTopMovesOneWay("MODEL-BACK", frames, 1228f, 961f)
+        assertDimStaysAtRest("MODEL-BACK", frames)
+        assertNear("back on the main page top", 961f, boundsPx("model_menu_sheet").top, 3f)
+        assertExists("model_menu_main_page")
+        assertAbsent("model_menu_effort_page")
+        assertEquals("going back must not dismiss", 0, dismissed)
+    }
+
+    @Test
+    fun moreModelsSwapsSequentiallyAndKeepsTheTopAt961() {
+        clearPrefs()
+        val preferences = NativePreferences(ApplicationProvider.getApplicationContext())
+        var dismissed = 0
+        render(preferences, onDismiss = { dismissed++ })
+        compose.mainClock.autoAdvance = false
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("model_menu_more_row", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        val there = recordPageFrames(
+            sheetTag = "model_menu_sheet",
+            scrimTag = "model_menu_scrim",
+            oldTag = "model_menu_main_page",
+            newTag = "model_menu_more_page",
+        )
+        assertSequentialSwap("MODEL-MORE", there)
+        assertTopMovesOneWay("MODEL-MORE", there, 961f, 961f)
+        assertDimStaysAtRest("MODEL-MORE", there)
+        assertExists("model_menu_more_page")
+        assertAbsent("model_menu_main_page")
+
+        // ... and back: the same sequential swap, with the top still at 961.
+        compose.onNodeWithTag("model_menu_back", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        val back = recordPageFrames(
+            sheetTag = "model_menu_sheet",
+            scrimTag = "model_menu_scrim",
+            oldTag = "model_menu_more_page",
+            newTag = "model_menu_main_page",
+        )
+        assertSequentialSwap("MODEL-MORE-BACK", back)
+        assertTopMovesOneWay("MODEL-MORE-BACK", back, 961f, 961f)
+        assertDimStaysAtRest("MODEL-MORE-BACK", back)
+        assertExists("model_menu_main_page")
+        assertAbsent("model_menu_more_page")
+        assertEquals("going back must not dismiss", 0, dismissed)
     }
 }

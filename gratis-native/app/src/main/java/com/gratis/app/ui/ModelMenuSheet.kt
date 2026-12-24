@@ -5,14 +5,13 @@
 // description and a blue tick. 33 px under the last card: the Effort row (154 px, value + chevron); 33 px
 // under that: More models (154 px) because this app really has 7 models (more than 4).
 //
-// Effort page: the SAME sheet glides its top to y=1228 in 200 ms, content cross-fades, back arrow at
-// x=105, rows 154 px: Low, Medium ("Recommended" tag), High, Extra, Max. Picking effort moves the tick
-// and STAYS. More models page: sheet top 961, back arrow, all 7 models (7 x 162 + 6 x 6 = 1170 px, ending
-// at y=2352 inside the 2400 screen). Picking a model saves it and closes the sheet (about 150 ms).
+// Effort page: the SAME sheet glides its top to y=1228 in 200 ms while the old page fades out over 70 ms
+// and the new page fades in over 130 ms (never both in the composition at once); back arrow at x=105,
+// rows 154 px: Low, Medium ("Recommended" tag), High, Extra, Max. Picking effort moves the tick and
+// STAYS. More models page: sheet top 961, back arrow, all 7 models (7 x 162 + 6 x 6 = 1170 px, ending at
+// y=2352 inside the 2400 screen). Picking a model saves it and closes the sheet (about 150 ms).
 package com.gratis.app.ui
 
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -84,8 +83,10 @@ internal fun ModelMenuSheet(
         sheetTag = "model_menu_sheet",
         scrimTag = "model_menu_scrim",
         sheetHeightPx = MODEL_SHEET_H_PX,
-        // restTop = the page's own top so the scrim stays at 60 % on every page; the 200 ms glide and
-        // the scrim fade happen on open and close, not between pages.
+        // restTop = the target page's own top so the scrim stays at 60 % on every page. The host glides
+        // the top from the current position to targetTopPx over 200 ms in one direction (retargeting
+        // from the current top if asked again mid-glide); the content swap itself is the 70 + 130 ms
+        // sequential fade in SheetPageSwitcher, never a cross-fade.
         restTopPx = pageTop,
         targetTopPx = pageTop,
         snapRestTopPx = pageTop,
@@ -102,22 +103,25 @@ internal fun ModelMenuSheet(
         },
         onDismiss = onDismiss,
     ) { controller ->
-        Box(Modifier.fillMaxSize()) {
-            SheetHeader(
-                title = when (page) {
-                    ModelPage.MAIN -> "Select model"
-                    ModelPage.EFFORT -> "Effort"
-                    ModelPage.MORE -> "More models"
-                },
-                titleTag = "model_menu_title",
-                back = page != ModelPage.MAIN,
-                leftTag = if (page != ModelPage.MAIN) "model_menu_back" else "model_menu_close",
-                onLeftClick = {
-                    if (page != ModelPage.MAIN) page = ModelPage.MAIN else controller.close()
-                },
-            )
-            Crossfade(targetState = page, animationSpec = tween(200), label = "model sheet page") { shown ->
-                when (shown) {
+        // ROUND 5 ITEM 7: sequential page swap. Only the page currently drawn is composed; the target
+        // page's top is handed to the host at request time so the 200 ms glide starts with the fade.
+        SheetPageSwitcher(target = page, modifier = Modifier.fillMaxSize()) { shown ->
+            val shownPage = shown as ModelPage
+            Box(Modifier.fillMaxSize()) {
+                SheetHeader(
+                    title = when (shownPage) {
+                        ModelPage.MAIN -> "Select model"
+                        ModelPage.EFFORT -> "Effort"
+                        ModelPage.MORE -> "More models"
+                    },
+                    titleTag = "model_menu_title",
+                    back = shownPage != ModelPage.MAIN,
+                    leftTag = if (shownPage != ModelPage.MAIN) "model_menu_back" else "model_menu_close",
+                    onLeftClick = {
+                        if (shownPage != ModelPage.MAIN) page = ModelPage.MAIN else controller.close()
+                    },
+                )
+                when (shownPage) {
                     ModelPage.MAIN -> ModelMainPage(
                         models = mainModels,
                         selectedProvider = selectedProvider,

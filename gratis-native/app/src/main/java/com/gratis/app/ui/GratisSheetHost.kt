@@ -16,9 +16,13 @@
 //
 // THE MOTION. The open table is the owner's: progress 0.78 at 0 ms, 0.88 at 33, 0.96 at 66, 0.98 at 99 and
 // 1.0 at 132. The very first composed frame is already 78 % of the way up, which is why the Animatable is
-// created at 78 % and the keyframes repeat that value at 0 ms. Close and page glides are 150 ms and 200 ms.
-// A drag follows the finger 1:1 (the drag detector hands us the over-slop distance too), a downward release
-// of 60 px or more closes, anything else snaps to the nearer of the two detents.
+// created at 78 % and the keyframes repeat that value at 0 ms. Close is ONE 150 ms fraction 1 -> 0: the
+// sheet's top and the scrim's alpha are both read from that same value, so the dim can never lag or
+// outlive the slide. A page change first fades the old page out over 70 ms, swaps to the new page and
+// fades it in over 130 ms (only the page currently drawn is ever composed), while the sheet top glides
+// monotonically to the target page's top over 200 ms. A drag follows the finger 1:1 (the drag detector
+// hands us the over-slop distance too), a downward release of 60 px or more closes, anything else snaps
+// to the nearer of the two detents.
 package com.gratis.app.ui
 
 import android.graphics.drawable.ColorDrawable
@@ -66,6 +70,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -83,6 +88,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import com.gratis.app.ui.theme.InterTight
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -110,6 +116,14 @@ internal const val SHEET_DOWN_CLOSE_PX = 60f
 internal const val SHEET_OPEN_DURATION_MS = 132
 internal val SHEET_OPEN_MS = longArrayOf(0L, 33L, 66L, 99L, 132L)
 internal val SHEET_OPEN_P = floatArrayOf(0.78f, 0.88f, 0.96f, 0.98f, 1f)
+
+/**
+ * A page change is a SEQUENTIAL swap: the old page is faded out (70 ms), the new page is composed only
+ * after the old one is gone, and the new page fades in (130 ms) so the content is back at full alpha at
+ * about 200 ms. The two pages are never in the composition together.
+ */
+internal const val SHEET_PAGE_FADE_OUT_MS = 70
+internal const val SHEET_PAGE_FADE_IN_MS = 130
 
 private const val SHEET_TOP_RADIUS_PX = 100f
 private const val CARD_RADIUS_PX = 44f
@@ -172,6 +186,24 @@ internal fun sheetProgressAt(ms: Long): Float {
 /** Absolute sheet top in px at [progress] of the way from [startPx] (closed, y = screen bottom) to [targetPx]. */
 internal fun sheetTopAt(startPx: Float, targetPx: Float, progress: Float): Float =
     startPx + (targetPx - startPx) * progress.coerceIn(0f, 1f)
+
+/**
+ * THE CLOSE POSITION: at [fraction] 1 the sheet is at [fromTopPx] (the top it had when the close was
+ * requested); at 0 its top is exactly [screenH], so the whole sheet is below the screen. The scrim's alpha
+ * uses the same fraction (see [GratisSheetHost]), which is what keeps the dim and the slide in lockstep.
+ */
+internal fun sheetCloseTopAt(fromTopPx: Float, screenH: Float, fraction: Float): Float =
+    screenH - (screenH - fromTopPx) * fraction.coerceIn(0f, 1f)
+
+/**
+ * The dim for a sheet whose top is [topPx] against the page's resting top [restTopPx]: 60 % at rest, 0 at
+ * the screen bottom, and 60 % again whenever the sheet is higher than its rest (full-open add sheet).
+ */
+internal fun sheetScrimAlphaAt(topPx: Float, restTopPx: Float, screenH: Float): Float {
+    val span = screenH - restTopPx
+    if (span <= 0f) return 0f
+    return SHEET_SCRIM_ALPHA * ((screenH - topPx) / span).coerceIn(0f, 1f)
+}
 
 /** The open spec. Its 0 ms keyframe is 78 %, not the closed position: that is the owner's first frame. */
 internal fun sheetOpenSpec(startPx: Float, targetPx: Float): KeyframesSpec<Float> = keyframes {
@@ -251,15 +283,30 @@ internal fun GratisSheetHost(
         val dialogView = LocalView.current
         SideEffect {
             val window = (dialogView.parent as? DialogWindowProvider)?.window ?: return@SideEffect
-            window.setDimAmount(0f)
-            window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
-            window.addFlags(
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
-            )
-            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            window.setGravity(Gravity.TOP or Gravity.START)
+            // ROUND 5 ITEM 7: THE PLATFORM DIALOG MUST ADD NOTHING ON TOP OF OUR OVERLAY. Its own enter /
+            // exit window animation could keep drawing a stale window frame after our 150 ms close (the
+            // "leftover sheet" and the stray bottom-bar line the owner saw), and its FLAG_DIM_BEHIND dim
+            // would sit on top of our own scrim. Clear the dim flag, keep the window transparent and
+            // full-screen, and zero the window animation. Every touch is wrapped because Robolectric's
+            // shadow window does not implement all of these and a test must still compose the sheet.
+            runCatching { window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND) }
+            runCatching { window.setDimAmount(0f) }
+            runCatching { window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT)) }
+            runCatching {
+                window.addFlags(
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                )
+            }
+            runCatching {
+                window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            }
+            runCatching { window.setGravity(Gravity.TOP or Gravity.START) }
+            runCatching { window.setWindowAnimations(0) }
+            runCatching { window.attributes = window.attributes.apply { windowAnimations = 0 } }
         }
+        // The dialog content is a plain transparent full-screen Box (no Surface, no background, no
+        // default Dialog frame): the only pixels this overlay paints are the scrim and the sheet below.
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val screenH = constraints.maxHeight.toFloat()
             val baseTop = screenH - sheetHeightPx
@@ -267,7 +314,17 @@ internal fun GratisSheetHost(
             val restTop = effTop(restTopPx)
             val initialTarget = effTop(targetTopPx)
             val initialTop = sheetTopAt(screenH, initialTarget, SHEET_OPEN_P[0])
+            // The sheet's top for the open slide, the drag detents and the 200 ms page glides.
             val top = remember { Animatable(initialTop) }
+            // The scrim's reference top: the resting top of the page whose height the dim is measured
+            // against. It glides with the page top so the dim stays at 60 % between pages; without this
+            // the return from the shorter Effort page to the tall model page made the dim dip to 81 %.
+            val scrimRef = remember { Animatable(restTop) }
+            // THE ONE CLOSE FRACTION. 1 = still at closeStartTop, 0 = the sheet's top is exactly screenH
+            // (fully below the screen). The slide and the dim are BOTH read from this one value.
+            val closeFraction = remember { Animatable(1f) }
+            var closeStartTop by remember { mutableStateOf(initialTop) }
+            var closeStartAlpha by remember { mutableStateOf(0f) }
             var dragging by remember { mutableStateOf(false) }
             var dragTop by remember { mutableStateOf(initialTop) }
             var dragStartTop by remember { mutableStateOf(initialTop) }
@@ -278,28 +335,59 @@ internal fun GratisSheetHost(
             val scope = rememberCoroutineScope()
             val scrimInteraction = remember { MutableInteractionSource() }
 
+            // DURING THE CLOSE both values come from closeFraction: the sheet's top is
+            // sheetCloseTopAt(closeStartTop, screenH, f) and the scrim is closeStartAlpha * f. At rest
+            // closeStartAlpha is 0.6, so alpha = 0.6 * f and the owner's check
+            //   scrimAlpha / 0.6 == (screenH - sheetTop) / (screenH - restTop)
+            // holds exactly on every frame. Outside the close the dim follows the sheet's own top.
+            val currentTop: Float
+            val currentAlpha: Float
+            if (closing) {
+                val f = closeFraction.value.coerceIn(0f, 1f)
+                currentTop = sheetCloseTopAt(closeStartTop, screenH, f)
+                currentAlpha = closeStartAlpha * f
+            } else {
+                currentTop = if (dragging) dragTop else top.value
+                currentAlpha = sheetScrimAlphaAt(currentTop, scrimRef.value, screenH)
+            }
+
             fun finishDismiss() {
                 if (!dismissed) {
                     dismissed = true
-                    closing = false
+                    // Keep `closing` true for any frame that is still composed after onDismiss: it pins
+                    // the sheet at screenH and the scrim at 0 instead of snapping back to the old page.
+                    closing = true
                     currentOnDismiss()
+                }
+            }
+
+            fun closeMotion(startTop: Float, startAlpha: Float) {
+                if (dismissed || closing) return
+                closing = true
+                closeStartTop = startTop
+                closeStartAlpha = startAlpha
+                scope.launch {
+                    closeFraction.snapTo(1f)
+                    closeFraction.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(durationMillis = SHEET_CLOSE_MS, easing = FastOutSlowInEasing)
+                    )
+                    // The one frame the fraction reaches 0 is the frame onDismiss fires: there is no
+                    // frame with a half-faded scrim after the slide, and no frame with a sheet after the
+                    // overlay has been removed.
+                    finishDismiss()
                 }
             }
 
             fun requestClose() {
                 if (dismissed || closing) return
-                closing = true
-                scope.launch {
-                    top.animateTo(
-                        screenH,
-                        tween(durationMillis = SHEET_CLOSE_MS, easing = FastOutSlowInEasing)
-                    )
-                    finishDismiss()
-                }
+                closeMotion(currentTop, currentAlpha)
             }
 
             fun dismissNow(): Boolean {
                 if (dismissed || closing) return false
+                closeStartTop = currentTop
+                closeStartAlpha = currentAlpha
                 dismissed = true
                 closing = true
                 currentOnDismiss()
@@ -312,17 +400,36 @@ internal fun GratisSheetHost(
             }
 
             // OPEN (first composition) and PAGE GLIDES (target/pageKey changes). The first frame is
-            // already at 78 % of the travel; the keyframes repeat that value at 0 ms.
+            // already at 78 % of the travel; the keyframes repeat that value at 0 ms. A page change
+            // glides the top and the scrim reference by the same 200 ms curve, so the dim stays at 60 %
+            // and the top moves in ONE direction; a request that arrives mid-glide restarts from the
+            // current top, so it cannot overshoot.
             LaunchedEffect(targetTopPx, pageKey) {
                 val target = effTop(targetTopPx)
                 if (firstTarget) {
                     firstTarget = false
                     top.animateTo(target, sheetOpenSpec(screenH, target))
                 } else if (!closing && !dismissed) {
-                    top.animateTo(
-                        target,
-                        tween(durationMillis = SHEET_PAGE_MS, easing = FastOutSlowInEasing)
-                    )
+                    coroutineScope {
+                        launch {
+                            top.animateTo(
+                                targetValue = target,
+                                animationSpec = tween(
+                                    durationMillis = SHEET_PAGE_MS,
+                                    easing = FastOutSlowInEasing
+                                )
+                            )
+                        }
+                        launch {
+                            scrimRef.animateTo(
+                                targetValue = restTop,
+                                animationSpec = tween(
+                                    durationMillis = SHEET_PAGE_MS,
+                                    easing = FastOutSlowInEasing
+                                )
+                            )
+                        }
+                    }
                 }
             }
 
@@ -335,20 +442,13 @@ internal fun GratisSheetHost(
                 onDismissNow = { dismissNow() }
             )
 
-            val currentTop = if (dragging) dragTop else top.value
-            // The scrim follows the slide: fully dark when the sheet is at its resting height, fading as
-            // the top travels down to the screen bottom. The effort page's shorter sheet dims in step
-            // with its visible height, which is what "fading with the sheet" means.
-            val visibleFraction = ((screenH - currentTop) / (screenH - restTop)).coerceIn(0f, 1f)
-            val scrimAlpha = SHEET_SCRIM_ALPHA * visibleFraction
-
             // Scrim first (behind), full-screen, tapping it closes. It is a sibling behind the sheet, so
             // a tap inside the sheet never reaches it.
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = scrimAlpha))
-                    .semantics { this[SheetScrimAlphaKey] = scrimAlpha }
+                    .background(Color.Black.copy(alpha = currentAlpha))
+                    .semantics { this[SheetScrimAlphaKey] = currentAlpha }
                     .clickable(
                         interactionSource = scrimInteraction,
                         indication = null,
@@ -395,25 +495,18 @@ internal fun GratisSheetHost(
                                 val movedDown = dragDown
                                 val snap = snapTargetFor(endTop, restDetent, fullDetent)
                                 val shouldClose = movedDown >= SHEET_DOWN_CLOSE_PX
+                                // The dim at the release point; the close fades from THIS value, so a close
+                                // that starts mid-drag does not jump the scrim.
+                                val endAlpha = sheetScrimAlphaAt(endTop, scrimRef.value, screenH)
                                 scope.launch {
                                     top.snapTo(endTop)
                                     dragging = false
                                     if (shouldClose) {
-                                        if (!dismissed && !closing) {
-                                            closing = true
-                                            top.animateTo(
-                                                screenH,
-                                                tween(
-                                                    durationMillis = SHEET_CLOSE_MS,
-                                                    easing = FastOutSlowInEasing
-                                                )
-                                            )
-                                            finishDismiss()
-                                        }
+                                        closeMotion(endTop, endAlpha)
                                     } else if (!closing && !dismissed) {
                                         top.animateTo(
-                                            snap,
-                                            tween(
+                                            targetValue = snap,
+                                            animationSpec = tween(
                                                 durationMillis = SHEET_SNAP_MS,
                                                 easing = FastOutSlowInEasing
                                             )
@@ -429,8 +522,8 @@ internal fun GratisSheetHost(
                                     dragging = false
                                     if (!closing && !dismissed) {
                                         top.animateTo(
-                                            snap,
-                                            tween(
+                                            targetValue = snap,
+                                            animationSpec = tween(
                                                 durationMillis = SHEET_SNAP_MS,
                                                 easing = FastOutSlowInEasing
                                             )
@@ -445,6 +538,62 @@ internal fun GratisSheetHost(
                 content(controller)
             }
         }
+    }
+}
+
+// ---- THE SEQUENTIAL PAGE SWAP ------------------------------------------------------------------------
+
+/**
+ * A page change as the owner asked it: the OLD page fades out over 70 ms, then (and only then) it is
+ * replaced by the NEW page, which fades in over 130 ms. [visible] is the only page in the composition,
+ * so there is never a frame that draws both pages. A request that arrives during a fade restarts from
+ * the current alpha and still swaps through 0, so it can never draw both either.
+ *
+ * The sheet's own top glide (200 ms) is the host's job and runs alongside this fade; the two do not
+ * share a value, which is what lets the old content leave before the new page arrives at the new height.
+ */
+@Composable
+internal fun SheetPageSwitcher(
+    target: Any,
+    modifier: Modifier = Modifier,
+    content: @Composable (Any) -> Unit,
+) {
+    var visible by remember { mutableStateOf(target) }
+    val pageAlpha = remember { Animatable(1f) }
+    LaunchedEffect(target) {
+        if (target == visible) {
+            // A request that goes back to the page already on screen: just finish fading it back in.
+            if (pageAlpha.value < 1f) {
+                pageAlpha.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(
+                        durationMillis = SHEET_PAGE_FADE_IN_MS,
+                        easing = FastOutSlowInEasing
+                    )
+                )
+            }
+        } else {
+            pageAlpha.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(
+                    durationMillis = SHEET_PAGE_FADE_OUT_MS,
+                    easing = FastOutSlowInEasing
+                )
+            )
+            // Swap only after the old page is fully transparent; the recomposition that follows removes
+            // the old page and composes the new one at alpha 0.
+            visible = target
+            pageAlpha.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = SHEET_PAGE_FADE_IN_MS,
+                    easing = FastOutSlowInEasing
+                )
+            )
+        }
+    }
+    Box(modifier = modifier.graphicsLayer { this.alpha = pageAlpha.value }) {
+        content(visible)
     }
 }
 

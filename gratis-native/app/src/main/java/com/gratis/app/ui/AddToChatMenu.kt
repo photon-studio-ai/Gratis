@@ -106,18 +106,24 @@ internal fun AddToChatMenu(
         },
         onDismiss = onDismiss,
     ) { controller ->
-        Box(Modifier.fillMaxSize()) {
-            SheetHeader(
-                title = if (page == AddPage.MAIN) "Add to chat" else "Add to project",
-                titleTag = if (page == AddPage.MAIN) "add_menu_title" else "add_menu_project_title",
-                back = page != AddPage.MAIN,
-                leftTag = if (page == AddPage.MAIN) "add_menu_close" else "add_menu_back",
-                onLeftClick = {
-                    if (page != AddPage.MAIN) page = AddPage.MAIN else controller.close()
-                },
-            )
-            when (page) {
-                AddPage.MAIN -> Box(Modifier.fillMaxSize().testTag("add_menu_main_page")) {
+        // ROUND 5 ITEM 7: sequential page swap. Only the page currently drawn is composed; the target
+        // page's top is handed to the host at request time. The sheet's top does not change between the
+        // main page and the project chooser (both rest at 1263), but if it was dragged up it glides back
+        // over 200 ms while the old content fades out and the new content fades in.
+        SheetPageSwitcher(target = page, modifier = Modifier.fillMaxSize()) { shown ->
+            val shownPage = shown as AddPage
+            Box(Modifier.fillMaxSize()) {
+                SheetHeader(
+                    title = if (shownPage == AddPage.MAIN) "Add to chat" else "Add to project",
+                    titleTag = if (shownPage == AddPage.MAIN) "add_menu_title" else "add_menu_project_title",
+                    back = shownPage != AddPage.MAIN,
+                    leftTag = if (shownPage == AddPage.MAIN) "add_menu_close" else "add_menu_back",
+                    onLeftClick = {
+                        if (shownPage != AddPage.MAIN) page = AddPage.MAIN else controller.close()
+                    },
+                )
+                when (shownPage) {
+                    AddPage.MAIN -> Box(Modifier.fillMaxSize().testTag("add_menu_main_page")) {
                     // Handle: 99 x 14 px, 15 px below the sheet top, centred.
                     Box(
                         Modifier
@@ -238,6 +244,7 @@ internal fun AddToChatMenu(
                             )
                         }
                     }
+                }
                 }
             }
         }
