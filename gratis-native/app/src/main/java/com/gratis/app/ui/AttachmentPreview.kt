@@ -72,6 +72,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -615,7 +616,7 @@ private fun VideoBody(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        "${formatTime(positionMs)} / ${formatTotal(durationMs, item.durationLabel)}",
+                        "${formatClock(positionMs)} / ${formatTotal(durationMs, item.durationLabel)}",
                         color = PreviewInk,
                         fontFamily = InterTight,
                         fontWeight = FontWeight.Medium,
@@ -863,15 +864,15 @@ private fun SeekBar(positionMs: Long, durationMs: Long, onSeek: (Long) -> Unit) 
             .height(previewDp(44f))
             .pointerInput(durationMs) {
                 detectDragGestures(
-                    onDragStart = { offset -> onSeek((offset.x / size.width * total).toLong()) },
+                    onDragStart = { offset -> onSeek((offset.x / size.width * total.toFloat()).toLong()) },
                     onDrag = { change, _ ->
                         change.consume()
-                        onSeek((change.position.x / size.width * total).toLong())
+                        onSeek((change.position.x / size.width * total.toFloat()).toLong())
                     },
                 )
             }
             .pointerInput(durationMs) {
-                detectTapGestures { offset -> onSeek((offset.x / size.width * total).toLong()) }
+                detectTapGestures { offset -> onSeek((offset.x / size.width * total.toFloat()).toLong()) }
             }
             .testTag("preview_seek"),
         contentAlignment = Alignment.CenterStart,
