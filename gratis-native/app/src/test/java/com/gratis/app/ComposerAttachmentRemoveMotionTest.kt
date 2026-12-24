@@ -361,6 +361,7 @@ class ComposerAttachmentRemoveMotionTest {
         val pillVisible = mutableListOf<Boolean>()
         val sendTag = mutableListOf<Boolean>()
         val voiceTag = mutableListOf<Boolean>()
+        val voiceCircleTag = mutableListOf<Boolean>()
 
         for (i in 0 until samples) {
             if (i > 0) {
@@ -382,6 +383,7 @@ class ComposerAttachmentRemoveMotionTest {
             pillVisible += isPillColour(bmp, 210, 2090)
             sendTag += compose.onAllNodes(androidx.compose.ui.test.hasTestTag("send_message")).fetchSemanticsNodes().isNotEmpty()
             voiceTag += compose.onAllNodes(androidx.compose.ui.test.hasTestTag("voice_mode")).fetchSemanticsNodes().isNotEmpty()
+            voiceCircleTag += compose.onAllNodes(androidx.compose.ui.test.hasTestTag("typed_waveform")).fetchSemanticsNodes().isNotEmpty()
             println(
                 "ATTACH-REMOVE-LAST i=%2d t=%3d boxTop=%6.1f logoTop=%6.1f tileW=%5.1f xGrey=%s pill=%s send=%s voice=%s".format(
                     i, i * 16, box, logo, magenta?.width ?: 0f, xGrey.last(), pillVisible.last(), sendTag.last(), voiceTag.last()
@@ -455,6 +457,10 @@ class ComposerAttachmentRemoveMotionTest {
         assertTrue("the model pill must be gone at the end", !pillVisible.last())
         assertTrue("the send arrow must be shown at the start with an attachment and no text", sendTag[startIdx])
         assertTrue("the voice button must have taken over by the end", voiceTag.last())
+        // ITEM 2/6: the third button at the start is the dark voice circle (five white bars); it fades
+        // out with the attachment block and is gone once the last attachment has left.
+        assertTrue("the dark voice (five bars) circle must be there while the attachment is", voiceCircleTag[startIdx])
+        assertTrue("the dark voice circle must be gone after the last removal", !voiceCircleTag.last())
 
         // Send and voice never coexist as two clickable discs; the handover happens during the shrink.
         val switchAt = (startIdx until samples).firstOrNull { !sendTag[it] }
