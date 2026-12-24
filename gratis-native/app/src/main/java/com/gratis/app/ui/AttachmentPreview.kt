@@ -902,9 +902,19 @@ private fun SeekBar(positionMs: Long, durationMs: Long, onSeek: (Long) -> Unit) 
     }
 }
 
-/** "0:25" style total from the millis, or the given label when the player has not reported one. */
-internal fun formatTotal(durationMs: Long, label: String?): String =
-    if (durationMs > 0) formatClock(durationMs) else (label?.takeIf { it.isNotBlank() } ?: "0:00")
+/**
+ * "00:25" style total: from the millis when the player has reported a duration, otherwise from the
+ * owner's "0:25" label, normalised to the same mm:ss clock so the pill always reads "00:00 / 00:25".
+ */
+internal fun formatTotal(durationMs: Long, label: String?): String {
+    if (durationMs > 0) return formatClock(durationMs)
+    val clean = label?.trim().orEmpty()
+    if (clean.isEmpty()) return "00:00"
+    val parts = clean.split(":")
+    return if (parts.size == 2 && parts[0].toLongOrNull() != null && parts[1].toLongOrNull() != null) {
+        "%02d:%02d".format(parts[0].toLong(), parts[1].toLong())
+    } else clean
+}
 
 /** "00:00" style clock for the video time pill. */
 internal fun formatClock(ms: Long): String {

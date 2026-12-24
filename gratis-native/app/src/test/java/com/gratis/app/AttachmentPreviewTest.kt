@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -158,7 +159,12 @@ class AttachmentPreviewTest {
     @Test
     fun aVideoPreviewShowsItsControlsPlaysAndCloses() {
         dismissed = 0
+        // The white ring spinner is an endless animation while the player is loading: hold the clock, so
+        // waitForIdle does not wait for an animation that never ends in a JVM sandbox.
+        compose.mainClock.autoAdvance = false
         render(videoItem(ready = true))
+        compose.mainClock.advanceTimeBy(64)
+        compose.waitForIdle()
 
         assertTrue("the video page must be shown", exists("preview_video_page"))
         compose.onNodeWithText("clip.mp4", useUnmergedTree = true).assertExists()
@@ -178,6 +184,9 @@ class AttachmentPreviewTest {
         // Play/pause toggles the button's published state.
         val before = compose.onNodeWithTag("preview_play", useUnmergedTree = true).fetchSemanticsNode().config[PreviewPlayingKey]
         compose.onNodeWithTag("preview_play", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        // autoAdvance is off in this test: let the click's state change land on the next frame.
+        compose.mainClock.advanceTimeBy(32)
         compose.waitForIdle()
         val after = compose.onNodeWithTag("preview_play", useUnmergedTree = true).fetchSemanticsNode().config[PreviewPlayingKey]
         assertTrue("the play/pause button must toggle (before $before, after $after)", before != after)
@@ -242,7 +251,11 @@ class AttachmentPreviewTest {
         render(binaryFileItem())
         assertTrue("the file page must be shown", exists("preview_file_page"))
         compose.onNodeWithTag("preview_file_name", useUnmergedTree = true).assertExists()
-        compose.onNodeWithText("report.pdf", useUnmergedTree = true).assertExists()
+        // The name appears twice (header + body), so look for at least one node with that text.
+        assertTrue(
+            "the body must show the file name",
+            compose.onAllNodesWithText("report.pdf", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        )
         compose.onNodeWithTag("preview_file_type", useUnmergedTree = true).assertExists()
         compose.onNodeWithText("PDF", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("preview_file_content", useUnmergedTree = true).assertDoesNotExist()

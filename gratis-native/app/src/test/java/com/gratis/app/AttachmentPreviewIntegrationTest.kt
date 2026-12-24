@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -148,7 +149,12 @@ class AttachmentPreviewIntegrationTest {
         clearStore()
         pending.value = listOf(video("v"))
         setScreen()
+        // The video preview's white ring spinner is an endless animation while the player loads: hold
+        // the clock so the test does not wait for it.
+        compose.mainClock.autoAdvance = false
         compose.onNodeWithTag("attachment_tile_v", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(64)
         compose.waitForIdle()
         assertTrue("tapping a video thumbnail must open the video page", exists("preview_video_page"))
         compose.onNodeWithText("clip.mp4", useUnmergedTree = true).assertExists()
@@ -176,7 +182,12 @@ class AttachmentPreviewIntegrationTest {
         compose.onNodeWithTag("message_attachment_0", useUnmergedTree = true).performClick()
         compose.waitForIdle()
         assertTrue("tapping a sent attachment must open the preview", exists("preview_overlay"))
-        compose.onNodeWithText("a.png", useUnmergedTree = true).assertExists()
+        // The name appears in the sent tile and in the preview (and, with no decoded bitmap, in the
+        // image fallback), so look for at least one node with that text.
+        assertTrue(
+            "the preview must show the file name",
+            compose.onAllNodesWithText("a.png", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        )
         closePreview()
         assertTrue("the preview must be gone", !exists("preview_overlay"))
         assertTrue("the sent attachment must still be there", exists("message_attachment_0"))

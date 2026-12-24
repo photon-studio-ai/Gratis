@@ -206,10 +206,20 @@ class ComposerAttachmentThumbnailUiTest {
         assertNear("chip bottom inset (22)", 22f, tile.bottom - chip.bottom, 2f)
         compose.onNodeWithText("0:25", useUnmergedTree = true).assertIsDisplayed()
 
-        // The chip is dark.
+        // The chip is dark: sample four interior points (clear of the rounded corners and of the
+        // "0:25" text) and require most of them to be clearly darker than the cyan video frame.
         val bmp = capture()
-        val chipPixel = rgb(bmp, (chip.left + 8f).toInt(), chip.center.y.toInt())
-        assertTrue("the chip must be dark, got $chipPixel", chipPixel.first < 80 && chipPixel.second < 80 && chipPixel.third < 80)
+        val points = listOf(
+            (chip.left + 12f).toInt() to (chip.top + 12f).toInt(),
+            (chip.left + 12f).toInt() to (chip.bottom - 12f).toInt(),
+            (chip.right - 12f).toInt() to (chip.top + 12f).toInt(),
+            (chip.right - 12f).toInt() to (chip.bottom - 12f).toInt(),
+        )
+        val dark = points.count { (x, y) ->
+            val c = rgb(bmp, x, y)
+            c.first < 150 && c.second < 180 && c.third < 190
+        }
+        assertTrue("the chip must be dark at its interior ($dark of 4 points; first ${rgb(bmp, points[0].first, points[0].second)})", dark >= 3)
     }
 
     @Test

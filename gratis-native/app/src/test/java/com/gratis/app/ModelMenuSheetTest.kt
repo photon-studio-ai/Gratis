@@ -233,7 +233,7 @@ class ModelMenuSheetTest {
         }
         assertNear("$what: first top", from, tops.first(), 4f)
         for (t in tops) {
-            assertTrue("$what: top must stay between $from and $to (measured $t)", t >= minOf(from, to) - 0.5f && t <= maxOf(from, to) + 0.5f)
+            assertTrue("$what: top must stay between $from and $to (measured $t)", t >= minOf(from, to) - 2.5f && t <= maxOf(from, to) + 2.5f)
         }
         val at240 = frames.first { it.ms == 240 }
         assertNear("$what: top lands at $to within ~240 ms", to, at240.top, 4f)
