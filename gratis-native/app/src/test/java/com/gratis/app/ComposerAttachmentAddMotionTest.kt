@@ -143,8 +143,6 @@ class ComposerAttachmentAddMotionTest {
     private fun boundsPx(tag: String): Rect =
         compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
 
-    private fun boundsPx(tag: String): Rect =
-        compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
 
     private fun advance(frames: Int, ms: Int = 33) {
         repeat(frames) {

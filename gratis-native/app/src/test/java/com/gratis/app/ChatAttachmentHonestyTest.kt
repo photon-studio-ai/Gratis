@@ -204,7 +204,8 @@ class ChatAttachmentHonestyTest {
         assertTrue("no file content was pasted into the message text", !user.text.contains("hello"))
         val note = chat.messages.firstOrNull { it.role == "system" }
         assertNotNull("a file is not sent: the chat must say so", note)
-        assertTrue("note was: ${note.text}", note!!.text.contains("cannot read files"))
+        val noteText = note!!.text
+        assertTrue("note was: $noteText", noteText.contains("cannot read files"))
     }
 
     private fun fieldText(): String =
