@@ -2105,3 +2105,104 @@ written before the fix in `IMAGE_PREVIEW_CAUSE_LOG.md`; the short version is bel
   fade starts on the test clock). No platform exit animation remains (attributes are zeroed).
 - Video and file previews are untouched and still use the old window path; this round deliberately did not
   fix them (owner: image preview only).
+
+---
+
+## ROUND 7 (owner, 2026-12-24): TALL SCREENSHOT FAILED — IMAGE AREA, SOLID HEADER, EXACT VECTORS
+
+Scope: ONLY the image preview. Video/file previews, sheets, composer, thumbnails, header and every locked
+screen are untouched. The cause was written before the fix in `IMAGE_PREVIEW_CAUSE_LOG.md` (Round 7 section).
+
+### CAUSE
+Round 6 drew the image with `fillMaxWidth()` + `ContentScale.FillWidth` at the screen centre (y=1200) with
+NO image area and NO clip. A 1080×2400 tall screenshot became 1080×2400 at y=0..2400, i.e. under the status
+bar, **behind the header name/icons**, and under the navigation bar. The header was only a Row over the
+image (no solid band), and zoom had no clip. A wide 3:2 image (1080×720 at y=840..1560) happened to fit,
+which is why only the tall screenshot from the phone failed.
+
+### FIX (final code commit `896e327`; all round-7 runs amended into this single commit)
+- **Three layers, image only:**
+  1. root `#000000` over the full 1080×2400 edge-to-edge window (round-6 window setup kept);
+  2. the clipped image area exactly `x 0..1080, y 260..2240` (`preview_image_area`, `clipToBounds`);
+  3. the solid black header band `0..260` (`preview_header`) painted above the image.
+- **Contain-fit** in the 1080×1980 area: `scale = min(1080/w, 1980/h)`; whole image, never cover/crop.
+  - tall image (`h' > 1880`, e.g. 1080×2400 → 891×1980): `x 94.5..985.5, y 260..2240`, centre (540, **1250**);
+  - wide image (`h' <= 1880`, e.g. 3000×1000 → 1080×360): full width, `y 1020..1380`, centre (540, **1200**);
+  - 3:2 → 1080×720 at y 840..1560; square → 1080×1080 at y 660..1740; 1080×1920 → y 290..2210.
+- **Header:** name white, left x=88, centre y=165, one line, max width 672 so the ellipsis is before x=760;
+  pencil exact 24×24 vector `M4 20 L5 15.5 L16 4.5 Q17.5 3 19 4.5 L19.5 5 Q21 6.5 19.5 8 L8.5 19 Z`
+  (50 px, stroke 2 scaled, round caps/joins, **outline only, no fill**) centred (832,165); X exact 24×24
+  vector `M4 4 L20 20 M20 4 L4 20` (46 px, stroke 2 scaled, round caps) centred (976,165). Both white,
+  **no circle and no background**, 130 px touch targets; pencil shows "Coming soon".
+- **Gestures:** pointer input now lives on the clipped image area. Pinch zoom 1..4x and double-tap
+  1x↔2x (second double-tap returns fitted), with pan clamped so the image is either fully inside the area
+  or covers it (no blank hole). All image drawing is clipped to y 260..2240 even at 4x.
+- **Motion unchanged:** one whole-preview linear cross-fade 100 ms open / 130 ms close; no slide/scale; the
+  round-6 chat freeze keeps the composer/page still (keyboard open and closed). The 60 ms image press
+  circle stays.
+
+### TESTS (412 total; no assertion weakened)
+New `ImagePreviewRound7Test` (4) with the app's own **1080×2400 screenshot fixture** and a **3000×1000 wide
+image**:
+- tall: bounds 94.5..985.5 × 260..2240, centre (540,1250), no header overlap; captured full window
+  (1081×2401 = 1080×2400 + the Dialog's 1 px black border; exact content pixels 0..1079/0..2399); opaque
+  black over status rows 0..90, header sides, tall-image side margins and all rows below 2240; image
+  content visible in the fitted area;
+- wide: 1080×360 at y 1020..1380, centre (540,1200), full width, no header overlap; opaque black above and
+  below inside the area and below 2240; the fixture's three bands visible full width;
+- zoom: fitted magenta image; double-tap → 2x; no magenta in y<260 or y>2240; `preview_image` inside
+  y 260..2240; second double-tap → 1x; pinch → zoom >1.5 and still no magenta outside the area; double-tap
+  while zoomed → 1x. (Passed the first run too.)
+- header: long name left 88, centre 165, right ≤760, height <95, full text in semantics, no newline;
+  targets 130 at 832/976; 1080×260 header capture; white thin-outline pencil (centre empty, ink <950/2500,
+  centre row = two strokes each ≤8 px); white X; no circle/background samples black; pencil → Coming soon;
+  **golden comparison** against `app/src/test/resources/goldens/image-preview-header.png` (1081×260,
+  committed from the previous green run): final run differing pixels **0 / 281060**, max channel diff 0.
+- Existing `ImagePreviewRound6Test` (5/5) and all old preview/fade/composer/attachment tests still pass.
+- Captures: `image-preview-tall.png` (attached), `image-preview-wide.png`, `image-preview-header.png`.
+
+### RUNS (all declared; one code commit by amendment)
+- `51630047593` (`c849c66`) 412 total, 407 pass, **4 fail**, 1 skip: the name sat at y=130 because Compose
+  clamped my 330 px inner header box to the 260 px band; the full-window Dialog node capture is
+  1081×2401 (1 px black border), not 1080×2400. Fixed by absolute header placement and accepting/scanning
+  the full capture. The zoom/pinch test passed even in this run.
+- `51631899621` (`3f04e67`) **SUCCESS** before the golden was wired: 412 total, 411 pass, 0 fail, 1 skip;
+  all 4 round-7 tests passed; this run's header capture became the golden baseline.
+- `51633927596` (`896e327`) **SUCCESS (final)**: `total=412 passed=411 failures=0 errors=0 skipped=1`
+  (skip = pre-existing `BottomNavigationUiTest.selectedTabIsClippedIntoOneRoundedPillInsideSingleOutline`),
+  `overall: PASS`, golden differing px 0/281060, artifact `gratis-native-274`, release APK 11,659,262
+  bytes, `debuggable` absent, V2 signer Android Debug key SHA-256
+  `2bbbe66b38d728c7807d881166c0c462c13c439924e960cc9fb56a60cb58998b`.
+- `51630047593` / `51631899621` were amended into `896e327`; only one round-7 code commit remains
+  (followed by this docs-only ledger commit, which does not trigger CI).
+
+### APK, SCREENSHOT, SIGNING (honest)
+- **APK:** `final-apk/gratis-composer-v1.11.apk`, 11,659,262 bytes, SHA-256
+  `e815e254558b23ba57aa74e427d8a2a1b4e27277c4e2bc4ebab6aa0f1bace096`, from run `51633927596`, code commit
+  `896e327`. Dex check: "Ask Gratis", "Gratis 1 Medium", "Coming soon" present; 0 hits for
+  Claude / Anthropic / Fable / Opus / Sonnet / Haiku.
+- **Screenshot:** `final-apk/image-preview-tall.png`, 1080×2400 (cropped from the 1081×2401 capture's 1 px
+  window border): the whole 1080×2400 screenshot inside y 260..2240 with pure black title/status area,
+  margins and nav area.
+- **Golden:** `app/src/test/resources/goldens/image-preview-header.png` (1081×260) was recorded by the
+  previous green run **51631899621** from this app, not an independent reference; the final run compared
+  the new capture with it (0 differing pixels) and the hard pixel assertions (thin outline, empty pencil
+  centre, two ≤8 px strokes, no circle, white X) enforce the owner's spec independently of the golden.
+- **Signing:** still **NOT the same key**. The workflow log says `NO release keystore secret
+  (GRATIS_RELEASE_KEYSTORE_BASE64): the release APK will be signed with the CI debug key`; the four
+  `GRATIS_RELEASE_*` secrets remain absent (the agent token cannot read or write Actions secrets). Each
+  run's fallback debug key differs, so uninstall the old app first; adding the four secrets is the only way
+  to get one fixed key.
+
+### WHAT IS NOT VERIFIED ON GLASS (honest)
+- Real status/navigation bars on the owner's Android 13 phone (the Robolectric capture is our own window;
+  the flags/edge-to-edge setup are proven in the JVM, but MIUI bar handling must be seen).
+- Real pinch and double-tap feel, pan clamping at the edges, and very extreme aspect ratios beyond the
+  tested 1080×2400, 3000×1000, 3:2, square and 1080×1920 cases (the formula is general).
+- The "Coming soon" chip now appears at y=280 over the image area (below the header); its look on glass was
+  not reviewed.
+- The golden baseline is a Robolectric capture (not a phone screenshot) and was recorded from this same
+  code; it catches future visual drift, not whether the phone's Skia/font rendering is identical.
+- Video and file previews keep their old window path; this round deliberately did not touch them.
+- The 1 px black border is a Robolectric Dialog-window capture artifact; the root bounds are exactly
+  1080×2400. The attached screenshot is cropped to 1080×2400.
