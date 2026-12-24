@@ -44,6 +44,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,6 +69,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gratis.app.ui.theme.InterTight
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val AttachmentTileFill = Color(0xFF2A2A2A)
@@ -267,6 +269,23 @@ private fun AttachmentTile(
     // The fly-in: scale 0.65 -> 0.90 -> 0.99 -> 1.00 at 33 ms steps. A settled tile is at rest already.
     val scale = remember(attachment.id) { Animatable(if (animateEntrance) 0.65f else 1f) }
     val xAlpha = remember(attachment.id) { Animatable(if (animateEntrance) 0f else 1f) }
+    // ROUND 6: an IMAGE thumbnail shows a short grey press circle for ~60 ms, then the preview
+    // cross-fades in. Video and file previews keep the locked round-5 immediate open.
+    var pressCircle by remember(attachment.id) { mutableStateOf(false) }
+    val tapScope = rememberCoroutineScope()
+    fun previewTap() {
+        if (pressCircle) return
+        if (attachment.kind == ComposerAttachmentKind.IMAGE) {
+            pressCircle = true
+            tapScope.launch {
+                delay(60)
+                pressCircle = false
+                onPreview(attachment)
+            }
+        } else {
+            onPreview(attachment)
+        }
+    }
     LaunchedEffect(attachment.id, animateEntrance, delayMs) {
         if (animateEntrance) {
             scale.snapTo(0.65f)
@@ -294,10 +313,21 @@ private fun AttachmentTile(
             }
             // ROUND 5 ITEM 4: tapping the thumbnail (anywhere but the X, which is a child and consumes
             // its own tap) opens the preview; the shared press state gives the tap its visible response.
-            .gratisTap(onClick = { onPreview(attachment) })
+            .gratisTap(onClick = { previewTap() })
             .testTag("attachment_tile_${attachment.id}")
     ) {
         AttachmentThumbnail(attachment, dpOf)
+
+        if (pressCircle) {
+            Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier
+                        .size(dpOf(96f))
+                        .background(ImagePreviewPressGrey, CircleShape)
+                        .testTag("preview_press_circle"),
+                )
+            }
+        }
 
         // ROUND 5 ITEM 2: the remove circle is a 66 px light-grey (#EDEDED) disc with a dark X, its
         // centre 50 px in from the tile's top and right edges; its touch area is the 48 dp target around

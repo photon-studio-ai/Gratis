@@ -4,14 +4,17 @@
 // box still removes, only the rest of the tile previews. The box, the files and the typed text are never
 // changed by a preview.
 //
-//   IMAGE: full-screen black, fades in ~200 ms; file name top-left, pencil and X top-right; the image is
-//          fitted to width, pinch and double-tap zoom; the pencil shows "Coming soon".
+//   ROUND 6: IMAGE ONLY — full-screen pure-black edge-to-edge window, the whole preview cross-fades as
+//          one layer (100 ms in, 130 ms out); name white at x=88 / centre y=165, 17.92 sp; pencil 50 px
+//          at (832, 165), X 46 px at (976, 165), both 130 px touch targets; image fit to width, centred
+//          at y=1200; a 60 ms grey press circle on the thumbnail before the fade; pinch/double-tap zoom;
+//          the pencil shows "Coming soon".
 //   VIDEO: a page slides up from the bottom in ~200 ms with rounded top corners; header X / name / share;
 //          white ring spinner while loading; centre play/pause circle; "00:00 / 00:25" pill bottom-left;
 //          fullscreen bottom-right; an orange (#DB6B4A) seek bar; "Download" at the bottom. It really
 //          plays (android.widget.VideoView on the saved bytes, in a temp cache file).
 //   FILE:  the same page as the video with the text content (or the name and type) and "Download".
-// X or Back closes; video and file slide down in ~100 ms, the image fades out in ~150 ms.
+// X or Back closes; video and file slide down in ~100 ms, the image cross-fades out in 130 ms.
 //
 // Everything is our own drawing (play/pause, ring spinner, fullscreen corners, X, pencil, share) and no
 // other product's name or mark is used. All px are the owner's 1080 x 2400 screen px (1 dp = 2.75 px).
@@ -19,10 +22,13 @@ package com.gratis.app.ui
 
 import android.content.Intent
 import android.graphics.BitmapFactory
+import android.os.Build
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
+import android.view.Window
 import android.view.WindowManager
 import android.widget.VideoView
 import androidx.activity.compose.BackHandler
@@ -30,6 +36,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -50,6 +57,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -67,6 +75,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -74,7 +83,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -96,6 +107,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.gratis.app.ui.theme.InterTight
 import java.io.File
 import kotlinx.coroutines.delay
@@ -119,8 +132,17 @@ data class PreviewAttachment(
 /** The image fade's current alpha, published for the timed test (a Dialog is not pixel-capturable here). */
 internal val PreviewAlphaKey = SemanticsPropertyKey<Float>("PreviewAlpha")
 
+/** ROUND 6: the root fill (#000000) and name colour/size, published for the image-header tests. */
+internal val PreviewFillArgbKey = SemanticsPropertyKey<Int>("PreviewFillArgb")
+internal val PreviewNameArgbKey = SemanticsPropertyKey<Int>("PreviewNameArgb")
+internal val PreviewNameSizeSpKey = SemanticsPropertyKey<Float>("PreviewNameSizeSp")
+
 /** Whether the video is playing, published on the play/pause button for the tests. */
 internal val PreviewPlayingKey = SemanticsPropertyKey<Boolean>("PreviewPlaying")
+
+/** ROUND 6: one grey press circle on an image thumbnail for ~60 ms before the preview opens. */
+internal val ImagePreviewPressGrey = Color(0x99BDBDBD)
+private const val IMAGE_PREVIEW_NAME_SIZE_SP = 17.92f
 
 /** The image black backs the preview; the page is #181818 with 100 px top corners, like the sheets. */
 private val PreviewPageFill = Color(0xFF181818)
@@ -133,26 +155,79 @@ private val PreviewTrackRest = Color(0xFF3A3A38)
 /** 1 dp = 2.75 px on the owner's screen. */
 private fun previewDp(px: Float): androidx.compose.ui.unit.Dp = composerDpFromPx(px).dp
 
-@Composable
-internal fun AttachmentPreviewOverlay(item: PreviewAttachment, onDismiss: () -> Unit) {
-    val density = LocalDensity.current
-    val view = LocalView.current
-    // Read LocalView OUTSIDE the SideEffect (a previous CI failure was a composable call inside it).
-    SideEffect {
-        runCatching {
-            val window = (view.parent as? DialogWindowProvider)?.window ?: return@runCatching
-            window.setDimAmount(0f)
-            window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
-            window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            window.addFlags(
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
-            )
-            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            window.setGravity(Gravity.TOP or Gravity.START)
-            window.setWindowAnimations(0)
+/**
+ * ROUND 6: the IMAGE preview window is a true full-screen edge-to-edge window.
+ *
+ * WHY THIS IS A SEPARATE FUNCTION: Round 5 read `LocalView.current` at the top of the overlay, BEFORE the
+ * Dialog, so the parent was the activity's view; the DialogWindowProvider cast was null and every window
+ * setting below silently never ran. That left the platform Dialog's own exit animation (~200 ms) after
+ * our fade, an inset window (the image ~20 px low and grey system-bar strips), and a non-black backdrop.
+ * It is called only for an IMAGE preview; the locked video/file pages keep their exact round-5 window.
+ */
+@Suppress("DEPRECATION")
+private fun configureImagePreviewWindow(window: Window) {
+    runCatching { window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND) }
+    runCatching { window.setDimAmount(0f) }
+    runCatching { window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT)) }
+    runCatching {
+        window.addFlags(
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS
+        )
+    }
+    // Pre-API-30 edge-to-edge: these are View.SYSTEM_UI_* flags, not WindowManager flags.
+    runCatching {
+        window.decorView.systemUiVisibility =
+            window.decorView.systemUiVisibility or
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+    }
+    runCatching { window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS) }
+    runCatching { window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION) }
+    runCatching {
+        window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+    }
+    runCatching { window.setGravity(Gravity.TOP or Gravity.START) }
+    runCatching { window.setWindowAnimations(0) }
+    runCatching {
+        window.attributes = window.attributes.apply {
+            windowAnimations = 0
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
         }
     }
+    // The keyboard may be closing underneath while the preview fades in. It must not resize or pan the
+    // preview window; the chat below is frozen separately by ChatScreen.
+    runCatching { window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING) }
+    runCatching { WindowCompat.setDecorFitsSystemWindows(window, false) }
+    // Transparent bars + no contrast scrim: the only pixels behind the bars are our #000000 root.
+    runCatching { window.statusBarColor = android.graphics.Color.TRANSPARENT }
+    runCatching { window.navigationBarColor = android.graphics.Color.TRANSPARENT }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        runCatching { window.isStatusBarContrastEnforced = false }
+        runCatching { window.isNavigationBarContrastEnforced = false }
+    }
+    runCatching { window.decorView.setBackgroundColor(android.graphics.Color.TRANSPARENT) }
+    runCatching {
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        controller.isAppearanceLightStatusBars = false
+        controller.isAppearanceLightNavigationBars = false
+    }
+}
+
+@Composable
+internal fun AttachmentPreviewOverlay(
+    item: PreviewAttachment,
+    onDismiss: () -> Unit,
+    // ROUND 6: the image preview labels the frames of its open / close cross-fade so ChatScreen can hold
+    // the page behind still, then settle it while the black is opaque. Video/file previews ignore these.
+    onOpened: () -> Unit = {},
+    onCloseStart: () -> Unit = {},
+) {
     Dialog(
         onDismissRequest = { },
         properties = DialogProperties(
@@ -162,10 +237,23 @@ internal fun AttachmentPreviewOverlay(item: PreviewAttachment, onDismiss: () -> 
             dismissOnBackPress = false,
         ),
     ) {
-        BoxWithConstraints(Modifier.fillMaxSize().then(if (item.kind == ComposerAttachmentKind.IMAGE) Modifier else Modifier)) {
+        // ROUND 6: LocalView is read INSIDE the Dialog content, where it is the dialog's own view. Only
+        // the image preview reconfigures the window; the locked video/file pages change nothing.
+        if (item.kind == ComposerAttachmentKind.IMAGE) {
+            val dialogView = LocalView.current
+            SideEffect {
+                runCatching {
+                    val window = (dialogView.parent as? DialogWindowProvider)?.window
+                        ?: return@runCatching
+                    configureImagePreviewWindow(window)
+                }
+            }
+        }
+        BoxWithConstraints(Modifier.fillMaxSize()) {
             val screenH = if (constraints.maxHeight > 0) constraints.maxHeight.toFloat() else 2400f
             when (item.kind) {
-                ComposerAttachmentKind.IMAGE -> ImagePreview(item, screenH, onDismiss)
+                ComposerAttachmentKind.IMAGE ->
+                    ImagePreview(item, onDismiss, onOpened, onCloseStart)
                 ComposerAttachmentKind.VIDEO -> PagePreview(item, screenH, onDismiss, isVideo = true)
                 ComposerAttachmentKind.FILE -> PagePreview(item, screenH, onDismiss, isVideo = false)
             }
@@ -176,31 +264,53 @@ internal fun AttachmentPreviewOverlay(item: PreviewAttachment, onDismiss: () -> 
 // ---- IMAGE -----------------------------------------------------------------------------------------
 
 @Composable
-private fun ImagePreview(item: PreviewAttachment, screenH: Float, onDismiss: () -> Unit) {
+private fun ImagePreview(
+    item: PreviewAttachment,
+    onDismiss: () -> Unit,
+    onOpened: () -> Unit,
+    onCloseStart: () -> Unit,
+) {
     val scope = rememberCoroutineScope()
-    val alpha = remember { Animatable(0f) }
+    // ROUND 6: ONE alpha for the WHOLE image preview (black, image, header, icons). It is linear so the
+    // owner's 100 ms open / 130 ms close are the real visible durations, not an eased early finish.
+    val fade = remember { Animatable(0f) }
     var closing by remember { mutableStateOf(false) }
     var showComingSoon by remember { mutableStateOf(false) }
     var zoom by remember { mutableStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
     val bitmap = remember(item.id, item.bitmap, item.bytes) {
-        item.bitmap ?: item.bytes?.let { bmp -> runCatching { BitmapFactory.decodeByteArray(bmp, 0, bmp.size)?.asImageBitmap() }.getOrNull() }
+        item.bitmap ?: item.bytes?.let { bmp ->
+            runCatching { BitmapFactory.decodeByteArray(bmp, 0, bmp.size)?.asImageBitmap() }.getOrNull()
+        }
     }
     fun close() {
         if (closing) return
         closing = true
+        // The page behind must already be in its final place before this fade starts.
+        onCloseStart()
         scope.launch {
-            alpha.animateTo(0f, tween(150, easing = FastOutSlowInEasing))
+            fade.animateTo(0f, tween(130, easing = LinearEasing))
             onDismiss()
         }
     }
     BackHandler { close() }
-    LaunchedEffect(Unit) { alpha.animateTo(1f, tween(200, easing = FastOutSlowInEasing)) }
+    LaunchedEffect(Unit) {
+        fade.animateTo(1f, tween(100, easing = LinearEasing))
+        if (!closing) onOpened()
+    }
+    // Read the animated alpha in composition as well as in the draw layer: the test (and the screen's
+    // own state) reads it through semantics, and a state read only inside graphicsLayer would never
+    // invalidate the semantics node.
+    val currentAlpha = fade.value
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = alpha.value))
-            .semantics { this[PreviewAlphaKey] = alpha.value }
+            .background(Color.Black)
+            .graphicsLayer { alpha = currentAlpha }
+            .semantics {
+                this[PreviewAlphaKey] = currentAlpha
+                this[PreviewFillArgbKey] = android.graphics.Color.BLACK
+            }
             .testTag("preview_overlay")
     ) {
         if (bitmap != null) {
@@ -250,48 +360,71 @@ private fun ImagePreview(item: PreviewAttachment, screenH: Float, onDismiss: () 
         } else {
             Text(
                 item.name,
-                color = PreviewInk,
+                color = Color.White,
                 fontFamily = InterTight,
-                fontSize = 17.sp,
+                fontSize = IMAGE_PREVIEW_NAME_SIZE_SP.sp,
                 modifier = Modifier.align(Alignment.Center).testTag("preview_no_image"),
             )
         }
 
-        // Header: the file name top-left; pencil and X top-right. It sits above the image.
-        Row(
-            modifier = Modifier
+        // ROUND 6 HEADER, measured in the owner's 1080 x 2400 px:
+        //   name    white, left edge x=88, centre y=165, 17.92 sp (12 % bigger than the old 16 sp)
+        //   pencil  ~50 px, centre (832, 165), touch target 130 px
+        //   X       ~46 px, centre (976, 165), touch target 130 px
+        // The header is its own 330 px band so the centre y is exact and the image below can stay centred
+        // on the full screen at y=1200.
+        Box(
+            Modifier
                 .fillMaxWidth()
+                .height(previewDp(330f))
                 .align(Alignment.TopCenter)
-                .padding(start = previewDp(33f), end = previewDp(24f), top = previewDp(56f)),
-            verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 item.name,
-                color = PreviewInk,
+                color = Color.White,
                 fontFamily = InterTight,
                 fontWeight = FontWeight.Medium,
-                fontSize = 16.sp,
+                fontSize = IMAGE_PREVIEW_NAME_SIZE_SP.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).testTag("preview_name"),
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .offset(x = previewDp(88f))
+                    .widthIn(max = previewDp(660f))
+                    .semantics {
+                        this[PreviewNameArgbKey] = Color.White.toArgb()
+                        this[PreviewNameSizeSpKey] = IMAGE_PREVIEW_NAME_SIZE_SP
+                    }
+                    .testTag("preview_name"),
             )
+            // Pencil: our own drawing, 50 px, centred on (832, 165).
             PreviewIconButton(
                 tag = "preview_edit",
                 description = "Edit",
                 onClick = { showComingSoon = true },
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .offset(x = previewDp(832f - 65f), y = previewDp(165f - 65f)),
+                sizePx = 130f,
+                glyphPx = 50f,
+                tint = Color.White,
+                glyphTag = "preview_edit_glyph",
             ) { tint, sz ->
-                // Our own pencil: a slanted body, a tip and a short cap line.
-                Canvas(Modifier.size(previewDp(sz))) {
-                    val w = size.width
-                    val stroke = w * 0.11f
-                    drawLine(tint, Offset(w * 0.20f, w * 0.80f), Offset(w * 0.78f, w * 0.22f), strokeWidth = stroke, cap = StrokeCap.Round)
-                    drawLine(tint, Offset(w * 0.20f, w * 0.80f), Offset(w * 0.42f, w * 0.80f), strokeWidth = stroke, cap = StrokeCap.Round)
-                    drawLine(tint, Offset(w * 0.20f, w * 0.80f), Offset(w * 0.20f, w * 0.58f), strokeWidth = stroke, cap = StrokeCap.Round)
-                    drawLine(tint, Offset(w * 0.62f, w * 0.30f), Offset(w * 0.74f, w * 0.42f), strokeWidth = stroke, cap = StrokeCap.Round)
-                }
+                PreviewPencilGlyph(tint, sz)
             }
-            Spacer(Modifier.width(previewDp(10f)))
-            PreviewIconButton(tag = "preview_close", description = "Close", onClick = { close() }) { tint, sz ->
+            // X: our own drawing, 46 px, centred on (976, 165).
+            PreviewIconButton(
+                tag = "preview_close",
+                description = "Close",
+                onClick = { close() },
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .offset(x = previewDp(976f - 65f), y = previewDp(165f - 65f)),
+                sizePx = 130f,
+                glyphPx = 46f,
+                tint = Color.White,
+                glyphTag = "preview_close_glyph",
+            ) { tint, sz ->
                 PreviewXGlyph(tint, sz)
             }
         }
@@ -299,7 +432,7 @@ private fun ImagePreview(item: PreviewAttachment, screenH: Float, onDismiss: () 
             Box(
                 Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = previewDp(150f))
+                    .padding(top = previewDp(260f))
                     .clip(RoundedCornerShape(50))
                     .background(PreviewChip)
                     .padding(horizontal = previewDp(30f), vertical = previewDp(16f))
@@ -802,19 +935,63 @@ private fun PreviewIconButton(
     tag: String,
     description: String,
     onClick: () -> Unit,
+    // ROUND 6: the image header uses its own 130 px touch target, 50 px pencil / 46 px X and white ink;
+    // the locked video/file pages keep these defaults (99 px target, 41 px glyph, PreviewInk).
+    modifier: Modifier = Modifier,
+    sizePx: Float = 99f,
+    glyphPx: Float = 41f,
+    tint: Color = PreviewInk,
+    glyphTag: String? = null,
     glyph: @Composable (Color, Float) -> Unit,
 ) {
     val density = LocalDensity.current
     Box(
-        Modifier
-            .size(previewDp(99f))
+        modifier
+            .size(previewDp(sizePx))
             .clip(CircleShape)
             .gratisTap(onClick = onClick)
             .semantics { contentDescription = description }
             .testTag(tag),
         contentAlignment = Alignment.Center,
     ) {
-        glyph(PreviewInk, with(density) { previewDp(41f).toPx() })
+        val glyphContent: @Composable () -> Unit = {
+            glyph(tint, with(density) { previewDp(glyphPx).toPx() })
+        }
+        if (glyphTag != null) {
+            Box(Modifier.testTag(glyphTag)) { glyphContent() }
+        } else {
+            glyphContent()
+        }
+    }
+}
+
+/** ROUND 6: our own pencil — eraser, shaft and a pointed tip, tilted 45°, about 50 px in the image header. */
+@Composable
+private fun PreviewPencilGlyph(tint: Color, glyphPx: Float) {
+    Canvas(Modifier.size(previewDp(glyphPx))) {
+        val w = size.width
+        val h = size.height
+        rotate(45f, pivot = Offset(w / 2f, h / 2f)) {
+            drawRoundRect(
+                color = tint,
+                topLeft = Offset(w * 0.38f, h * 0.10f),
+                size = Size(w * 0.24f, h * 0.16f),
+                cornerRadius = CornerRadius(w * 0.05f, w * 0.05f),
+            )
+            drawRoundRect(
+                color = tint,
+                topLeft = Offset(w * 0.38f, h * 0.33f),
+                size = Size(w * 0.24f, h * 0.37f),
+                cornerRadius = CornerRadius(w * 0.03f, w * 0.03f),
+            )
+            val tip = Path().apply {
+                moveTo(w * 0.38f, h * 0.71f)
+                lineTo(w * 0.62f, h * 0.71f)
+                lineTo(w * 0.50f, h * 0.93f)
+                close()
+            }
+            drawPath(tip, tint)
+        }
     }
 }
 

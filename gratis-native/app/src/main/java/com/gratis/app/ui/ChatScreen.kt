@@ -135,6 +135,7 @@ import java.io.File
 import java.util.UUID
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.gratis.app.data.VoiceController
@@ -256,10 +257,19 @@ fun ChatScreen(
     // hides the IME (the field's input session ends), so the box rests on its small size while the reply
     // streams and the keyboard can never sit under the "Sending..." box.
     val focusManager = LocalFocusManager.current
+    // ROUND 6 (owner, 2026-12-24): THE IMAGE-PREVIEW FREEZE. While the image preview fades in, the chat
+    // behind must not follow the keyboard that is closing underneath. These hold ONE effective IME value
+    // for the whole page (composer, greeting, page gap, dock); null means live, exactly as before.
+    var previewFreezeImePx by remember { mutableStateOf<Int?>(null) }
+    var previewCovered by remember { mutableStateOf(false) }
+    var previewClosing by remember { mutableStateOf(false) }
+    var previewHoldKeyboardAfterDismiss by remember { mutableStateOf(false) }
     // E (2026-12-23): the live insets in px that the page's bottom gap and the dock's slide are read
     // from, every frame - the resting box and the dock are positioned by these, not by a boolean.
-    val imeNowPx = imeOverridePx ?: WindowInsets.ime.getBottom(g1Density)
-    val imeTargetNowPx = imeTargetOverridePx ?: WindowInsets.imeAnimationTarget.getBottom(g1Density)
+    val liveImeNowPx = imeOverridePx ?: WindowInsets.ime.getBottom(g1Density)
+    val liveImeTargetNowPx = imeTargetOverridePx ?: WindowInsets.imeAnimationTarget.getBottom(g1Density)
+    val imeNowPx = previewFreezeImePx ?: liveImeNowPx
+    val imeTargetNowPx = previewFreezeImePx ?: liveImeTargetNowPx
     val navNowPx = WindowInsets.navigationBars.getBottom(g1Density)
     val projectRepository = remember(context) { ProjectRepository(context) }
     val voice = remember(context) { VoiceController(context) }
@@ -335,10 +345,80 @@ fun ChatScreen(
         attachmentState.value = current.filterNot { it.id == attachment.id }
     }
 
-    // ROUND 5 ITEM 4: open/close the preview. Opening closes the keyboard; nothing else changes.
+    // ROUND 6: open/close the preview. Opening clears focus (the keyboard closes UNDER the preview) and
+    // captures the IME the chat is currently laid out with, so the page behind stays frozen through the
+    // 100 ms open fade. The freeze is released only once the black is fully opaque.
     fun openPreview(item: PreviewAttachment) {
+        // ONLY the image preview freezes the page (round 6). Video and file previews are locked and keep
+        // their round-5 behavior exactly: the keyboard closes and the chat follows it as before.
+        if (item.kind == ComposerAttachmentKind.IMAGE) {
+            previewFreezeImePx = imeNowPx
+            previewCovered = false
+            previewClosing = false
+            previewHoldKeyboardAfterDismiss = false
+        } else {
+            previewFreezeImePx = null
+            previewCovered = false
+            previewClosing = false
+            previewHoldKeyboardAfterDismiss = false
+        }
         previewItem = item
         focusManager.clearFocus(force = true)
+    }
+
+    // Called by the image overlay when its 100 ms open cross-fade has reached alpha 1.
+    fun onPreviewFadeCovered() {
+        previewCovered = true
+    }
+
+    // Called BEFORE the 130 ms close cross-fade begins. If the black is already opaque, the chat behind
+    // is put in its final place now (it is invisible under the black), so nothing moves during the fade.
+    fun onPreviewCloseStart() {
+        if (previewClosing) return
+        previewClosing = true
+        if (previewCovered) {
+            val live = liveImeNowPx
+            val finalIme = if (live > 0 && liveImeTargetNowPx < live) liveImeTargetNowPx else live
+            previewFreezeImePx = finalIme
+            previewHoldKeyboardAfterDismiss = live > finalIme
+        } else {
+            // A close during the 100 ms open fade: never jump the visible page; hold it, and keep holding
+            // the final place after dismissal until the keyboard finishes closing underneath.
+            previewHoldKeyboardAfterDismiss = liveImeNowPx > 0
+        }
+    }
+
+    // Called by the image overlay after its 130 ms close fade is finished.
+    fun onPreviewDismissed() {
+        previewItem = null
+        previewCovered = false
+        previewClosing = false
+        if (!previewHoldKeyboardAfterDismiss || liveImeNowPx == 0) {
+            previewFreezeImePx = null
+            previewHoldKeyboardAfterDismiss = false
+        }
+    }
+
+    // Release the open-fade freeze only after the black is opaque AND one more frame has elapsed, so the
+    // frame on which alpha reaches 1 is still frozen. The chat then settles behind the black.
+    LaunchedEffect(previewCovered, previewClosing, previewItem, liveImeNowPx) {
+        if (previewItem != null && previewCovered && !previewClosing && liveImeNowPx == 0) {
+            delay(33)
+            if (previewItem != null && previewCovered && !previewClosing && liveImeNowPx == 0) {
+                previewFreezeImePx = null
+            }
+        }
+    }
+
+    // A fast close may leave the keyboard still finishing under the preview. Keep the final layout until
+    // the live keyboard is fully down, then release; there is no slide after the preview disappears.
+    LaunchedEffect(liveImeNowPx) {
+        if (liveImeNowPx == 0 && previewFreezeImePx != null &&
+            (previewItem == null || previewCovered || previewClosing)
+        ) {
+            previewFreezeImePx = null
+            previewHoldKeyboardAfterDismiss = false
+        }
     }
 
     fun boxPreview(attachment: ComposerAttachment): PreviewAttachment = PreviewAttachment(
@@ -1323,7 +1403,9 @@ fun ChatScreen(
                 draft = text
                 send()
             },
-            imeOverridePx = imeOverridePx,
+            // ROUND 6: during an image preview this is the FROZEN IME (the chat stays still while the
+            // keyboard closes underneath); null in normal use means imePadding() reads the live inset.
+            imeOverridePx = previewFreezeImePx ?: imeOverridePx,
             // ROUND 4: the attachment row and its one lift value.
             attachments = attachments,
             settledAttachmentIds = settledAttachmentIds,
@@ -1389,7 +1471,12 @@ fun ChatScreen(
     // ROUND 5 ITEM 4: the preview sits in a full-screen Dialog over everything. Closing it only clears
     // this state; the box, the files and the typed text are untouched.
     previewItem?.let { item ->
-        AttachmentPreviewOverlay(item = item, onDismiss = { previewItem = null })
+        AttachmentPreviewOverlay(
+            item = item,
+            onDismiss = { onPreviewDismissed() },
+            onOpened = { onPreviewFadeCovered() },
+            onCloseStart = { onPreviewCloseStart() },
+        )
     }
 }
 
@@ -1423,13 +1510,30 @@ private fun MessageAttachmentsRow(
                 if (!isImage) null else attachmentStore.readAny(attachment.path, ChatAttachmentStore.MAX_IMAGE_BYTES)
                     ?.let { bytes -> BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }
             }
+            // ROUND 6: an IMAGE thumbnail shows a short grey press circle for ~60 ms, then the preview
+            // cross-fades in. Video and file previews keep the locked round-5 immediate open.
+            var pressCircle by remember(attachment.path) { mutableStateOf(false) }
+            val tapScope = rememberCoroutineScope()
+            fun previewTap() {
+                if (pressCircle) return
+                if (isImage) {
+                    pressCircle = true
+                    tapScope.launch {
+                        delay(60)
+                        pressCircle = false
+                        onPreview(attachment)
+                    }
+                } else {
+                    onPreview(attachment)
+                }
+            }
             Box(
                 modifier = Modifier
                     .size(tileDp)
                     .clip(RoundedCornerShape(radiusDp))
                     .background(Color(0xFF2A2A2A))
                     // ROUND 5 ITEM 4: a sent thumbnail previews on tap, with the shared press state.
-                    .gratisTap(onClick = { onPreview(attachment) })
+                    .gratisTap(onClick = { previewTap() })
                     .testTag("message_attachment_$index"),
                 contentAlignment = Alignment.Center,
             ) {
@@ -1483,6 +1587,16 @@ private fun MessageAttachmentsRow(
                             fontSize = 11.sp,
                             maxLines = 1,
                             modifier = Modifier.testTag("message_attachment_type_$index"),
+                        )
+                    }
+                }
+                if (pressCircle) {
+                    Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
+                        Box(
+                            Modifier
+                                .size(composerDpFromPx(96f).dp)
+                                .background(ImagePreviewPressGrey, CircleShape)
+                                .testTag("preview_press_circle"),
                         )
                     }
                 }

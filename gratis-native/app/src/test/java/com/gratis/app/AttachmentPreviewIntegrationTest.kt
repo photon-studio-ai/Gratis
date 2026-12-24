@@ -113,6 +113,8 @@ class AttachmentPreviewIntegrationTest {
 
         // Tap the tile (its centre is away from the X): the image preview opens.
         compose.onNodeWithTag("attachment_tile_a", useUnmergedTree = true).performClick()
+        // ROUND 6: an IMAGE thumbnail shows its 60 ms press circle before the preview opens.
+        compose.mainClock.advanceTimeBy(80)
         compose.waitForIdle()
         assertTrue("tapping the thumbnail must open the preview", exists("preview_overlay"))
         assertTrue("the image preview must show the image", exists("preview_image"))
@@ -180,6 +182,8 @@ class AttachmentPreviewIntegrationTest {
         assertTrue("the sent attachment must be on screen", exists("message_attachment_0"))
 
         compose.onNodeWithTag("message_attachment_0", useUnmergedTree = true).performClick()
+        // ROUND 6: an IMAGE thumbnail shows its 60 ms press circle before the preview opens.
+        compose.mainClock.advanceTimeBy(80)
         compose.waitForIdle()
         assertTrue("tapping a sent attachment must open the preview", exists("preview_overlay"))
         // The name appears in the sent tile and in the preview (and, with no decoded bitmap, in the

@@ -2,8 +2,8 @@
 //
 // Rendered directly (the overlay is a full-screen Dialog, so its own root is the 1080 x 2400 screen). The
 // harness removes the overlay when onDismiss fires, exactly as ChatScreen does.
-//   IMAGE: full-screen black fade-in ~200 ms, name top-left, pencil + X top-right, "Coming soon" from the
-//          pencil, pinch/double-tap zoom (the image node carries the zoom scale in semantics).
+//   IMAGE: full-screen black cross-fade-in 100 ms (whole preview), name top-left, pencil + X top-right,
+//          "Coming soon" from the pencil, pinch/double-tap zoom (round 6; was 200 ms in round 5).
 //   VIDEO: page slides up ~200 ms, header X / name / share, play/pause + time pill ("00:00 / 00:25") +
 //          fullscreen + orange seek + Download; X/Back closes with a ~100 ms slide-down.
 //   FILE:  the same page with the text content (or the name and type) and Download.
@@ -30,6 +30,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.gratis.app.ui.AttachmentPreviewOverlay
 import com.gratis.app.ui.ComposerAttachmentKind
 import com.gratis.app.ui.PreviewAlphaKey
+import com.gratis.app.ui.PreviewFillArgbKey
 import com.gratis.app.ui.PreviewAttachment
 import com.gratis.app.ui.PreviewPlayingKey
 import com.gratis.app.ui.formatClock
@@ -139,21 +140,37 @@ class AttachmentPreviewTest {
     }
 
     @Test
-    fun theImageFadesInOverAbout200Ms() {
-        // The alpha is published on the overlay node; the black fades 0 -> 1 over ~200 ms.
+    fun theImageFadesInOver100Ms() {
+        // ROUND 6: the alpha is published on the overlay node and is now ONE alpha for the whole preview
+        // (black + image + header). It is linear over 100 ms: ~96 % at the 96 ms frame, fully opaque on
+        // the first frame at/after 100 ms. (Round 5's 200 ms value is replaced by the owner's 100 ms.)
         compose.mainClock.autoAdvance = false
         render(imageItem())
         compose.waitForIdle()
-        val a0 = compose.onNodeWithTag("preview_overlay", useUnmergedTree = true).fetchSemanticsNode().config[PreviewAlphaKey]
+        fun alpha(): Float =
+            compose.onNodeWithTag("preview_overlay", useUnmergedTree = true).fetchSemanticsNode().config[PreviewAlphaKey]
+        val a0 = alpha()
         assertTrue("the image preview starts transparent (alpha $a0)", a0 < 0.05f)
+        // On the 16 ms test frame the 100 ms tween starts on the first frame (t=16) and reaches 1 on the
+        // first frame at/after 100 ms: 96 ms -> 0.80, 112 ms -> 0.96, 128 ms -> 1.00.
         compose.mainClock.advanceTimeBy(96)
         compose.waitForIdle()
-        val mid = compose.onNodeWithTag("preview_overlay", useUnmergedTree = true).fetchSemanticsNode().config[PreviewAlphaKey]
-        assertTrue("the image fade must be in progress at ~100 ms (alpha $mid)", mid > 0.1f && mid < 0.95f)
-        compose.mainClock.advanceTimeBy(200)
+        val mid = alpha()
+        assertTrue("the 100 ms open fade is 80 % done at 96 ms (alpha $mid)", mid in 0.70f..0.90f)
+        compose.mainClock.advanceTimeBy(16)
         compose.waitForIdle()
-        val a1 = compose.onNodeWithTag("preview_overlay", useUnmergedTree = true).fetchSemanticsNode().config[PreviewAlphaKey]
-        assertTrue("the image preview must be fully opaque by ~300 ms (alpha $a1)", a1 >= 0.99f)
+        val a112 = alpha()
+        assertTrue("the 100 ms open fade is 96 % done at 112 ms (alpha $a112)", a112 in 0.88f..0.999f)
+        compose.mainClock.advanceTimeBy(16)
+        compose.waitForIdle()
+        val a1 = alpha()
+        assertTrue("the image preview must be fully opaque on the first frame at/after 100 ms (alpha $a1)", a1 >= 0.99f)
+        val fill = compose.onNodeWithTag("preview_overlay", useUnmergedTree = true)
+            .fetchSemanticsNode().config[PreviewFillArgbKey]
+        assertTrue(
+            "the image and header must be inside the SAME fade: the root fill is #000000 (${Integer.toHexString(fill)})",
+            fill == android.graphics.Color.BLACK
+        )
     }
 
     @Test
