@@ -1,0 +1,690 @@
+// The shared full-screen sheet overlay used by the new model sheet and the new add-to-chat sheet.
+//
+// WHY A DIALOG AND NOT A MATERIAL BOTTOM SHEET. The owner's two new sheets are full-screen modal overlays
+// with their own motion: a scrim that dims the page AND the status bar, a sheet that starts 78 % of the way
+// up on its first frame and eases to rest in 132 ms, drag-detents on the add sheet, and a 150 ms close that
+// finishes before the overlay is removed. Material3's ModalBottomSheet owns the motion, the scrim, the drag
+// and the insets, and it cannot be told any of those numbers. A plain Dialog with
+// `usePlatformDefaultWidth = false` and `decorFitsSystemWindows = false` is a full-window composable, so
+// the sheet, the scrim and the measurements are ours.
+//
+// THE COORDINATES. Every number the owner gave is a screen pixel on a 1080 x 2400 screen at 440 dpi, so
+// 1 dp = 2.75 px. [composerDpFromPx] (VoiceComposer.kt) is the project's one px -> dp conversion and every
+// px value here goes through [sheetDp]. Positions are absolute px from the sheet's top-left; the sheet
+// itself is bottom-anchored and translated with a plain layout offset (not a graphicsLayer), so
+// `boundsInRoot` in tests reports the real, clipped screen rectangle of every card.
+//
+// THE MOTION. The open table is the owner's: progress 0.78 at 0 ms, 0.88 at 33, 0.96 at 66, 0.98 at 99 and
+// 1.0 at 132. The very first composed frame is already 78 % of the way up, which is why the Animatable is
+// created at 78 % and the keyframes repeat that value at 0 ms. Close and page glides are 150 ms and 200 ms.
+// A drag follows the finger 1:1 (the drag detector hands us the over-slop distance too), a downward release
+// of 60 px or more closes, anything else snaps to the nearer of the two detents.
+package com.gratis.app.ui
+
+import android.graphics.drawable.ColorDrawable
+import android.view.Gravity
+import android.view.ViewGroup
+import android.view.WindowManager
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.KeyframesSpec
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import com.gratis.app.ui.theme.InterTight
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+// ---- THE OWNER'S NUMBERS, IN SCREEN PX (1080 x 2400 at 440 dpi) -----------------------------------
+
+/** One dp is 2.75 px on the owner's screen; every px in the two new sheets goes through this. */
+internal fun sheetDp(px: Float): Dp = composerDpFromPx(px).dp
+
+/** The scrim is 60 % black at rest and fades with the sheet's slide. */
+internal const val SHEET_SCRIM_ALPHA = 0.6f
+
+/** X, outside tap, Back, swipe down, and picking a model all close in about 150 ms. */
+internal const val SHEET_CLOSE_MS = 150
+
+/** A page change (Effort, More models, Add to project) glides the sheet top for 200 ms. */
+internal const val SHEET_PAGE_MS = 200
+
+/** Drag release snaps to a detent over the same 200 ms. */
+internal const val SHEET_SNAP_MS = 200
+
+/** A downward drag of at least 60 px closes the sheet instead of snapping. */
+internal const val SHEET_DOWN_CLOSE_PX = 60f
+
+/** The owner's open slide: 78, 88, 96, 98, 100 % at 0, 33, 66, 99, 132 ms. */
+internal const val SHEET_OPEN_DURATION_MS = 132
+internal val SHEET_OPEN_MS = longArrayOf(0L, 33L, 66L, 99L, 132L)
+internal val SHEET_OPEN_P = floatArrayOf(0.78f, 0.88f, 0.96f, 0.98f, 1f)
+
+private const val SHEET_TOP_RADIUS_PX = 100f
+private const val CARD_RADIUS_PX = 44f
+private const val CLOSE_TARGET_PX = 132f
+private const val CLOSE_ICON_PX = 44f
+private const val TITLE_BOX_HEIGHT_PX = 66f
+private const val TITLE_BOX_TOP_PX = 72f
+
+// ---- COLOURS (the owner's exact values) ------------------------------------------------------------
+internal val SheetFill = Color(0xFF181818)
+internal val SheetCard = Color(0xFF1F1F1F)
+internal val SheetTitleInk = Color(0xFFF5F5F5)
+internal val SheetBodyInk = Color(0xFFF1F1F1)
+internal val SheetMutedInk = Color(0xFF9A9A9A)
+internal val SheetBlue = Color(0xFF2977D5)
+internal val SheetPlate = Color(0xFF333333)
+internal val SheetGlyphInk = Color(0xFFF1F1F1)
+internal val SheetSwitchOff = Color(0xFF373735)
+internal val SheetSwitchThumb = Color(0xFFFFFFFF)
+internal val SheetTagFill = Color(0xFF2E2E2E)
+internal val SheetHandleFill = Color(0xFF3A3A3A)
+
+// The same colours as ARGB longs, published on the nodes for the tests. A Dialog's window cannot be pixel
+// captured on this project's Robolectric setup, so each coloured node carries the value it paints; the
+// tests read the real node bounds/alpha from the layout tree and the paint from these readouts.
+internal const val SHEET_FILL_ARGB = 0xFF181818L
+internal const val SHEET_CARD_ARGB = 0xFF1F1F1FL
+internal const val SHEET_BODY_ARGB = 0xFFF1F1F1L
+internal const val SHEET_BLUE_ARGB = 0xFF2977D5L
+internal const val SHEET_SWITCH_OFF_ARGB = 0xFF373735L
+internal const val SHEET_SWITCH_ON_ARGB = 0xFF2977D5L
+
+internal val SheetScrimAlphaKey = SemanticsPropertyKey<Float>("GratisSheetScrimAlpha")
+internal val SheetFillColorKey = SemanticsPropertyKey<Long>("GratisSheetFillColor")
+internal val SheetCardColorKey = SemanticsPropertyKey<Long>("GratisSheetCardColor")
+internal val SheetInkColorKey = SemanticsPropertyKey<Long>("GratisSheetInkColor")
+internal val SheetGlyphColorKey = SemanticsPropertyKey<Long>("GratisSheetGlyphColor")
+internal val SheetSwitchTrackKey = SemanticsPropertyKey<Long>("GratisSheetSwitchTrack")
+
+// ---- THE OPEN CURVE, AS A PURE MAP AND AS THE KEYFRAMES BUILT FROM IT ------------------------------
+
+/** Progress of the open slide at [ms]: piecewise linear through the owner's five samples. */
+internal fun sheetProgressAt(ms: Long): Float {
+    if (ms <= SHEET_OPEN_MS[0]) return SHEET_OPEN_P[0]
+    val last = SHEET_OPEN_MS.lastIndex
+    if (ms >= SHEET_OPEN_MS[last]) return SHEET_OPEN_P[last]
+    for (i in 1..last) {
+        val t1 = SHEET_OPEN_MS[i]
+        if (ms <= t1) {
+            val t0 = SHEET_OPEN_MS[i - 1]
+            val f0 = SHEET_OPEN_P[i - 1]
+            val f1 = SHEET_OPEN_P[i]
+            val t = (ms - t0).toFloat() / (t1 - t0).toFloat()
+            return f0 + (f1 - f0) * t
+        }
+    }
+    return SHEET_OPEN_P[last]
+}
+
+/** Absolute sheet top in px at [progress] of the way from [startPx] (closed, y = screen bottom) to [targetPx]. */
+internal fun sheetTopAt(startPx: Float, targetPx: Float, progress: Float): Float =
+    startPx + (targetPx - startPx) * progress.coerceIn(0f, 1f)
+
+/** The open spec. Its 0 ms keyframe is 78 %, not the closed position: that is the owner's first frame. */
+internal fun sheetOpenSpec(startPx: Float, targetPx: Float): KeyframesSpec<Float> = keyframes {
+    durationMillis = SHEET_OPEN_DURATION_MS
+    for (i in SHEET_OPEN_MS.indices) {
+        sheetTopAt(startPx, targetPx, SHEET_OPEN_P[i]) at SHEET_OPEN_MS[i].toInt()
+    }
+}
+
+// ---- THE CONTROLLER THE SHEET CONTENT USES TO CLOSE ------------------------------------------------
+
+/**
+ * How the sheet's content asks to close.
+ *
+ * [close] plays the 150 ms close and calls onDismiss once at the end (X, outside tap, Back, picker rows in
+ * the add sheet, a picked model).
+ * [dismissNow] calls onDismiss immediately and returns true exactly once, so a picker tile can do
+ * `if (controller.dismissNow()) onTakePhoto()`: `onDismiss()` first (the lead removes the overlay), then
+ * the picker callback, with no second onDismiss from the close machinery.
+ */
+internal class GratisSheetController(
+    private val onClose: () -> Unit,
+    private val onDismissNow: () -> Boolean
+) {
+    fun close() = onClose()
+    fun dismissNow(): Boolean = onDismissNow()
+}
+
+/**
+ * The one overlay both new sheets are hosted in.
+ *
+ * @param sheetTag the testTag of the sheet surface (the rounded #181818 box).
+ * @param scrimTag the testTag of the full-screen scrim.
+ * @param sheetHeightPx the sheet's fixed height in px; it is bottom-anchored at `screenHeight - height`.
+ * @param restTopPx the resting top for the initial open and the reference for the scrim fade.
+ * @param targetTopPx where the sheet settles for the current page; a change glides for 200 ms.
+ * @param snapRestTopPx the lower drag detent (larger y). For a single-detent page pass the page top.
+ * @param snapFullTopPx the upper drag detent (smaller y). For a single-detent page pass the page top.
+ * @param dragEnabled false disables the vertical drag detector.
+ * @param pageKey a value that changes whenever the page changes, so a page that keeps the same top (the
+ *   project chooser at 1263 while the sheet was dragged to 126) still glides back to its target.
+ * @param onBack called by the system Back button; return true when the page handled it, false to close.
+ * @param onDismiss called exactly once, after the close motion (or at once for a picker tile).
+ */
+@Composable
+internal fun GratisSheetHost(
+    sheetTag: String,
+    scrimTag: String,
+    sheetHeightPx: Float,
+    restTopPx: Float,
+    targetTopPx: Float,
+    snapRestTopPx: Float,
+    snapFullTopPx: Float,
+    dragEnabled: Boolean,
+    pageKey: Any,
+    onBack: () -> Boolean,
+    onDismiss: () -> Unit,
+    content: @Composable (GratisSheetController) -> Unit
+) {
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
+    val currentOnBack by rememberUpdatedState(onBack)
+    Dialog(
+        onDismissRequest = {},
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+            dismissOnClickOutside = false,
+            dismissOnBackPress = false
+        )
+    ) {
+        // The dialog window is full-screen and transparent; OUR scrim is the only dimming, so the page
+        // behind shows through at exactly 60 % black * slide progress, and the scrim covers the status
+        // bar because the content is laid out full-window (decorFitsSystemWindows = false).
+        SideEffect {
+            val window = (LocalView.current.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+            window.setDimAmount(0f)
+            window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
+            window.addFlags(
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+            )
+            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            window.setGravity(Gravity.TOP or Gravity.START)
+        }
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val screenH = constraints.maxHeight.toFloat()
+            val baseTop = screenH - sheetHeightPx
+            fun effTop(top: Float): Float = top.coerceIn(baseTop, screenH)
+            val restTop = effTop(restTopPx)
+            val initialTarget = effTop(targetTopPx)
+            val initialTop = sheetTopAt(screenH, initialTarget, SHEET_OPEN_P[0])
+            val top = remember { Animatable(initialTop) }
+            var dragging by remember { mutableStateOf(false) }
+            var dragTop by remember { mutableStateOf(initialTop) }
+            var dragStartTop by remember { mutableStateOf(initialTop) }
+            var dragDown by remember { mutableStateOf(0f) }
+            var closing by remember { mutableStateOf(false) }
+            var dismissed by remember { mutableStateOf(false) }
+            var firstTarget by remember { mutableStateOf(true) }
+            val scope = rememberCoroutineScope()
+            val scrimInteraction = remember { MutableInteractionSource() }
+
+            fun finishDismiss() {
+                if (!dismissed) {
+                    dismissed = true
+                    closing = false
+                    currentOnDismiss()
+                }
+            }
+
+            fun requestClose() {
+                if (dismissed || closing) return
+                closing = true
+                scope.launch {
+                    top.animateTo(
+                        screenH,
+                        tween(durationMillis = SHEET_CLOSE_MS, easing = FastOutSlowInEasing)
+                    )
+                    finishDismiss()
+                }
+            }
+
+            fun dismissNow(): Boolean {
+                if (dismissed || closing) return false
+                dismissed = true
+                closing = true
+                currentOnDismiss()
+                return true
+            }
+
+            fun snapTargetFor(topPx: Float, restDetent: Float, fullDetent: Float): Float {
+                val mid = (restDetent + fullDetent) / 2f
+                return if (topPx < mid) fullDetent else restDetent
+            }
+
+            // OPEN (first composition) and PAGE GLIDES (target/pageKey changes). The first frame is
+            // already at 78 % of the travel; the keyframes repeat that value at 0 ms.
+            LaunchedEffect(targetTopPx, pageKey) {
+                val target = effTop(targetTopPx)
+                if (firstTarget) {
+                    firstTarget = false
+                    top.animateTo(target, sheetOpenSpec(screenH, target))
+                } else if (!closing && !dismissed) {
+                    top.animateTo(
+                        target,
+                        tween(durationMillis = SHEET_PAGE_MS, easing = FastOutSlowInEasing)
+                    )
+                }
+            }
+
+            BackHandler(enabled = !dismissed && !closing) {
+                if (!currentOnBack()) requestClose()
+            }
+
+            val controller = GratisSheetController(
+                onClose = { requestClose() },
+                onDismissNow = { dismissNow() }
+            )
+
+            val currentTop = if (dragging) dragTop else top.value
+            // The scrim follows the slide: fully dark when the sheet is at its resting height, fading as
+            // the top travels down to the screen bottom. The effort page's shorter sheet dims in step
+            // with its visible height, which is what "fading with the sheet" means.
+            val visibleFraction = ((screenH - currentTop) / (screenH - restTop)).coerceIn(0f, 1f)
+            val scrimAlpha = SHEET_SCRIM_ALPHA * visibleFraction
+
+            // Scrim first (behind), full-screen, tapping it closes. It is a sibling behind the sheet, so
+            // a tap inside the sheet never reaches it.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = scrimAlpha))
+                    .semantics { this[SheetScrimAlphaKey] = scrimAlpha }
+                    .clickable(
+                        interactionSource = scrimInteraction,
+                        indication = null,
+                        onClick = { requestClose() }
+                    )
+                    .testTag(scrimTag)
+            )
+
+            // The sheet: bottom-anchored, translated by a layout offset (round-trip visible to
+            // boundsInRoot), clipped to its 100 px top corners and painted #181818.
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .offset { IntOffset(0, (currentTop - baseTop).roundToInt()) }
+                    .fillMaxWidth()
+                    .height(sheetDp(sheetHeightPx))
+                    .clip(
+                        RoundedCornerShape(
+                            topStart = sheetDp(SHEET_TOP_RADIUS_PX),
+                            topEnd = sheetDp(SHEET_TOP_RADIUS_PX)
+                        )
+                    )
+                    .background(SheetFill)
+                    .semantics { this[SheetFillColorKey] = SHEET_FILL_ARGB }
+                    .pointerInput(dragEnabled, closing, dismissed, pageKey, screenH, sheetHeightPx) {
+                        if (!dragEnabled || closing || dismissed) return@pointerInput
+                        val minTop = minOf(effTop(snapRestTopPx), effTop(snapFullTopPx))
+                        val restDetent = effTop(snapRestTopPx)
+                        val fullDetent = effTop(snapFullTopPx)
+                        detectVerticalDragGestures(
+                            onDragStart = {
+                                dragStartTop = top.value
+                                dragDown = 0f
+                                dragTop = top.value
+                                dragging = true
+                            },
+                            onVerticalDrag = { change, dragAmount ->
+                                change.consume()
+                                dragDown += dragAmount
+                                dragTop = (dragStartTop + dragDown).coerceIn(minTop, screenH)
+                            },
+                            onDragEnd = {
+                                val endTop = dragTop
+                                val movedDown = dragDown
+                                val snap = snapTargetFor(endTop, restDetent, fullDetent)
+                                val shouldClose = movedDown >= SHEET_DOWN_CLOSE_PX
+                                scope.launch {
+                                    top.snapTo(endTop)
+                                    dragging = false
+                                    if (shouldClose) {
+                                        if (!dismissed && !closing) {
+                                            closing = true
+                                            top.animateTo(
+                                                screenH,
+                                                tween(
+                                                    durationMillis = SHEET_CLOSE_MS,
+                                                    easing = FastOutSlowInEasing
+                                                )
+                                            )
+                                            finishDismiss()
+                                        }
+                                    } else if (!closing && !dismissed) {
+                                        top.animateTo(
+                                            snap,
+                                            tween(
+                                                durationMillis = SHEET_SNAP_MS,
+                                                easing = FastOutSlowInEasing
+                                            )
+                                        )
+                                    }
+                                }
+                            },
+                            onDragCancel = {
+                                val endTop = dragTop
+                                val snap = snapTargetFor(endTop, restDetent, fullDetent)
+                                scope.launch {
+                                    top.snapTo(endTop)
+                                    dragging = false
+                                    if (!closing && !dismissed) {
+                                        top.animateTo(
+                                            snap,
+                                            tween(
+                                                durationMillis = SHEET_SNAP_MS,
+                                                easing = FastOutSlowInEasing
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                        )
+                    }
+                    .testTag(sheetTag)
+            ) {
+                content(controller)
+            }
+        }
+    }
+}
+
+// ---- SHARED HEADER AND TICK -------------------------------------------------------------------------
+
+/**
+ * The header every page of both sheets shares: a centred title whose centre sits 105 px below the sheet
+ * top, and a 48 dp target at x = 105 px (centre 105, 105) drawing either the X or the back arrow.
+ * The title and the left control are emitted into the caller's Box (both are absolutely placed).
+ */
+@Composable
+internal fun SheetHeader(
+    title: String,
+    titleTag: String,
+    back: Boolean,
+    leftTag: String,
+    onLeftClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(sheetDp(TITLE_BOX_HEIGHT_PX))
+            .offset(y = sheetDp(TITLE_BOX_TOP_PX)),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = title,
+            color = SheetTitleInk,
+            fontFamily = InterTight,
+            fontWeight = FontWeight.Medium,
+            fontSize = 18.sp,
+            lineHeight = 24.sp,
+            maxLines = 1,
+            modifier = Modifier.testTag(titleTag)
+        )
+    }
+    Box(
+        modifier = Modifier
+            .offset(x = sheetDp(CLOSE_CENTRE_X_PX - CLOSE_TARGET_PX / 2f), y = sheetDp(CLOSE_CENTRE_Y_PX - CLOSE_TARGET_PX / 2f))
+            .size(sheetDp(CLOSE_TARGET_PX))
+            .clip(CircleShape)
+            .gratisTap(onClick = onLeftClick)
+            .semantics {
+                role = Role.Button
+                contentDescription = if (back) "Back" else "Close"
+            }
+            .testTag(leftTag),
+        contentAlignment = Alignment.Center
+    ) {
+        SheetGlyphIcon(
+            glyph = if (back) SheetGlyph.Back else SheetGlyph.Close,
+            tint = SheetTitleInk,
+            glyphSize = sheetDp(CLOSE_ICON_PX)
+        )
+    }
+}
+
+/** The centred X / back control centre: x = 105 px and 105 px below the sheet top. */
+internal const val CLOSE_CENTRE_X_PX = 105f
+internal const val CLOSE_CENTRE_Y_PX = 105f
+
+/** The blue tick at the right of a selected row. Independent of any clickable merge: it is a sibling. */
+@Composable
+internal fun SheetTick(tag: String, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .size(sheetDp(40f))
+            .semantics { this[SheetGlyphColorKey] = SHEET_BLUE_ARGB }
+            .testTag(tag),
+        contentAlignment = Alignment.Center
+    ) {
+        SheetGlyphIcon(glyph = SheetGlyph.Check, tint = SheetBlue, glyphSize = sheetDp(40f))
+    }
+}
+
+// ---- OUR OWN DRAWN ICONS (simple Canvas strokes; no copied brand marks) -----------------------------
+
+internal enum class SheetGlyph { Close, Back, Chevron, Check, Camera, Photos, Files, Video, Project, Web, Connectors }
+
+/**
+ * One of the sheet's eleven glyphs, drawn on a 24 x 24 grid and scaled to [glyphSize].
+ * Strokes are round-capped and round-joined so the icons read like the rest of the app; the geometry is
+ * our own (an X is two lines, a globe is a circle with a meridian ellipse and three chords, and so on).
+ */
+@Composable
+internal fun SheetGlyphIcon(
+    glyph: SheetGlyph,
+    tint: Color,
+    glyphSize: Dp,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.size(glyphSize)) {
+        val s = size.minDimension / 24f
+        val stroke = 2.0f * s
+        val pen = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+
+        fun line(x1: Float, y1: Float, x2: Float, y2: Float) {
+            drawLine(
+                color = tint,
+                start = Offset(x1 * s, y1 * s),
+                end = Offset(x2 * s, y2 * s),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round
+            )
+        }
+
+        when (glyph) {
+            SheetGlyph.Close -> {
+                line(6f, 6f, 18f, 18f)
+                line(18f, 6f, 6f, 18f)
+            }
+            SheetGlyph.Back -> {
+                line(20f, 12f, 5f, 12f)
+                line(11f, 6f, 5f, 12f)
+                line(5f, 12f, 11f, 18f)
+            }
+            SheetGlyph.Chevron -> {
+                line(9f, 5f, 16f, 12f)
+                line(16f, 12f, 9f, 19f)
+            }
+            SheetGlyph.Check -> {
+                line(4.5f, 12.5f, 10f, 18f)
+                line(10f, 18f, 19.5f, 6.5f)
+            }
+            SheetGlyph.Camera -> {
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(2.5f * s, 7f * s),
+                    size = Size(19f * s, 12f * s),
+                    cornerRadius = CornerRadius(2.6f * s),
+                    style = pen
+                )
+                val bump = Path().apply {
+                    moveTo(8.5f * s, 7f * s)
+                    lineTo(9.9f * s, 4.5f * s)
+                    lineTo(14.1f * s, 4.5f * s)
+                    lineTo(15.5f * s, 7f * s)
+                }
+                drawPath(bump, tint, style = pen)
+                drawCircle(
+                    color = tint,
+                    radius = 3.2f * s,
+                    center = Offset(12f * s, 13f * s),
+                    style = pen
+                )
+            }
+            SheetGlyph.Photos -> {
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(2.5f * s, 4f * s),
+                    size = Size(19f * s, 16f * s),
+                    cornerRadius = CornerRadius(2.6f * s),
+                    style = pen
+                )
+                drawCircle(
+                    color = tint,
+                    radius = 1.5f * s,
+                    center = Offset(8.2f * s, 9f * s),
+                    style = pen
+                )
+                val hills = Path().apply {
+                    moveTo(5.5f * s, 17.2f * s)
+                    lineTo(10f * s, 12.4f * s)
+                    lineTo(13.2f * s, 15.2f * s)
+                    lineTo(16.2f * s, 11.8f * s)
+                    lineTo(19.5f * s, 16.2f * s)
+                }
+                drawPath(hills, tint, style = pen)
+            }
+            SheetGlyph.Files -> {
+                val folder = Path().apply {
+                    moveTo(2.8f * s, 7.2f * s)
+                    lineTo(9.2f * s, 7.2f * s)
+                    lineTo(11.2f * s, 4.8f * s)
+                    lineTo(20.2f * s, 4.8f * s)
+                    lineTo(20.2f * s, 19.2f * s)
+                    lineTo(2.8f * s, 19.2f * s)
+                    close()
+                }
+                drawPath(folder, tint, style = pen)
+            }
+            SheetGlyph.Video -> {
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(2.5f * s, 7f * s),
+                    size = Size(12.5f * s, 10f * s),
+                    cornerRadius = CornerRadius(2.5f * s),
+                    style = pen
+                )
+                val lens = Path().apply {
+                    moveTo(15.5f * s, 11.2f * s)
+                    lineTo(21f * s, 8.2f * s)
+                    lineTo(21f * s, 15.8f * s)
+                    lineTo(15.5f * s, 12.8f * s)
+                    close()
+                }
+                drawPath(lens, tint, style = pen)
+            }
+            SheetGlyph.Project -> {
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(2.5f * s, 4f * s),
+                    size = Size(19f * s, 4.5f * s),
+                    cornerRadius = CornerRadius(1.8f * s),
+                    style = pen
+                )
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(4.2f * s, 8.5f * s),
+                    size = Size(15.6f * s, 11.3f * s),
+                    cornerRadius = CornerRadius(1.8f * s),
+                    style = pen
+                )
+                line(9.5f, 12.8f, 14.5f, 12.8f)
+            }
+            SheetGlyph.Web -> {
+                drawCircle(
+                    color = tint,
+                    radius = 8.4f * s,
+                    center = Offset(12f * s, 12f * s),
+                    style = pen
+                )
+                drawOval(
+                    color = tint,
+                    topLeft = Offset(8f * s, 3.6f * s),
+                    size = Size(8f * s, 16.8f * s),
+                    style = pen
+                )
+                line(3.6f, 12f, 20.4f, 12f)
+                line(4.6f, 8f, 19.4f, 8f)
+                line(4.6f, 16f, 19.4f, 16f)
+            }
+            SheetGlyph.Connectors -> {
+                line(9f, 3f, 9f, 7f)
+                line(15f, 3f, 15f, 7f)
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(5.5f * s, 7f * s),
+                    size = Size(13f * s, 8.5f * s),
+                    cornerRadius = CornerRadius(3f * s),
+                    style = pen
+                )
+                line(12f, 15.5f, 12f, 21f)
+            }
+        }
+    }
+}
