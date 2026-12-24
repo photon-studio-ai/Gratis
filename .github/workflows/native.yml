@@ -152,20 +152,28 @@ jobs:
         continue-on-error: true
         timeout-minutes: 3
         run: |
-          DEST="$HOME/.m2/repository/org/robolectric/android-all-instrumented/14-robolectric-10818077-i7"
-          JAR="$DEST/android-all-instrumented-14-robolectric-10818077-i7.jar"
-          mkdir -p "$DEST"
-          if [ -f "$JAR" ]; then echo "already cached: $JAR"; exit 0; fi
-          for URL in \
-            "https://maven-central.storage-download.googleapis.com/maven2/org/robolectric/android-all-instrumented/14-robolectric-10818077-i7/android-all-instrumented-14-robolectric-10818077-i7.jar" \
-            "https://repo.maven.apache.org/maven2/org/robolectric/android-all-instrumented/14-robolectric-10818077-i7/android-all-instrumented-14-robolectric-10818077-i7.jar"; do
-            if curl -fsSL --connect-timeout 10 --max-time 35 --retry 0 -o "$JAR.part" "$URL" && mv "$JAR.part" "$JAR"; then
-              echo "pre-fetched from $URL ($(stat -c%s "$JAR") bytes)"
-              exit 0
-            fi
-            rm -f "$JAR.part"
+          # TWO jars are needed, and run 51532785469 proved the second one matters: every Robolectric
+          # test runs on sdk 34 (jar 14-robolectric-10818077-i7), but loading the APP PACKAGE uses the
+          # manifest's targetSdk 35 (jar 15-robolectric-12650502-i7). That run got HTTP 429 for the 15
+          # jar at test time and 263 tests failed before their code ran. Both are pre-fetched below.
+          for VERSION in 14-robolectric-10818077-i7 15-robolectric-12650502-i7; do
+            DEST="$HOME/.m2/repository/org/robolectric/android-all-instrumented/$VERSION"
+            JAR="$DEST/android-all-instrumented-$VERSION.jar"
+            mkdir -p "$DEST"
+            if [ -f "$JAR" ]; then echo "already cached: $JAR"; continue; fi
+            fetched=0
+            for URL in \
+              "https://maven-central.storage-download.googleapis.com/maven2/org/robolectric/android-all-instrumented/$VERSION/android-all-instrumented-$VERSION.jar" \
+              "https://repo.maven.apache.org/maven2/org/robolectric/android-all-instrumented/$VERSION/android-all-instrumented-$VERSION.jar"; do
+              if curl -fsSL --connect-timeout 10 --max-time 60 --retry 0 -o "$JAR.part" "$URL" && mv "$JAR.part" "$JAR"; then
+                echo "pre-fetched $VERSION from $URL ($(stat -c%s "$JAR") bytes)"
+                fetched=1
+                break
+              fi
+              rm -f "$JAR.part"
+            done
+            if [ "$fetched" = "0" ]; then echo "pre-fetch skipped for $VERSION (not fatal): the tests will fetch it themselves"; fi
           done
-          echo "pre-fetch skipped (not fatal): the tests will fetch the jar themselves"
 
       - name: Unit and screenshot tests
         id: tests
