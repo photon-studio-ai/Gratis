@@ -1983,3 +1983,125 @@ it is the poem form, not a model name). No new source string names any other pro
   only hides the header and lets the page fill the screen (the bottom controls stay).
 - The 264 px thumbnail row in the composer scrolls sideways; a very long list is not virtualised (a
   handful of attachments is expected).
+
+---
+
+## ROUND 6 (owner, 2026-12-24): IMAGE PREVIEW ONLY — LOCKED EVERYTHING ELSE
+
+Scope: ONLY the image preview. The video page, file page, thumbnails (except the image press circle), the
+box, composer, greeting, header, dock, sheets, and every round-5 value are untouched. The causes were
+written before the fix in `IMAGE_PREVIEW_CAUSE_LOG.md`; the short version is below.
+
+### CAUSES (logged before changing code)
+1. **Close ~360 ms:** `AttachmentPreviewOverlay` read `LocalView.current` BEFORE the `Dialog`, so the view was
+   the activity's, not the dialog's, `(view.parent as? DialogWindowProvider)` was null, and EVERY line of
+   window setup silently never ran (`runCatching { ... ?: return@runCatching }`). The 150 ms fade was
+   followed by the theme's `Animation.Material.Dialog` exit (`popup_exit_material`, 150 ms AOSP; up to
+   ~200 ms on an OEM) plus teardown → ~340–360 ms. Round 5's sheet fix had read the view inside the Dialog.
+2. **Composer moved during open:** `openPreview` cleared focus at once, so the keyboard animated down while
+   `VoiceComposer`'s `imePadding()` and the ChatScreen page gap / greeting / dock followed the live inset.
+   Nothing froze them, and the old window was a normal inset Dialog, so the moving chat was visible through
+   the fade.
+3. **~20 px low / grey strips:** the same failed setup left a floating, bar-fitted Dialog; the content
+   centre was shifted by `(statusInset − navInset)/2` (≈14–22 px), the bar areas showed the activity's
+   colours dimmed, the header's old 56 px top was from the window top, and the theme's `adjustPan` could pan
+   the preview while the IME closed.
+4. **The old fade was not a whole-preview fade:** `Color.Black.copy(alpha = alpha.value)` was on the root
+   BACKGROUND only; image and header were full-alpha children. Only the black faded.
+
+### FIX (one code commit `08dd30a`; videos/files keep their round-5 window/behaviour)
+- Window setup moved INSIDE the Dialog content and is called ONLY for `ComposerAttachmentKind.IMAGE`.
+  It clears the dim, makes the window transparent, sets `MATCH_PARENT` + `TOP|START`, adds
+  `FLAG_LAYOUT_IN_SCREEN | FLAG_LAYOUT_NO_LIMITS | FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS`, the old-API
+  `SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION` decor flags, zeroes
+  `setWindowAnimations(0)` AND `attributes.windowAnimations = 0`, sets `SOFT_INPUT_ADJUST_NOTHING`, makes
+  status/navigation bars transparent with contrast scrims off, and forces light bar icons.
+- Image header, in real 1080 × 2400 px: name WHITE at left edge x=88, centre y=165, **17.92 sp**
+  (16 sp + 12 %); our own 50 px pencil at (832, 165) and 46 px X at (976, 165); both touch targets
+  **130 px**; pencil still shows "Coming soon". The shared `PreviewIconButton` gained defaulted
+  modifier/size/glyph/tint/tag parameters; the video/file pages still pass 99 px / 41 px / `PreviewInk`.
+- Image: fit to width, centred on the full screen at **y=1200**; root is pure `#000000` edge-to-edge.
+- One alpha on the WHOLE root (`graphicsLayer { alpha = currentAlpha }`, state read in composition too so
+  semantics update): linear **100 ms** open, **130 ms** close. No slide, no scale, no image movement.
+  Open and close each cross-fade black + image + header + icons together.
+- Open from an IMAGE thumbnail: a 96 px grey press circle at the thumbnail centre for ~60 ms (the click's
+  state lands on the next frame, then 60 ms), then the 100 ms fade. Video/file tiles keep their old
+  immediate open and no circle.
+- Chat freeze (only while an IMAGE preview is open): `ChatScreen` captures one effective IME at open and
+  feeds it to the composer, page gap, greeting and dock. The keyboard closes underneath; the page is
+  frozen through the open fade. After full black it is released (one extra frame + 33 ms hold) and settles
+  to its final place behind the preview. `onCloseStart` puts the chat in that final place BEFORE the 130 ms
+  fade; a fast close during the open fade holds the final layout until the live keyboard reaches 0.
+- Video/file previews are excluded from the freeze and the window reconfiguration; their code paths and
+  tests are unchanged.
+
+### TESTS ADDED/CHANGED (408 total; no assertion weakened)
+- **NEW `ImagePreviewRound6Test` (5):**
+  - `theImageHeaderAndImageHaveTheOwnersBounds` — overlay 0..1080 × 0..2400 and `#000000`; name left 88,
+    centre y 165, white, 17.92 sp; pencil glyph 50 at (832,165) in a 130 target; X glyph 46 at (976,165) in
+    a 130 target; image 0..1080, 720 high, centre y 1200 (top 840, bottom 1560).
+  - `theImageWindowIsFullScreenAndHasNoPlatformAnimation` — `FLAG_DIM_BEHIND` cleared, layout-in-screen /
+    no-limits / draw-system-bar flags, old-API decor flags, and `windowAnimations == 0`.
+  - `theWholePreviewFadesInOver100MsAndOutOver130Ms` — sampled every 16 ms: open 0.16 at 32 ms, 0.80 at
+    96 ms, 0.96 at 112 ms, 1.00 at 128 ms (tween 100 ms; first frame at/after 100 ms), cover callback once;
+    close 0.877 at +16, 0.262 at +96, 0.015 at +128, dismissed at +144 (tween 130 ms), overlay removed one
+    frame later.
+  - `theComposerDoesNotMoveInAnyFrameOfEitherFadeWithTheKeyboardClosed` — press circle at 16..48 ms, preview
+    opens at 80 ms, every sampled open-fade and close-fade frame has the composer at 1596.0.
+  - `theComposerIsFrozenThroughBothFadesWhileTheKeyboardClosesUnderThePreview` — keyboard 832 lifts the box
+    to 950; keyboard set to 0 under the preview; every open-fade frame stays 950; after full black it settles
+    to 1596 behind the black; every close-fade frame stays 1596; nothing moves after close.
+- **`AttachmentPreviewTest`:** the image fade test now expects 100 ms (0.80 at 96 ms, 0.96 at 112 ms, 1.00
+  at 128 ms) and checks the root is `#000000`; all video/file preview assertions are unchanged.
+- **`AttachmentPreviewIntegrationTest`:** image tile taps advance 80 ms for the 60 ms press circle; the
+  real-touch open/close tests still pass unchanged in substance.
+- New tests use the node's own OnClick action for held-clock timing (a raw touch consumes 16 ms of the test
+  clock); the real-touch path is covered by the integration tests.
+
+### RUNS (all declared; every push was amended because the owner asked for ONE commit)
+- `51579904369` (`0578485`) compile fail: `FLAG_LAYOUT_FULLSCREEN` / `FLAG_LAYOUT_HIDE_NAVIGATION` are
+  `View.SYSTEM_UI_*` flags, not WindowManager flags; and the local `alpha` Animatable shadowed
+  `GraphicsLayerScope.alpha` at `alpha = currentAlpha`. Fixed.
+- `51580710534` (`6da352c`) test compile fail: the new test used `repo` instead of `repository`. Fixed.
+- `51581279350` (`fb91ffd`) tests: 408 total, 402 pass, **5 fail**, 1 skip: (a) fade tests assumed alpha at
+  t=16/96 without the Compose 16 ms start frame; (b) window width attribute is 1081 in Robolectric, not −1;
+  (c) the press circle lands one frame after the click; (d) the keyboard-open test did not allow for that
+  frame. App code compiled and ran; window flags/bounds/header passed.
+- `51584391103` (`2c5d675`) 408 total, 404 pass, **3 fail**, 1 skip: close animation starts one frame after
+  the click (alpha still 1.0 at +16); press-circle timing did not yet advance the state-landing frame. Fixed.
+- `51585623226` (`6c043d9`) 408 total, 404 pass, **3 fail**, 1 skip: the overlay is disposed one frame after
+  the close fade (130 ms fade + one 16 ms teardown frame); press-circle timing still missed the landing
+  frame; the keyboard test still did not wait for the settle. Fixed.
+- `51586878950` (`3ae9837`) 408 total, 406 pass, **1 fail**, 1 skip: only the keyboard-open settle — 64 ms
+  was not enough for the 33 ms hold + layout; it settles in 80 ms. The other four new tests passed.
+- `51588327754` (`08dd30a`) **SUCCESS**: `total=408 passed=407 failures=0 errors=0 skipped=1`, 26 screenshots,
+  `overall: PASS`, artifact `gratis-native-271`; release APK 11,659,266 bytes, `debuggable` absent,
+  V2 signer Android Debug SHA-256 `337128250694f690ed228b271f7fc4c80df07554c39bedf2cba8d279ee3d4ade`.
+  The one skip is the pre-existing `BottomNavigationUiTest.selectedTabIsClippedIntoOneRoundedPillInsideSingleOutline`.
+- Earlier round-6 failures were amended into the single final code commit; only `08dd30a` remains in history
+  for the code (followed by this docs-only ledger commit, which does not trigger CI).
+
+### APK AND SIGNING (honest)
+- `final-apk/gratis-composer-v1.10.apk`, 11,659,266 bytes, SHA-256
+  `c6a23a819eac8e37bb8b6147045f635d62e169e1d4dc02cba81fc6ba62b27f3e`, from run `51588327754`, code commit
+  `08dd30a`.
+- The workflow log still says `NO release keystore secret (GRATIS_RELEASE_KEYSTORE_BASE64): the release APK
+  will be signed with the CI debug key`; `release keystore staged: no (debug key fallback)`. The four
+  `GRATIS_RELEASE_*` secrets are still absent (the agent's token cannot read or write Actions secrets).
+  Each run's fallback debug key is generated fresh, so **“the same key” is impossible** until the owner
+  adds the four secrets; the old app must be uninstalled before installing this APK.
+- Dex check: "Ask Gratis", "Gratis 1 Medium", "Note from Gratis", "Download", "Coming soon" present; 0 hits
+  for Claude / Anthropic / Fable / Opus / Sonnet / Haiku. No new string names another product's brand/model.
+
+### WHAT IS NOT VERIFIED ON GLASS (honest)
+- The pure-black area behind the real status/navigation bars on the owner's Android 13 phone (the JVM test
+  proves flags, full-screen root and `#000000`; MIUI bar handling must be seen), real bar icon colour, and
+  the exact 20 px shift on the actual device.
+- Real keyboard closing under the preview and the actual freeze/settle feel; real photo decode, pinch and
+  double-tap feel; the press-circle feel; the pencil/“Coming soon” chip; hardware Back; rotation; very tall
+  images (fit-to-width keeps their width and centres them, so an image taller than 2400 px is clipped by the
+  screen, as fit-to-width requires).
+- The close fade is 130 ms; the Dialog window itself is disposed on the next 16 ms frame (~146 ms after the
+  fade starts on the test clock). No platform exit animation remains (attributes are zeroed).
+- Video and file previews are untouched and still use the old window path; this round deliberately did not
+  fix them (owner: image preview only).
