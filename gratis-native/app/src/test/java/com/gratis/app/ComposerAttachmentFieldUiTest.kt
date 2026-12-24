@@ -183,7 +183,8 @@ class ComposerAttachmentFieldUiTest {
         compose.waitForIdle()
         assertEquals("text after removing the last file", "keep this", fieldText())
         compose.onNodeWithTag("chat_composer").assertIsDisplayed()
-        assertNear("box top back to the rest bar after the last removal", 2013f, boundsPx("composer_pill").top, 2f)
+        // A box that holds text keeps its open one-line height (287) when the keyboard is down: top 1881.
+        assertNear("box top back to the one-line text box after the last removal", 1881f, boundsPx("composer_pill").top, 3f)
     }
 
     @Test

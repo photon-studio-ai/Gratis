@@ -379,7 +379,10 @@ class ComposerAttachmentUiTest {
         assertNotNull("sending must create a chat", chat)
         val user = chat!!.messages.firstOrNull { it.role == "user" }
         assertNotNull("the user message must exist", user)
-        assertEquals("Please analyze this image.", user!!.text)
+        // ROUND 5 ITEM 3: the message text is EXACTLY what was typed (nothing was typed -> empty);
+        // no invented prompt, and the chat title is not built from invented text either.
+        assertEquals("empty send has empty text", "", user!!.text)
+        assertEquals("a chat with no typed text is titled New chat", "New chat", chat.title)
         assertEquals("the message must carry one attachment", 1, user.attachments.size)
         val attachment = user.attachments.first()
         assertEquals("image", attachment.kind)
@@ -387,9 +390,21 @@ class ComposerAttachmentUiTest {
         assertNotNull("the first image must also be mirrored to the legacy path", user.attachmentPath)
         val store = ChatAttachmentStore(context)
         assertNotNull("the attachment bytes must be in private storage", store.readAny(attachment.path))
-        // The row is inside the clickable user bubble, so its semantics are merged: look in the unmerged tree.
+        // ROUND 5 ITEM 3: with no text there is NO user bubble - the attachments row is the whole
+        // message (right-aligned above where the bubble would be).
         compose.onNodeWithTag("message_attachments_row", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("message_attachment_0", useUnmergedTree = true).assertExists()
+        assertTrue(
+            "with no text there must be no user bubble",
+            compose.onAllNodes(androidx.compose.ui.test.hasTestTag("message_user"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+        )
+        // ROUND 5 ITEM 3: the app says in the chat which bytes the offline demo will not read.
+        val note = chat.messages.firstOrNull { it.role == "system" }
+        assertNotNull("a system note must say what was not sent", note)
+        assertTrue(
+            "the note must name the model and the image (was: ${note!!.text})",
+            note.text.contains("Gratis 1") && note.text.contains("cannot read images")
+        )
     }
 
     @Test

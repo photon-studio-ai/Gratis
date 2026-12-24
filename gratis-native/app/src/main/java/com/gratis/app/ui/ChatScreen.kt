@@ -16,6 +16,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -102,6 +103,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.platform.testTag
@@ -153,6 +155,45 @@ private const val ANY_FILE_MIME = "*" + "/" + "*"
 // The owner's phone keyboard height (px), used only when the greeting needs an "open" reference before
 // the keyboard has ever opened (an attachment can make the box taller while the keyboard is down).
 private const val GREETING_KEYBOARD_REFERENCE_PX = 832
+
+/**
+ * ROUND 5 ITEM 3: WHICH MODELS REALLY RECEIVE THE ATTACHED BYTES.
+ *
+ *   - Images: the FIRST image only, base64, and only for Gemini (Gratis 2 Fast / 2 Deep) and OpenRouter
+ *     (Gratis 3 Chat / 3 Flash): those are the two request builders that put an image part in the body.
+ *     NVIDIA (Gratis 4 Lean / 4 Pro) uses the same OpenAI-style body but the two models in this app are
+ *     text-only, so the image is NOT sent to them. Gratis 1 is the offline demo: fixed text, no input.
+ *   - Videos: no request path here carries video bytes -> no model receives a video.
+ *   - Files: no request path here carries file bytes -> no model receives a file.
+ * Anything not delivered is named in a system note in the chat, so the app never pretends the model saw it.
+ */
+internal fun modelImageCapable(providerId: String): Boolean =
+    providerId == "gemini" || providerId == "openrouter"
+
+/** The chat note for attachments the selected model will not receive; empty when everything is sent. */
+internal fun modelDeliveryNote(providerId: String, modelId: String, images: Int, videos: Int, files: Int): String {
+    if (images <= 0 && videos <= 0 && files <= 0) return ""
+    val name = ProviderCatalog.displayName(providerId, modelId)
+    val sentences = buildList {
+        if (images > 0) {
+            when {
+                !modelImageCapable(providerId) ->
+                    add("$name cannot read images, so the image was not sent.")
+                images > 1 -> {
+                    val rest = images - 1
+                    add(
+                        if (rest == 1) "Only the first image is sent to $name; the other image stays in the chat but is not sent."
+                        else "Only the first image is sent to $name; the other $rest images stay in the chat but are not sent."
+                    )
+                }
+            }
+        }
+        if (videos > 0) add("$name cannot read video, so the video was not sent.")
+        if (files > 0) add("$name cannot read files, so the file was not sent.")
+    }
+    if (sentences.isEmpty()) return ""
+    return "Note from Gratis: " + sentences.joinToString(" ")
+}
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
@@ -545,38 +586,14 @@ fun ChatScreen(
         // binary files are named in the prompt and stored with the message. With no text and at least
         // one attachment, the message is still sendable - that is the "send arrow with no text" case.
         val pending = if (existingUser == null) attachments else emptyList()
-        val imageAttachments = pending.filter { it.kind == ComposerAttachmentKind.IMAGE }
-        val fileAttachments = pending.filter { it.kind == ComposerAttachmentKind.FILE }
-        val videoAttachments = pending.filter { it.kind == ComposerAttachmentKind.VIDEO }
-        val fileText = fileAttachments.mapNotNull { att ->
-            val body = att.textContent?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            "Attached file: ${att.name}\n\n$body"
-        }
-        val notes = buildList {
-            fileAttachments.filter { it.textContent.isNullOrBlank() }.forEach {
-                add("[Attached file: ${it.name}${if (it.typeLabel.isNotBlank()) " (${it.typeLabel})" else ""}]")
-            }
-            videoAttachments.forEach {
-                add("[Attached video: ${it.name}${it.durationLabel?.let { d -> ", $d" } ?: ""}]")
-            }
-        }
-        val prompt = when {
-            existingUser != null -> typedPrompt
-            pending.isEmpty() -> typedPrompt
-            else -> {
-                val parts = buildList {
-                    if (typedPrompt.isNotBlank()) add(typedPrompt)
-                    addAll(fileText)
-                    addAll(notes)
-                }.toMutableList()
-                if (parts.isEmpty()) {
-                    parts += if (imageAttachments.isNotEmpty()) "Please analyze this image."
-                    else "Please look at the attachments."
-                }
-                parts.joinToString("\n\n")
-            }
-        }
-        if (prompt.isEmpty() || streaming) return
+        // ROUND 5 ITEM 3 (owner, 2026-12-24): SEND EXACTLY WHAT THE USER TYPED. The user's message text
+        // is the typed text as it is - empty allowed. No "Please analyze this image", no
+        // "Attached file: ...", no "[Attached video: ...]" and no other automatic prompt is ever built.
+        // The bytes travel as attachments, and what the selected model can really read is decided in
+        // `modelDeliveryNote` and said in the chat.
+        val prompt = typedPrompt
+        if (streaming) return
+        if (existingUser == null && pending.isEmpty() && prompt.isEmpty()) return
         // A slash command is a text-only gesture: with attachments pending the ordinary send path runs.
         if (existingUser == null && pending.isEmpty()) {
             val command = NativeSlashCommands.execute(typedPrompt, preferences) { providerId -> keyStore.has(providerId) }
@@ -658,6 +675,18 @@ fun ChatScreen(
             attachmentRemoval = null
             attachmentState.value = emptyList()
             attachmentScope.launch { attachmentLift.snapTo(0f) }
+            // ROUND 5 ITEM 3: say in the chat exactly which attached bytes the selected model will
+            // really receive. A system message (not the model's words) lists what is NOT sent.
+            val note = modelDeliveryNote(
+                providerId = preferences.selectedProvider(),
+                modelId = preferences.selectedModel(),
+                images = records.count { it.kind == com.gratis.app.data.ChatMessageAttachment.KIND_IMAGE },
+                videos = records.count { it.kind == com.gratis.app.data.ChatMessageAttachment.KIND_VIDEO },
+                files = records.count { it.kind == com.gratis.app.data.ChatMessageAttachment.KIND_FILE },
+            )
+            if (note.isNotBlank()) {
+                repository.addMessage(id, "system", note)
+            }
         }
         val assistant = repository.addMessage(id, "assistant", "")
         messages = repository.get(id)?.messages.orEmpty()
@@ -671,12 +700,17 @@ fun ChatScreen(
             if (savedContext.isNotEmpty()) {
                 add(ProviderMessage("system", savedContext.joinToString("\n\n")))
             }
+            // ROUND 5 ITEM 3: only a provider whose request really carries an image gets the first
+            // image's bytes. Gemini and OpenRouter put an image part in the request; NVIDIA's OpenAI-style
+            // request would carry it too, but the two NVIDIA models here are text-only, so the image is
+            // NOT sent to them and the chat note says so. Gratis 1 is the offline demo (fixed text).
+            val imageCapable = modelImageCapable(preferences.selectedProvider())
             addAll(messages.filter { it.id != assistant.id }.map { message ->
                 ProviderMessage(
                     role = message.role,
                     content = message.text,
-                    imageBase64 = attachmentStore.readBase64(message.attachmentPath),
-                    imageMimeType = message.attachmentMimeType
+                    imageBase64 = if (imageCapable) attachmentStore.readBase64(message.attachmentPath) else null,
+                    imageMimeType = if (imageCapable) message.attachmentMimeType else null
                 )
             })
         }
@@ -1302,22 +1336,26 @@ fun ChatScreen(
 }
 
 /**
- * ROUND 4: the attachments that went with a sent user message. They are read back from the private
- * store on the device (the bytes live only there); an image shows its bitmap, a video its duration and
- * name, a file its name and type. The row scrolls sideways so a long list never overflows the bubble.
+ * ROUND 5 ITEM 3/4: the attachments that went with a sent user message. They are read back from the
+ * private store on the device (the bytes live only there). The row is the same 264 px square tiles as the
+ * box (radius 44 px, 33 px gaps) and scrolls sideways; it is drawn RIGHT-ALIGNED ABOVE the text bubble
+ * and, when the message has no text, there is no bubble at all. Old single-image messages keep their old
+ * in-bubble image (message.attachments is empty for them).
  */
 @Composable
 private fun MessageAttachmentsRow(
     attachments: List<com.gratis.app.data.ChatMessageAttachment>,
     attachmentStore: ChatAttachmentStore,
+    modifier: Modifier = Modifier,
 ) {
+    val tileDp = composerDpFromPx(AttachmentMotion.TILE_PX).dp
+    val gapDp = composerDpFromPx(AttachmentMotion.TILE_GAP_PX).dp
+    val radiusDp = composerDpFromPx(AttachmentMotion.TILE_RADIUS_PX).dp
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
+        modifier = modifier
             .horizontalScroll(rememberScrollState())
-            .padding(bottom = 6.dp)
             .testTag("message_attachments_row"),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(gapDp),
     ) {
         attachments.forEachIndexed { index, attachment ->
             val isImage = attachment.kind == com.gratis.app.data.ChatMessageAttachment.KIND_IMAGE
@@ -1328,8 +1366,8 @@ private fun MessageAttachmentsRow(
             }
             Box(
                 modifier = Modifier
-                    .size(84.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .size(tileDp)
+                    .clip(RoundedCornerShape(radiusDp))
                     .background(Color(0xFF2A2A2A))
                     .testTag("message_attachment_$index"),
                 contentAlignment = Alignment.Center,
@@ -1344,18 +1382,34 @@ private fun MessageAttachmentsRow(
                 } else {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                        modifier = Modifier.padding(horizontal = 5.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp),
                     ) {
+                        if (isVideo) {
+                            // Our own play triangle, so a sent video reads as a video without a frame.
+                            Canvas(Modifier.size(30.dp)) {
+                                val w = size.width
+                                val h = size.height
+                                val path = Path().apply {
+                                    moveTo(w * 0.20f, h * 0.10f)
+                                    lineTo(w * 0.86f, h * 0.50f)
+                                    lineTo(w * 0.20f, h * 0.90f)
+                                    close()
+                                }
+                                drawPath(path, Color(0xFFF0F0EE).copy(alpha = 0.85f))
+                            }
+                        }
                         Text(
                             if (isVideo) "Video" else attachment.name,
                             color = Color(0xFFF0F0EE),
                             fontFamily = InterTight,
                             fontWeight = FontWeight.Medium,
-                            fontSize = 10.sp,
-                            lineHeight = 12.sp,
+                            fontSize = 13.sp,
+                            lineHeight = 16.sp,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.testTag("message_attachment_name_$index"),
                         )
                         val sub = when {
                             isVideo -> attachment.durationMs?.let { AttachmentMotion.formatDuration(it) } ?: "Video"
@@ -1365,8 +1419,9 @@ private fun MessageAttachmentsRow(
                             sub,
                             color = Color(0xFFA5A5A0),
                             fontFamily = InterTight,
-                            fontSize = 9.sp,
+                            fontSize = 11.sp,
                             maxLines = 1,
+                            modifier = Modifier.testTag("message_attachment_type_$index"),
                         )
                     }
                 }
@@ -1447,6 +1502,21 @@ private fun MessageBubble(
     // which is what showed a row over a half-written answer before.
     val replyFinished = !user && !(isLastMessage && replyStillStreaming)
     Column(modifier = Modifier.fillMaxWidth()) {
+      // ROUND 5 ITEM 3: a sent message's attachments sit right-aligned ABOVE the text bubble; with no
+      // text there is no bubble at all (the attachments are the whole message).
+      if (user && message.attachments.isNotEmpty()) {
+          Row(
+              modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+              horizontalArrangement = Arrangement.End
+          ) {
+              MessageAttachmentsRow(
+                  attachments = message.attachments,
+                  attachmentStore = attachmentStore,
+                  modifier = Modifier.widthIn(max = 360.dp),
+              )
+          }
+      }
+      if (message.text.isNotEmpty() || message.attachments.isEmpty()) {
       Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = if (user) Arrangement.End else Arrangement.Start
@@ -1526,13 +1596,11 @@ private fun MessageBubble(
                 )
                 .testTag("message_${message.role}")
         ) {
-            // ROUND 4: a message can now carry several attachments (photo / video / file). Old messages
-            // keep the exact single-image path - message.attachments is empty for them - and a new
-            // message shows its own small sideways row instead. The image that the provider read is the
-            // same first image mirrored into attachmentPath by ChatRepository.
-            val hasNewAttachments = message.attachments.isNotEmpty()
-            val image = remember(message.attachmentPath, hasNewAttachments) {
-                if (hasNewAttachments) null
+            // ROUND 5 ITEM 3: new messages draw their attachments in the right-aligned row above the
+            // bubble, so the bubble holds ONLY the text. Old single-image messages (empty attachments)
+            // keep this exact in-bubble image path.
+            val image = remember(message.attachmentPath, message.attachments.isEmpty()) {
+                if (message.attachments.isNotEmpty()) null
                 else attachmentStore.readBitmap(message.attachmentPath)?.asImageBitmap()
             }
             if (image != null) {
@@ -1542,9 +1610,6 @@ private fun MessageBubble(
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp).testTag("message_attachment_image")
                 )
-            }
-            if (hasNewAttachments) {
-                MessageAttachmentsRow(message.attachments, attachmentStore)
             }
             if (message.text.isNotEmpty()) {
                 if (user) {
@@ -1677,6 +1742,7 @@ private fun MessageBubble(
                 Text("Thinking...", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+      }
       }
         // Reference 07: a long press opens a FLOATING BAR, not a dropdown menu. Measured in
         // study/measure/chat-menus.md: a #424242 rounded rect 336.8 x 48.3 dp with a 2.3 dp radius

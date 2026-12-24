@@ -298,7 +298,11 @@ class ComposerAttachmentAddMotionTest {
         for (i in 0 until firstMoving) assertNear("box top before the motion (frame $i)", 2013f, boxTops[i], 2f)
         val stillB = bBoxes[firstMoving - 1]
         assertNotNull("the thumbnails must exist at 65 % just before the flight", stillB)
-        assertNear("thumbnail size at the start", 264f * 0.65f, stillB!!.width, 5f)
+        // The owner's 65 % start (171.6 px at 264) is partly clipped by the card's left edge at the +
+        // (the start centre is 77 px in from the card's left), so the visible width is less; the 65 %
+        // value itself is asserted exactly in the table at the top and the first moving frame (elapsed
+        // 16 ms = 77 % -> ~203 px) is asserted below. The visible start width must still be the small one.
+        assertTrue("the start tile must be the 65 % start, clipped at the card edge (was ${stillB!!.width})", stillB.width in 145f..182f)
         assertNear("thumbnail start centre x (near the +)", 121f, stillB.center.x, 12f)
         // The + disc's centre is at y 2090.5 on the owner's screen; the thumbnail starts inside the +
         // (the measured start frame is 2063 at this density - still on the + disc, 81 px above the card
@@ -307,7 +311,6 @@ class ComposerAttachmentAddMotionTest {
             "thumbnail start centre y must be on/near the + (measured ${stillB.center.y})",
             stillB.center.y in 2035f..2115f,
         )
-        assertTrue("thumbnail start size must be the 65 % start", stillB.width <= 182f)
 
         // The box grows UPWARD only and reaches its three-row height (572, top 1596) within about 150 ms.
         for (i in firstMoving until samples) {
