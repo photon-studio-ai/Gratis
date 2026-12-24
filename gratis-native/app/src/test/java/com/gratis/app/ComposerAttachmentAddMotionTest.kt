@@ -278,7 +278,7 @@ class ComposerAttachmentAddMotionTest {
             bBoxes += cyan
             // The settled X's clear sample point is 14 px above its centre: tile top is box top + 24,
             // the X centre is 40 px down from the tile's top, so the sample is at box top + 50.
-            xGrey += isXGrey(bmp, 238, (box + 50f).roundToInt())
+            xGrey += isXGrey(bmp, 279, (box + 58f).roundToInt())
             println(
                 "ATTACH-ADD i=%2d t=%3d boxTop=%6.1f logoTop=%6.1f A=%5.1f B=%5.1f xGrey=%s".format(
                     i, i * 16, box, logo, magenta?.width ?: 0f, cyan?.width ?: 0f, xGrey.last()
@@ -298,7 +298,7 @@ class ComposerAttachmentAddMotionTest {
         for (i in 0 until firstMoving) assertNear("box top before the motion (frame $i)", 2013f, boxTops[i], 2f)
         val stillB = bBoxes[firstMoving - 1]
         assertNotNull("the thumbnails must exist at 65 % just before the flight", stillB)
-        assertNear("thumbnail size at the start", 214f * 0.65f, stillB!!.width, 5f)
+        assertNear("thumbnail size at the start", 264f * 0.65f, stillB!!.width, 5f)
         assertNear("thumbnail start centre x (near the +)", 121f, stillB.center.x, 12f)
         // The + disc's centre is at y 2090.5 on the owner's screen; the thumbnail starts inside the +
         // (the measured start frame is 2063 at this density - still on the + disc, 81 px above the card
@@ -307,21 +307,22 @@ class ComposerAttachmentAddMotionTest {
             "thumbnail start centre y must be on/near the + (measured ${stillB.center.y})",
             stillB.center.y in 2035f..2115f,
         )
+        assertTrue("thumbnail start size must be the 65 % start", stillB.width <= 182f)
 
-        // The box grows UPWARD only and reaches its full 270 px (1743) within about 150 ms of the start.
+        // The box grows UPWARD only and reaches its three-row height (572, top 1596) within about 150 ms.
         for (i in firstMoving until samples) {
             assertTrue(
                 "the box must only grow upward (frame $i: ${boxTops[i - 1]} -> ${boxTops[i]})",
                 boxTops[i] <= boxTops[i - 1] + 0.5f,
             )
         }
-        assertNear("the box must have grown the full 270 px", 1743f, boxTops.last(), 2f)
-        val boxDone = boxTops.indexOfFirst { it <= 1743.5f }
+        assertNear("the box must have grown to the 572 px three-row box (top 1596)", 1596f, boxTops.last(), 2f)
+        val boxDone = boxTops.indexOfFirst { it <= 1596.5f }
         assertTrue("the box must finish growing within ~200 ms (at ${elapsed(boxDone)} ms)", elapsed(boxDone) in 120..210)
 
         // The owner's growth stops are crossed near 33 / 66 / 99 / 132 ms after the start.
         for ((fraction, nominalMs) in listOf(0.70f to 33, 0.92f to 66, 0.99f to 99, 1.0f to 132)) {
-            val target = 2013f - 270f * fraction
+            val target = 2013f - 417f * fraction
             val idx = boxTops.indexOfFirst { it <= target + 2f }
             assertTrue("box growth stop $fraction must be reached", idx >= 0)
             assertTrue(
@@ -343,10 +344,10 @@ class ComposerAttachmentAddMotionTest {
             assertTrue("first tile must only grow (frame $i: ${aWidths[i - 1]} -> ${aWidths[i]})", aWidths[i] >= aWidths[i - 1] - 1f)
             assertTrue("second tile must only grow (frame $i: ${bWidths[i - 1]} -> ${bWidths[i]})", bWidths[i] >= bWidths[i - 1] - 1f)
         }
-        assertNear("the first tile lands at its 214 px slot size", 214f, aWidths.last(), 2f)
-        assertNear("the second tile lands at its 214 px slot size", 214f, bWidths.last(), 2f)
+        assertNear("the first tile lands at its 264 px slot size", 264f, aWidths.last(), 2f)
+        assertNear("the second tile lands at its 264 px slot size", 264f, bWidths.last(), 2f)
         for ((fraction, nominalMs) in listOf(0.90f to 33, 0.99f to 66, 1.0f to 99)) {
-            val target = 214f * fraction
+            val target = 264f * fraction
             val idx = aWidths.indexOfFirst { it >= target - 6f }
             assertTrue("first tile must reach $fraction of its size", idx >= 0)
             assertTrue(
@@ -356,8 +357,8 @@ class ComposerAttachmentAddMotionTest {
         }
 
         // The second tile starts ONE FRAME (33 ms) later than the first, and is never ahead of it.
-        val firstA = aWidths.indexOfFirst { it > 214f * 0.70f }
-        val firstB = bWidths.indexOfFirst { it > 214f * 0.70f }
+        val firstA = aWidths.indexOfFirst { it > 264f * 0.70f }
+        val firstB = bWidths.indexOfFirst { it > 264f * 0.70f }
         assertTrue("both tiles must grow", firstA >= 0 && firstB >= 0)
         val lagMs = (firstB - firstA) * 16
         assertTrue("the second tile must start one frame after the first (lag $lagMs ms)", lagMs in 16..48)
@@ -368,9 +369,9 @@ class ComposerAttachmentAddMotionTest {
         // Landing position: 20 px from the box's left and 24 px from its top -> centre (171, 1874);
         // the tile lands after about 99 ms (33 ms size steps) and the X fades in AFTER it lands.
         assertNotNull("the first tile must have landed", aBoxes.last())
-        assertNear("landed tile centre x", 171f, aBoxes.last()!!.center.x, 3f)
-        assertNear("landed tile centre y", 1874f, aBoxes.last()!!.center.y, 3f)
-        val landedAt = aWidths.indexOfFirst { it >= 214f * 0.99f }
+        assertNear("landed tile centre x", 197f, aBoxes.last()!!.center.x, 3f)
+        assertNear("landed tile centre y", 1750f, aBoxes.last()!!.center.y, 3f)
+        val landedAt = aWidths.indexOfFirst { it >= 264f * 0.99f }
         assertTrue("the first tile must land near 99 ms (at ${elapsed(landedAt)} ms)", abs(elapsed(landedAt) - 99) <= 45)
         assertTrue("the remove X must not be visible at the landing frame", !xGrey[landedAt])
         val last = samples - 1

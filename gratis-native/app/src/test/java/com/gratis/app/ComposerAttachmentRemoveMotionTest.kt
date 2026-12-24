@@ -242,8 +242,8 @@ class ComposerAttachmentRemoveMotionTest {
 
         val restBox = boxTopPx()
         val restLogo = logoInkTopPx(capture())
-        assertNear("rest box top with two items", 1743f, restBox, 2f)
-        assertNear("rest greeting top with two items", 980f - 390f * 270f / 778f, restLogo, 4f)
+        assertNear("rest box top with two items", 1596f, restBox, 2f)
+        assertNear("rest greeting top with two items", 980f - 390f * 417f / 778f, restLogo, 4f)
 
         compose.onNodeWithTag("attachment_remove_touch_a", useUnmergedTree = true).performClick()
         compose.waitForIdle()
@@ -267,7 +267,7 @@ class ComposerAttachmentRemoveMotionTest {
             logoTops += logo
             lefts += (cyan?.left ?: -1f)
             // The X centre is at x 238 and y boxTop+64; sample its clear grey area 14 px above.
-            ghostGrey += isXGrey(bmp, 238, (box + 50f).roundToInt())
+            ghostGrey += isXGrey(bmp, 279, (box + 58f).roundToInt())
             println(
                 "ATTACH-REMOVE-MID i=%2d t=%3d boxTop=%6.1f cyanLeft=%s xGrey=%s".format(
                     i, i * 16, box, cyan?.left?.roundToInt()?.toString() ?: "null", ghostGrey.last()
@@ -278,14 +278,14 @@ class ComposerAttachmentRemoveMotionTest {
         // The state change and the first animation frame are quantised to the test clock, so the start
         // is DERIVED from the data: the last sampled frame at which the remaining tile is still in its
         // old slot (+242 px) is the start of the slide.
-        val startIdx = lefts.indexOfLast { it >= 300f }
+        val startIdx = lefts.indexOfLast { it >= 350f }
         assertTrue("the remaining tile's old slot must be seen before the slide", startIdx >= 0)
         val startTime = startIdx * 16
         fun elapsed(i: Int): Int = i * 16 - startTime
 
         // At the start: the first tile is already GONE, the second is in the old second slot, the removed
         // X is a full light-grey circle in the first slot, and neither the box nor the greeting has moved.
-        assertNear("second tile left at the start (old slot)", 306f, lefts[startIdx], 5f)
+        assertNear("second tile left at the start (old slot)", 362f, lefts[startIdx], 5f)
         assertTrue("the removed X must be a full light-grey circle at the start", ghostGrey[startIdx])
         assertNear("box top at the start", restBox, boxTops[startIdx], 2f)
         assertNear("greeting top at the start", restLogo, logoTops[startIdx], 3f)
@@ -298,11 +298,11 @@ class ComposerAttachmentRemoveMotionTest {
             assertNear("box top at frame $i (must not change)", restBox, boxTops[i], 2f)
             assertNear("greeting top at frame $i (must not change)", restLogo, logoTops[i], 3f)
         }
-        assertNear("the remaining tile's final slot", 64f, lefts.last(), 3f)
+        assertNear("the remaining tile's final slot", 65f, lefts.last(), 3f)
 
         // The owner's 40 / 62 / 74 / 90 / 100 % stops, relative to the slide's start.
         for ((fraction, nominalMs) in listOf(0.40f to 33, 0.62f to 66, 0.74f to 99, 0.90f to 132, 1.0f to 165)) {
-            val target = 64f + 242f * (1f - fraction)
+            val target = 65f + 297f * (1f - fraction)
             // Search only AFTER the animation's start: the transient frame where the tile is still in
             // its old slot (or already snapped) must not count as a reached stop.
             val idx = (startIdx + 1 until samples).firstOrNull { lefts[it] > 0f && lefts[it] <= target + 3f } ?: -1
@@ -347,7 +347,7 @@ class ComposerAttachmentRemoveMotionTest {
         compose.mainClock.autoAdvance = false
         compose.waitForIdle()
 
-        assertNear("rest box top with one item", 1743f, boxTopPx(), 2f)
+        assertNear("rest box top with one item", 1596f, boxTopPx(), 2f)
         compose.onNodeWithTag("attachment_remove_touch_a", useUnmergedTree = true).performClick()
         compose.waitForIdle()
 
@@ -378,7 +378,7 @@ class ComposerAttachmentRemoveMotionTest {
                 shrinkLefts += magenta.left
                 shrinkTopsFromBox += magenta.top - box
             }
-            xGrey += isXGrey(bmp, 238, (box + 50f).roundToInt())
+            xGrey += isXGrey(bmp, 279, (box + 58f).roundToInt())
             pillVisible += isPillColour(bmp, 210, 2090)
             sendTag += compose.onAllNodes(androidx.compose.ui.test.hasTestTag("send_message")).fetchSemanticsNodes().isNotEmpty()
             voiceTag += compose.onAllNodes(androidx.compose.ui.test.hasTestTag("voice_mode")).fetchSemanticsNodes().isNotEmpty()
@@ -390,13 +390,14 @@ class ComposerAttachmentRemoveMotionTest {
         }
 
         // The animation's start is DERIVED from the data: the last sampled frame where the last tile is
-        // still full size (214 px) is the start of the shrink. Before it the box is still 1743.
-        val startIdx = widths.indexOfLast { it >= 213f }
+        // still full size (264 px) is the start of the shrink. Before it the box is still 1596.
+        val startIdx = widths.indexOfLast { it >= 263f }
         assertTrue("the last tile must be full size before the shrink", startIdx >= 0)
         val startTime = startIdx * 16
         fun elapsed(i: Int): Int = i * 16 - startTime
-        // The box starts tall (1743) and shrinks to its 0-attachment rest (2013), only downward.
-        assertNear("box top at the start", 1743f, boxTops[startIdx], 2f)
+        // The box starts at the three-row height (572, top 1596) and shrinks to its 0-attachment rest
+        // (155, top 2013), only downward.
+        assertNear("box top at the start", 1596f, boxTops[startIdx], 2f)
         for (i in (startIdx + 1) until samples) {
             assertTrue("the box must only shrink downward (frame $i: ${boxTops[i - 1]} -> ${boxTops[i]})", boxTops[i] >= boxTops[i - 1] - 0.5f)
         }
@@ -409,7 +410,7 @@ class ComposerAttachmentRemoveMotionTest {
             0.07f to 33, 0.27f to 66, 0.41f to 99, 0.63f to 132, 0.79f to 165,
             0.90f to 198, 0.96f to 231, 0.99f to 264, 1.0f to 297,
         )) {
-            val target = 2013f - 270f * (1f - fraction)
+            val target = 2013f - 417f * (1f - fraction)
             val idx = boxTops.indexOfFirst { it >= target - 2f }
             assertTrue("box shrink stop $fraction must be reached", idx >= 0)
             assertTrue(
@@ -419,7 +420,7 @@ class ComposerAttachmentRemoveMotionTest {
         }
 
         // The greeting moves DOWN in the same frames, from the same value: on every sampled frame its top
-        // is the locked series value for that box top (980 at 2013, 844.7 at 1743).
+        // is the locked series value for that box top (980 at 2013, 771.0 at 1596).
         for (i in 0 until samples) {
             val expectedLogo = 980f - 390f * (2013f - boxTops[i]) / 778f
             assertNear("greeting top at frame $i (must follow the box)", expectedLogo, logoTops[i], 4f)
@@ -428,17 +429,17 @@ class ComposerAttachmentRemoveMotionTest {
 
         // The last thumbnail shrinks toward its TOP-LEFT in about 100 ms: while it is drawn, its left stays
         // at the box's 20 px inset (screen 64) and its top at the box's 24 px inset, while its width falls.
-        assertNear("the last tile is full size at the start", 214f, widths[startIdx], 3f)
-        val firstFade = (startIdx + 1 until samples).firstOrNull { widths[it] > 0f && widths[it] < 214f - 2f }
+        assertNear("the last tile is full size at the start", 264f, widths[startIdx], 3f)
+        val firstFade = (startIdx + 1 until samples).firstOrNull { widths[it] > 0f && widths[it] < 264f - 2f }
         assertTrue("the last tile must start shrinking", firstFade != null)
         val vanish = (startIdx + 1 until samples).firstOrNull { widths[it] <= 0f }
         assertTrue("the last tile must be gone in ~100 ms (at ${if (vanish != null) elapsed(vanish) else -1} ms)", vanish != null && elapsed(vanish) in 80..170)
         for (i in (startIdx + 1) until (vanish ?: samples)) {
             if (widths[i] <= 0f) continue
-            assertNear("shrinking tile left from the box at frame $i", 64f, shrinkLefts[shrinkLefts.size - 1], 4f)
+            assertNear("shrinking tile left from the box at frame $i", 65f, shrinkLefts[shrinkLefts.size - 1], 4f)
             assertTrue(
                 "shrinking tile top from the box at frame $i (${shrinkTopsFromBox.lastOrNull()})",
-                abs((shrinkTopsFromBox.lastOrNull() ?: -99f) - 24f) <= 4f,
+                abs((shrinkTopsFromBox.lastOrNull() ?: -99f) - 22f) <= 4f,
             )
             assertTrue("the shrinking tile must only get smaller", widths[i] <= widths[i - 1] + 1f)
         }
@@ -478,11 +479,12 @@ class ComposerAttachmentRemoveMotionTest {
         // With autoAdvance off, the type has to pass one frame before the layout shows it.
         compose.mainClock.advanceTimeBy(32)
         compose.waitForIdle()
-        // With text the box keeps the open height (287) + 270; the greeting maps 270 / 646 of its travel.
-        assertNear("box top with text and one item", 2168f - (287f + 270f), boxTopPx(), 3f)
+        // ROUND 5: with text the three-row box is the open one-line box (287) + 285 = 572, top 1596;
+        // the greeting's keyboard mapping is 390 / 646, so the 285 px attachment gain moves it 172.1.
+        assertNear("box top with text and one item", 2168f - (287f + 285f), boxTopPx(), 3f)
         assertNear(
             "greeting top with text and one item",
-            980f - 390f * 270f / 646f,
+            980f - 390f * 285f / 646f,
             logoInkTopPx(capture()),
             4f,
         )

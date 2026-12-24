@@ -233,39 +233,41 @@ class ComposerAttachmentUiTest {
         assertNear("rest box top with 0 items", 2013f, boxTopPx())
         assertNear("rest ring top with 0 items", 980f, logoInkTopPx(capture()))
 
-        // 1 item: the box is 270 px taller (top 1743); the greeting moves with it by 390 * 270 / 778 = 135.
+        // ROUND 5: with an attachment the box is the owner's three-row box: 572 px for one line
+        // (287 + 285). At rest (keyboard down, bottom 2168) its top is 1596; the greeting follows the
+        // box's own top: p = (2013 - top) / 778, ring = 980 - 390 * p.
         compose.runOnUiThread { pending.value = listOf(imageAttachment("a", 0xFFFF00FF.toInt())) }
         compose.waitForIdle()
         advance(20)
-        assertNear("rest box top with 1 item", 1743f, boxTopPx())
-        assertNear("rest ring top with 1 item", 980f - 390f * 270f / 778f, logoInkTopPx(capture()))
+        assertNear("rest box top with 1 item", 1596f, boxTopPx())
+        assertNear("rest ring top with 1 item", 980f - 390f * 417f / 778f, logoInkTopPx(capture()))
 
-        // Keyboard open: the box top is 1235 - 270 = 965; the greeting ends 590 - 135 = 455.
+        // Keyboard open: bottom 1522, top 950; the box moved 1063 px from its rest top.
         compose.runOnUiThread { ime.value = keyboardPx }
         compose.waitForIdle()
         advance(25)
-        assertNear("open box top with 1 item", 965f, boxTopPx())
-        assertNear("open ring top with 1 item", 590f - 390f * 270f / 778f, logoInkTopPx(capture()))
+        assertNear("open box top with 1 item", 950f, boxTopPx())
+        assertNear("open ring top with 1 item", 980f - 390f * 1063f / 778f, logoInkTopPx(capture()))
 
         // Keyboard closed again: back to the tall rest box and the same greeting.
         compose.runOnUiThread { ime.value = 0 }
         compose.waitForIdle()
         advance(25)
-        assertNear("closed box top with 1 item", 1743f, boxTopPx())
-        assertNear("closed ring top with 1 item", 980f - 390f * 270f / 778f, logoInkTopPx(capture()))
+        assertNear("closed box top with 1 item", 1596f, boxTopPx())
+        assertNear("closed ring top with 1 item", 980f - 390f * 417f / 778f, logoInkTopPx(capture()))
 
         // 2 items: the row is a fixed height, so neither number moves.
         compose.runOnUiThread { pending.value = pending.value + imageAttachment("b", 0xFF00FFFF.toInt()) }
         compose.waitForIdle()
         advance(20)
-        assertNear("rest box top with 2 items", 1743f, boxTopPx())
-        assertNear("rest ring top with 2 items", 980f - 390f * 270f / 778f, logoInkTopPx(capture()))
+        assertNear("rest box top with 2 items", 1596f, boxTopPx())
+        assertNear("rest ring top with 2 items", 980f - 390f * 417f / 778f, logoInkTopPx(capture()))
 
         compose.runOnUiThread { ime.value = keyboardPx }
         compose.waitForIdle()
         advance(25)
-        assertNear("open box top with 2 items", 965f, boxTopPx())
-        assertNear("open ring top with 2 items", 590f - 390f * 270f / 778f, logoInkTopPx(capture()))
+        assertNear("open box top with 2 items", 950f, boxTopPx())
+        assertNear("open ring top with 2 items", 980f - 390f * 1063f / 778f, logoInkTopPx(capture()))
 
         // Back to no items: remove the first (box stays tall), then the last (box shrinks back to 155).
         compose.runOnUiThread { ime.value = 0 }
@@ -274,7 +276,7 @@ class ComposerAttachmentUiTest {
         compose.onNodeWithTag("attachment_remove_touch_a", useUnmergedTree = true).performClick()
         compose.waitForIdle()
         advance(12)
-        assertNear("rest box top with 1 item after removing one", 1743f, boxTopPx())
+        assertNear("rest box top with 1 item after removing one", 1596f, boxTopPx())
         compose.onNodeWithTag("attachment_remove_touch_b", useUnmergedTree = true).performClick()
         compose.waitForIdle()
         advance(16)
@@ -299,21 +301,25 @@ class ComposerAttachmentUiTest {
         val second = boundsPx("attachment_tile_v")
         val third = boundsPx("attachment_tile_f")
 
-        // 214 px square tiles, 20 px from the box's left, 24 px from its top, 28 px apart.
-        assertNear("tile width", 214f, first.width, 2f)
-        assertNear("tile height", 214f, first.height, 2f)
-        assertNear("tile 1 left from box left", 20f, first.left - box.left, 2f)
-        assertNear("tile 1 top from box top", 24f, first.top - box.top, 2f)
-        assertNear("gap 1", 28f, second.left - first.right, 2f)
-        assertNear("gap 2", 28f, third.left - second.right, 2f)
-        assertNear("box height with attachments", 425f, box.height, 2f)
+        // ROUND 5 ITEM 1/2: 264 px square tiles, 21 px from the box's left, 22 px from its top, 33 px
+        // apart; the box is the three-row box, 572 px tall for one line; the row ends at 286 from the top.
+        assertNear("box height with attachments", 572f, box.height, 2f)
+        assertNear("tile width", 264f, first.width, 2f)
+        assertNear("tile height", 264f, first.height, 2f)
+        assertNear("tile 1 left from box left", 21f, first.left - box.left, 2f)
+        assertNear("tile 1 top from box top", 22f, first.top - box.top, 2f)
+        assertNear("tile 1 bottom from box top", 286f, first.bottom - box.top, 2f)
+        assertNear("gap 1", 33f, second.left - first.right, 2f)
+        assertNear("gap 2", 33f, third.left - second.right, 2f)
+        assertNear("box left", 44f, box.left, 2f)
+        assertNear("box right", 1036f, box.right, 2f)
 
-        // Remove circle: 44 px, its centre 40 px in from the tile's top-right corner.
+        // ROUND 5 ITEM 2: the remove circle is 66 px, its centre 50 px in from the tile's top-right.
         val remove = boundsPx("attachment_remove_a")
-        assertNear("remove circle width", 44f, remove.width, 1.5f)
-        assertNear("remove circle height", 44f, remove.height, 1.5f)
-        assertNear("remove circle centre x", first.right - 40f, remove.center.x, 1.5f)
-        assertNear("remove circle centre y", first.top + 40f, remove.center.y, 1.5f)
+        assertNear("remove circle width", 66f, remove.width, 1.5f)
+        assertNear("remove circle height", 66f, remove.height, 1.5f)
+        assertNear("remove circle centre x", first.right - 50f, remove.center.x, 1.5f)
+        assertNear("remove circle centre y", first.top + 50f, remove.center.y, 1.5f)
 
         // A video's duration chip and a file's name and type.
         compose.onNodeWithTag("attachment_duration_v", useUnmergedTree = true).assertIsDisplayed()

@@ -58,16 +58,28 @@ data class AttachmentRemovalEvent(
  * steps (297 ms).
  */
 internal object AttachmentMotion {
-    const val EXTRA_HEIGHT_PX = 270f
-    const val TILE_PX = 214f
-    const val TILE_GAP_PX = 28f
-    const val TILE_LEFT_PX = 20f
-    const val TILE_TOP_PX = 24f
-    const val TILE_RADIUS_PX = 40f
-    const val REMOVE_CIRCLE_PX = 44f
-    const val REMOVE_CENTRE_INSET_PX = 40f
+    // ROUND 5 ITEM 1/2 (owner, 2026-12-24): the owner's three-row box. One line of text with an
+    // attachment is 572 px = 287 (the open one-line box) + 285; the thumbnails occupy 22..286 from the
+    // box top, the text row is 330..396 (centre 363) and the buttons are 445.5..544.5 (centre 495).
+    const val EXTRA_HEIGHT_PX = 285f
+    const val TILE_PX = 264f
+    const val TILE_GAP_PX = 33f
+    const val TILE_LEFT_PX = 21f
+    const val TILE_TOP_PX = 22f
+    const val TILE_RADIUS_PX = 44f
+    const val REMOVE_CIRCLE_PX = 66f
+    const val REMOVE_CENTRE_INSET_PX = 50f
     const val SLOT_PITCH_PX = TILE_PX + TILE_GAP_PX
     const val FRAME_MS = 33
+    // ROUND 5 ITEM 2: the duration chip is 86 x 52 px, 22 px in from the tile's bottom-left corner.
+    const val DURATION_CHIP_W_PX = 86f
+    const val DURATION_CHIP_H_PX = 52f
+    const val DURATION_CHIP_INSET_PX = 22f
+    // ROUND 5 ITEM 2: the tiles' start centre is the + disc: 77 px from the box's left and 77.5 px above
+    // its bottom; the + does not move while the box grows upward, so the start is a function of the box's
+    // current height only (see the strip).
+    const val PLUS_CENTRE_X_PX = 77f
+    const val PLUS_CENTRE_FROM_BOTTOM_PX = 77.5f
 
     const val ADD_BOX_MS = 150
     const val ENTER_LAND_MS = 99

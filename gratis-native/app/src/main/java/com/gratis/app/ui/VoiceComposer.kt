@@ -111,6 +111,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -124,6 +126,7 @@ import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
@@ -367,6 +370,28 @@ internal fun composerOpenCardHeightPx(lines: Int): Float =
     COMPOSER_OPEN_ONE_LINE_PX + COMPOSER_LINE_STEP_PX * (lines.coerceIn(1, COMPOSER_MAX_LINES) - 1)
 
 /**
+ * ROUND 5 (owner, 2026-12-24): THE BOX'S HEIGHT IN PX FROM ONE VALUE.
+ *
+ * Without attachments: base = 155 + (open - 155) * visualOpen (the locked two-row bar).
+ * With attachments: the owner's three-row layout is ALWAYS the base `open + 285 px` (572 px for one
+ * line): thumbnails 22..286, text row 330..396 (centre 363), buttons 445.5..544.5 (centre 495).
+ * [attachmentLiftPx] is 0..285, animated by ChatScreen: 0 = no attachment block, 285 = the full block.
+ *   height = base + (open + 285 - base) * (attachmentLiftPx / 285)
+ * so the whole box (including the text field's own row) is ONE value; with 0 it is exactly the old height.
+ */
+internal fun composerLayoutHeightPx(
+    openPx: Float,
+    visualOpen: Float,
+    attachmentLiftPx: Float,
+    closedPx: Float = COMPOSER_CLOSED_HEIGHT_PX,
+): Float {
+    val base = closedPx + (openPx - closedPx) * visualOpen.coerceIn(0f, 1f)
+    val t = (attachmentLiftPx.coerceAtLeast(0f) / AttachmentMotion.EXTRA_HEIGHT_PX).coerceIn(0f, 1f)
+    val full = openPx + AttachmentMotion.EXTRA_HEIGHT_PX
+    return base + (full - base) * t
+}
+
+/**
  * ROUND 3: THE BOX'S PROGRESS FROM CLOSED TO OPEN - its TOP EDGE's travel, 0..1, the ONE number the
  * greeting is computed from.
  *
@@ -378,6 +403,9 @@ internal fun composerOpenCardHeightPx(lines: Int): Float =
  * -1 for the grid) and 0 when the box holds text (such a box keeps its full height while the keyboard
  * hides). [fullImePx] is the keyboard's FULL height: WindowInsets.imeAnimationTarget while it opens
  * (known from the first animated frame), and the largest height seen while it closes.
+ * ROUND 5 adds the attachment gain: the three-row box is taller by (open + 285 - base) * t (285 * t when
+ * the box holds text), so the greeting follows the box when attachments make it taller too; with 0 this
+ * is the round-3 formula exactly.
  *
  * The greeting reads this in its draw phase (after the box's layout in the same frame), so the box's
  * top and the greeting's top are the same progress in the same frame: 0 -> 980 px, 1 -> 590 px.
@@ -390,9 +418,10 @@ internal fun composerBoxTopProgress(
     lines: Int,
     hasText: Boolean,
     dockShown: Boolean = true,
-    // ROUND 4: the attachment block's height (0..270 px) is part of the box's top travel, so the greeting
-    // that reads this progress follows the box when attachments make it taller too. 0 - the default, and
-    // the only value in every earlier test - leaves the locked 980 / 590 keyboard series exactly as it was.
+    // ROUND 4/5: the attachment block's height (0..285 px) is part of the box's top travel, so the
+    // greeting that reads this progress follows the box when attachments make it taller too. 0 - the
+    // default, and the only value in every pre-round-4 test - leaves the locked 980 / 590 keyboard
+    // series exactly as it was.
     attachmentLiftPx: Float = 0f,
 ): Float {
     val restHeightPx = COMPOSER_CLOSED_HEIGHT_PX
@@ -400,10 +429,16 @@ internal fun composerBoxTopProgress(
     val heightGrowth = if (hasText) 0f else (openHeightPx - restHeightPx)
     val full = composerBoxLiftPx(fullImePx, navPx, dockShown) + heightGrowth
     if (full <= 0.01f) return 0f
-    val now = composerBoxLiftPx(imePx, navPx, dockShown) + heightGrowth * morph.coerceIn(0f, 1f) +
-        attachmentLiftPx.coerceAtLeast(0f)
-    // No upper clamp: an attachment can put the box 270 px above its attachment-free rest place, and the
-    // greeting's own floor (330 px) is what keeps it on screen. The keyboard-only range is still 0..1.
+    // The box's top moves by the attachment height it actually gains over its attachment-free height:
+    //   with no text: base = 155 + (open - 155) * morph, so the gain is (open + 285 - base) * t;
+    //   with text:   base = open (a box with text keeps its full height), so the gain is 285 * t.
+    val m = morph.coerceIn(0f, 1f)
+    val baseHeightPx = if (hasText) openHeightPx else restHeightPx + (openHeightPx - restHeightPx) * m
+    val t = (attachmentLiftPx.coerceAtLeast(0f) / AttachmentMotion.EXTRA_HEIGHT_PX).coerceIn(0f, 1f)
+    val attachGainPx = (openHeightPx + AttachmentMotion.EXTRA_HEIGHT_PX - baseHeightPx) * t
+    val now = composerBoxLiftPx(imePx, navPx, dockShown) + heightGrowth * m + attachGainPx
+    // No upper clamp: attachments can put the box above its attachment-free open place and the greeting's
+    // own 330 px floor is what keeps it on screen. The keyboard-only range is still 0..1.
     return (now / full).coerceAtLeast(0f)
 }
 
@@ -1140,11 +1175,26 @@ fun VoiceComposer(
     attachmentRemoval: AttachmentRemovalEvent? = null,
     onAddClick: () -> Unit = {},
     onRemoveAttachment: (ComposerAttachment) -> Unit = {},
+    // ROUND 5 ITEM 1: after the picker returns the field takes focus and the keyboard opens. The token
+    // is incremented by ChatScreen after a pick; 0 (the default, and every existing test) makes NO
+    // focus or keyboard request, so the locked "this composer requests no keyboard" tests still hold.
+    focusRequestToken: Int = 0,
 ) {
     val context = LocalContext.current
     // VARIANT B: `LocalSoftwareKeyboardController`, `LocalFocusManager`, `FocusRequester`,
     // `PlatformKeyboardController` and the one-gate `keyboardController` ARE ALL GONE. This composer never
     // asks for focus, never clears it, never shows or hides the keyboard. The field does all of it itself.
+    // ROUND 5 ITEM 1: ONE exception, and only for an explicit pick: `focusRequestToken` > 0 (a new value)
+    // focuses the field and asks the keyboard to show. Token 0 never calls either, so the locked tests
+    // that assert "no keyboard request" stay true.
+    val focusRequester = remember { FocusRequester() }
+    val softwareKeyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(focusRequestToken) {
+        if (focusRequestToken > 0) {
+            runCatching { focusRequester.requestFocus() }
+            softwareKeyboard?.show()
+        }
+    }
     val currentOnSend by rememberUpdatedState(onSend)
     // The has-text callback can change identity between recompositions; the effect below must always call
     // the newest one, or the greeting would be told about the first lambda for ever.
@@ -1334,7 +1384,9 @@ fun VoiceComposer(
     // resting bar. `keepsFullHeight` is that switch, and `visualOpen` is the one number every morphing
     // visual reads: pinned fully open while the card keeps its height, the animated progress otherwise.
     val keepsFullHeight = idle && text.isNotBlank()
-    val inBCard = idle && (state != ComposerState.COLLAPSED || keepsFullHeight)
+    // ROUND 5 ITEM 1: with attachments the field is always in its full three-row form (all its lines
+    // and its caret sit in the field), so `inBCard` is true for an attachment box too.
+    val inBCard = idle && (state != ComposerState.COLLAPSED || keepsFullHeight || attachPresent)
     // ITEM 10: the caret's blink.
     var caretOn by remember { mutableStateOf(true) }
     // C1: every keystroke, Backspace, Enter, paste, tap, cursor move or selection change makes the caret
@@ -1439,6 +1491,11 @@ fun VoiceComposer(
     // visibility read it; the greeting reads the same lift in ChatScreen, so box and greeting cannot drift.
     val attachVisual = (attachmentLiftPx / AttachmentMotion.EXTRA_HEIGHT_PX).coerceIn(0f, 1f)
     val attachmentAction = !sending && (attachments.isNotEmpty() || attachVisual > 0.001f)
+    // ROUND 5 ITEM 1: the three-row box exists from the moment an attachment is present (or animating in
+    // or out); the text field is in its open position and shows all its lines from then on - even with
+    // empty text and the keyboard down - so the field can never be painted under the buttons.
+    val attachPresent = !sending && (attachments.isNotEmpty() || attachmentRemoval != null || attachVisual > 0.001f)
+    val fieldOpen = if (attachPresent) maxOf(visualOpen, attachVisual, 0.001f) else visualOpen
     // End-of-animation bookkeeping: Expanding -> Expanded, Collapsing -> Collapsed, and nothing else.
     LaunchedEffect(progress.value, expanded) {
         if (expanded && progress.value > 0.999f && composerState.value == ComposerState.EXPANDING) {
@@ -1717,11 +1774,13 @@ fun VoiceComposer(
                         // inside the layout lambda keeps it out of composition.
                         .layout { measurable, constraints ->
                             val open = visualOpen.coerceIn(0f, 1.05f)
-                            // ROUND 4: attachments add their own height on top of the locked 155 / 287 px
-                            // card; the bottom edge stays put and the top grows upward. With no attachments
-                            // attachmentLiftPx is 0, so the measured height is unchanged.
-                            val heightPx = (restHeightDp + (openHeightDp.value - restHeightDp) * open).dp.roundToPx() +
-                                attachmentLiftPx.roundToInt()
+                            // ROUND 5 ITEM 1: ONE height value. Without attachments it is exactly the old
+                            // 155 / 287 px card. With attachments it is the owner's three-row box: 572 px
+                            // for one line (open one line + 285), the whole height animated from the current
+                            // height by the same `attachmentLiftPx` that moves the text row, the greeting and
+                            // the thumbnails. The bottom edge stays put; the top grows upward.
+                            val openPx = openHeightDp.value.toPx()
+                            val heightPx = composerLayoutHeightPx(openPx, open, attachmentLiftPx).roundToInt()
                             val placeable = measurable.measure(
                                 constraints.copy(minHeight = heightPx, maxHeight = heightPx)
                             )
@@ -1751,18 +1810,22 @@ fun VoiceComposer(
                     // 24 px below its top. It is drawn first so the text and controls keep their own places;
                     // the 270 px block that holds it is the box's own extra height (see the layout above).
                     if (attachments.isNotEmpty() || attachmentRemoval != null || attachmentLiftPx > 0.5f) {
-                        val baseHeightPx = with(density) {
-                            (restHeightDp + (openHeightDp.value - restHeightDp) * visualOpen.coerceIn(0f, 1.05f))
-                                .dp.toPx()
-                        }
+                        // ROUND 5 ITEM 1/5: the box's CURRENT height, from the same one value as the
+                        // layout above; the strip uses it to start a new thumbnail at the + disc (whose
+                        // centre is 77.5 px above the box's bottom, wherever the box's top is this frame).
+                        val boxHeightNowPx = composerLayoutHeightPx(
+                            openHeightDp.value.toPx(),
+                            visualOpen.coerceIn(0f, 1.05f),
+                            attachmentLiftPx,
+                        )
                         ComposerAttachmentStrip(
                             attachments = attachments,
                             settledIds = settledAttachmentIds,
-                            baseBoxHeightPx = baseHeightPx,
+                            boxHeightPx = boxHeightNowPx,
                             removal = attachmentRemoval,
                             onRemove = onRemoveAttachment,
-                            // The strip's own scroll container spans the full card width and starts at the
-                            // card's top; its tiles sit at (20, 24) and its fly-in region starts near the +.
+                            // The strip fills the card (under the text row and the buttons), so the flight
+                            // from the + is never clipped at the row's edge.
                             modifier = Modifier.align(Alignment.TopStart),
                         )
                     }
@@ -1787,7 +1850,9 @@ fun VoiceComposer(
                             // re-layout the text on every frame, which is the second half of the old stutter.
                             .graphicsLayer {
                                 // ITEM 2: a box that keeps its height does not slide its words back either.
-                                val open = visualOpen.coerceIn(0f, 1f)
+                                // ROUND 5: a box with attachments is always in its open position (x 82), so
+                                // the field is where the open box puts it the moment an attachment exists.
+                                val open = fieldOpen.coerceIn(0f, 1f)
                                 // ITEM 9: closing slides the words 130 px to the right, from x 82 to x 212 - the
                                 // owner's two measured positions, so the travel is their difference and nothing
                                 // else. It is a translation, never a width change.
@@ -1854,6 +1919,9 @@ fun VoiceComposer(
                                 // "chat_composer" node keeps the VIEWPORT's bounds (the field's 44.5 px top and
                                 // its width), which the soak tests measure.
                                 .onSizeChanged { if (it.width != fieldWidthPx) fieldWidthPx = it.width }
+                                // ROUND 5 ITEM 1: the seam above focuses this field after a pick. The
+                                // token 0 default never calls it, so no existing behaviour changes.
+                                .focusRequester(focusRequester)
                                 // VARIANT B: `.focusRequester(focusRequester)` is GONE - nothing in this file
                                 // ever calls requestFocus(). What stays is a LOG ONLY observer: it records the
                                 // focus change and changes nothing, so the flicker can be timed against it.
@@ -1900,10 +1968,10 @@ fun VoiceComposer(
                                         ),
                                     contentAlignment = Alignment.TopStart,
                                 ) {
-                                    // ROUND 4: with attachments there is no placeholder - the row itself is
-                                    // what the tall empty box shows (and while the last item shrinks away the
-                                    // box is still tall, so the placeholder returns only when it has finished).
-                                    if (text.isEmpty() && attachments.isEmpty() && attachmentLiftPx <= 1f) {
+                                    // ROUND 5 ITEM 1: the field is ALWAYS there and editable, so the
+                                    // "Ask Gratis" hint is shown whenever the field is empty - with
+                                    // attachments too (it is the only hint that the row is a text field).
+                                    if (text.isEmpty()) {
                                         // ITEM 5: the placeholder reads "Sending..." while the reply streams
                                         // and "Ask Gratis" otherwise (the owner's Sending state).
                                         // D3: the placeholder KEEPS item 9's 77.5 px vertical centre. The row

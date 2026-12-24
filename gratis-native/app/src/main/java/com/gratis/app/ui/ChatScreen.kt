@@ -239,6 +239,9 @@ fun ChatScreen(
     }
     var attachmentRemoval by remember { mutableStateOf<AttachmentRemovalEvent?>(null) }
     var attachmentRemovalToken by remember { mutableStateOf(0L) }
+    // ROUND 5 ITEM 1: after a picker returns, the field takes focus and the keyboard opens. Bumping this
+    // token is the one request; the composer's default token 0 makes no focus/keyboard call at all.
+    var focusRequestToken by remember { mutableStateOf(0) }
     var attachmentPreviousIds by remember { mutableStateOf(attachmentState.value.map { it.id }) }
     val attachmentScope = rememberCoroutineScope()
     var streaming by remember { mutableStateOf(false) }
@@ -274,6 +277,8 @@ fun ChatScreen(
     fun addPickedAttachment(attachment: ComposerAttachment) {
         attachmentRemoval = null
         attachmentState.value = attachmentState.value + attachment
+        // ROUND 5 ITEM 1: the picker has returned - focus the text field and open the keyboard.
+        focusRequestToken += 1
     }
 
     fun removeAttachment(attachment: ComposerAttachment) {
@@ -1243,6 +1248,7 @@ fun ChatScreen(
                 showAddMenu = true
             },
             onRemoveAttachment = { removeAttachment(it) },
+            focusRequestToken = focusRequestToken,
         )
         if (showModelMenu) {
             ModelMenuSheet(

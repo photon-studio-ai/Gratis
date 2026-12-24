@@ -88,7 +88,7 @@ private val AttachmentAccent = Color(0xFFDB6B4A)
 internal fun ComposerAttachmentStrip(
     attachments: List<ComposerAttachment>,
     settledIds: Set<String>,
-    baseBoxHeightPx: Float,
+    boxHeightPx: Float,
     removal: AttachmentRemovalEvent?,
     onRemove: (ComposerAttachment) -> Unit,
     modifier: Modifier = Modifier,
@@ -128,27 +128,26 @@ internal fun ComposerAttachmentStrip(
         }
     }
 
-    // The scroll container is the whole card width and 260 px tall (the 214 px row at y 24 plus room
-    // above/below), so a thumbnail flying in from the + is NOT clipped at the row's own edge: it starts
-    // at the +, which is 20 px left of the row's first slot and a little below the row. The row itself
-    // still scrolls sideways and clips at the card's edges.
+    // ROUND 5 ITEM 1: the strip fills the whole card (it is drawn first, under the text row and the
+    // buttons) so a thumbnail flying in from the + is never clipped at the row's own edge: it starts at
+    // the + disc, whose centre is 77.5 px above the card's bottom, and lands at 21 px from the box's
+    // left and 22 px from its top. The scroll viewport is the whole card, so only the card's own edges
+    // clip; the row still scrolls sideways.
     val scroll = rememberScrollState()
     Box(
         modifier
-            .fillMaxWidth()
-            .height(dpOf(260f))
+            .fillMaxSize()
             .testTag(testTag)
     ) {
         Box(
             Modifier
-                .fillMaxWidth()
-                .height(dpOf(260f))
+                .fillMaxSize()
                 .horizontalScroll(scroll)
         ) {
             Box(
                 Modifier
                     .width(dpOf(contentWidthPx))
-                    .height(dpOf(260f))
+                    .fillMaxSize()
             ) {
                 attachments.forEachIndexed { index, attachment ->
                     val newOrder = attachments.take(index).count { it.id !in settledIds }
@@ -165,8 +164,15 @@ internal fun ComposerAttachmentStrip(
                         slotLeftPx = AttachmentMotion.TILE_LEFT_PX + AttachmentMotion.slotLeftPx(index),
                         animateEntrance = isNew,
                         delayMs = delayMs,
-                        startOffsetX = -(50f + AttachmentMotion.SLOT_PITCH_PX * index),
-                        startOffsetY = baseBoxHeightPx - 208.5f,
+                        // ROUND 5 ITEM 5: the start is the + disc's centre: 77 px from the box's left,
+                        // and 77.5 px above the box's bottom (the box grows upward, so the + is a
+                        // function of the current box height: centre y = boxHeight - 77.5; the tile's
+                        // layout centre is 22 + 132 = 154; so the offset is boxHeight - 231.5).
+                        startOffsetX = AttachmentMotion.PLUS_CENTRE_X_PX -
+                            (AttachmentMotion.TILE_LEFT_PX + AttachmentMotion.SLOT_PITCH_PX * index +
+                                AttachmentMotion.TILE_PX / 2f),
+                        startOffsetY = boxHeightPx - (AttachmentMotion.TILE_TOP_PX + AttachmentMotion.TILE_PX / 2f) -
+                            AttachmentMotion.PLUS_CENTRE_FROM_BOTTOM_PX,
                         shiftPx = slotShift,
                         onRemove = onRemove,
                         dpOf = dpOf,
@@ -181,8 +187,8 @@ internal fun ComposerAttachmentStrip(
                     Box(
                         Modifier
                             .offset(
-                                x = dpOf(AttachmentMotion.TILE_LEFT_PX + removal.index * AttachmentMotion.SLOT_PITCH_PX + 214f - 40f - 22f),
-                                y = dpOf(AttachmentMotion.TILE_TOP_PX + 40f - 22f),
+                                x = dpOf(ghostCentreX(removal.index) - AttachmentMotion.REMOVE_CIRCLE_PX / 2f),
+                                y = dpOf(ghostCentreY() - AttachmentMotion.REMOVE_CIRCLE_PX / 2f),
                             )
                             .size(dpOf(AttachmentMotion.REMOVE_CIRCLE_PX))
                             .graphicsLayer {
@@ -219,8 +225,8 @@ internal fun ComposerAttachmentStrip(
                     Box(
                         Modifier
                             .offset(
-                                x = dpOf(AttachmentMotion.TILE_LEFT_PX + removal.index * AttachmentMotion.SLOT_PITCH_PX + 214f - 40f - 22f),
-                                y = dpOf(AttachmentMotion.TILE_TOP_PX + 40f - 22f),
+                                x = dpOf(ghostCentreX(removal.index) - AttachmentMotion.REMOVE_CIRCLE_PX / 2f),
+                                y = dpOf(ghostCentreY() - AttachmentMotion.REMOVE_CIRCLE_PX / 2f),
                             )
                             .size(dpOf(AttachmentMotion.REMOVE_CIRCLE_PX))
                             .graphicsLayer {
@@ -284,15 +290,17 @@ private fun AttachmentTile(
     ) {
         AttachmentThumbnail(attachment, dpOf)
 
-        // The remove circle: its visual is the owner's 44 px light-grey disc at the owner's centre
-        // (40 px in from the tile's top-right corner); its touch area is the 48 dp target around it.
-        // The target is clipped at the strip's top edge, but its centre is inside and reachable.
-        val circleLeftPx = AttachmentMotion.TILE_PX - 40f - 22f
-        val circleTopPx = 40f - 22f
+        // ROUND 5 ITEM 2: the remove circle is a 66 px light-grey (#EDEDED) disc with a dark X, its
+        // centre 50 px in from the tile's top and right edges; its touch area is the 48 dp target around
+        // it (132 px), which stays inside the tile at the top and goes 13 px past the left edge - the
+        // tile is clipped by nothing but the card, so the whole target is reachable.
+        val removeR = AttachmentMotion.REMOVE_CIRCLE_PX / 2f
+        val circleLeftPx = AttachmentMotion.TILE_PX - AttachmentMotion.REMOVE_CENTRE_INSET_PX - removeR
+        val circleTopPx = AttachmentMotion.REMOVE_CENTRE_INSET_PX - removeR
         Box(
             Modifier
-                .offset(x = dpOf(circleLeftPx - 44f), y = dpOf(circleTopPx - 44f))
-                .size(dpOf(AttachmentMotion.REMOVE_CIRCLE_PX + 88f))
+                .offset(x = dpOf(circleLeftPx + removeR - 66f), y = dpOf(circleTopPx + removeR - 66f))
+                .size(dpOf(132f))
                 .graphicsLayer { alpha = xAlpha.value }
                 .clickable { onRemove(attachment) }
                 .testTag("attachment_remove_touch_${attachment.id}"),
@@ -308,6 +316,14 @@ private fun AttachmentTile(
         }
     }
 }
+
+/** The removed X's old slot centre: 50 px in from the tile's top and right edges. */
+private fun ghostCentreX(index: Int): Float =
+    AttachmentMotion.TILE_LEFT_PX + index * AttachmentMotion.SLOT_PITCH_PX +
+        AttachmentMotion.TILE_PX - AttachmentMotion.REMOVE_CENTRE_INSET_PX
+
+private fun ghostCentreY(): Float =
+    AttachmentMotion.TILE_TOP_PX + AttachmentMotion.REMOVE_CENTRE_INSET_PX
 
 /** The 44 px light-grey circle with a dark X, drawn by hand (Canvas strokes). */
 @Composable
