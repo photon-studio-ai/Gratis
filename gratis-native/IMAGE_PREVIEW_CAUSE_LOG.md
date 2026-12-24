@@ -125,3 +125,53 @@ in every frame of both fades with the keyboard open and with it closed.
 Updated (only the values round 6 replaces): the image fade test now expects 100 ms, the close tests expect
 130 ms, and image header expectations are the new positions. No assertion was weakened; all old video/file
 preview assertions stay.
+
+---
+
+# ROUND 7 (owner, 2026-12-24): TALL SCREENSHOT FAILED — IMAGE AREA, HEADER, EXACT ICONS
+
+## 1. Why a tall screenshot failed on the real phone
+Round 6 drew the image with `Modifier.fillMaxWidth()` + `ContentScale.FillWidth`, centred in the full
+screen Box (screen centre y=1200), with NO image area and NO clipping.
+
+- A 1080×2400 tall screenshot therefore became **1080×2400 at y=0..2400**: it sat under the status bar,
+  under the header text/icons, and under the navigation bar. The header was only a Row over the image
+  (no solid band), so the screenshot really showed through behind the name and pencil/X.
+- There was no clip at y=260..2240, so pinch/double-tap zoom could also draw the image under the header.
+- A wide 3:2 image was 1080×720 at y=840..1560 (already full width, centre 1200) — which is why only the
+  tall screenshot from the owner's phone exposed the bug.
+
+Round 7 gives the image one explicit area, `x 0..1080, y 260..2240`, clips all image drawing to it, draws
+the header on a solid `#000000` band `y 0..260` above it, and uses contain-fit.
+
+## 2. Contain-fit and the two centres
+For a bitmap `w × h`, `scale = min(1080 / w, 1980 / h)`; displayed size `w' = w * scale`, `h' = h * scale`;
+`left = (1080 - w') / 2`; every fitted rect is inside `y 260..2240`:
+- if `h' <= 1880` (full-width / wide images, including 3:2, 4:3 and square): `centreY = 1200`,
+  `top = 1200 - h'/2` (top ≥ 260, bottom ≤ 2140);
+- if `h' > 1880` (tall screenshots, e.g. 1080×2400 → 891×1980): `centreY = 1250`,
+  `top = 1250 - h'/2` (top ≥ 260, bottom ≤ 2240; a 1080×2400 image is exactly 260..2240).
+A tall image therefore fills the image area's height with its whole content visible and centred at
+(540, 1250); a wide image stays full width and centred at (540, 1200).
+
+## 3. Other round-7 fixes (image preview only)
+- Header band: solid `#000000` 0..260, drawn AFTER the image area; image is clipped at 260, so it can
+  never appear under the header or status bar, even at 4x zoom and full pan.
+- Name: white, left edge x=88, centre y=165, one line, ellipsis at x=760 (max width 672 px; was 660).
+- Pencil: the owner's 24×24 vector `M4 20 L5 15.5 L16 4.5 Q17.5 3 19 4.5 L19.5 5 Q21 6.5 19.5 8 L8.5 19 Z`,
+  scaled to 50 px, stroke 2 (scaled), round caps and joins, **outline only, no fill**, white, no circle or
+  background, centre (832, 165), touch area 130 px. Replaces the old filled three-bar drawing.
+- X: the owner's 24×24 vector `M4 4 L20 20 M20 4 L4 20`, scaled to 46 px, stroke 2 (scaled), round caps,
+  white, no circle or background, centre (976, 165), touch area 130 px.
+- Gestures now live on the clipped image-area Box: pinch zoom (1..4x) and double-tap 1x <-> 2x (second
+  double-tap returns fitted) with pan clamped to the zoom growth; all image drawing is clipped to
+  `x 0..1080, y 260..2240`.
+- Motion stays the round-6 whole-preview cross-fade: 100 ms open, 130 ms close, no slide/scale; the chat
+  behind stays frozen (round-6 freeze, image only).
+- Video/file previews, sheets, composer, thumbnails, header and all other screens are untouched.
+
+## 4. Tests (round 7)
+New `ImagePreviewRound7Test`: tall 1080×2400 screenshot and wide 3000×1000 image; fitted bounds and
+contain-fit; zoomed bounds/clipping with pixel scans (no image pixels in the header band y<260 or below
+y>2240); no header overlap; full-window black coverage; double-tap 1x↔2x and pinch; pixel assertions on the
+thin-outline pencil (empty middle) and X; golden header/icons captures. Round-6 motion/composer tests stay.

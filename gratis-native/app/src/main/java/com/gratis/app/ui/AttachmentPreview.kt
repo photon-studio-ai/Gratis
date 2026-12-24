@@ -4,11 +4,13 @@
 // box still removes, only the rest of the tile previews. The box, the files and the typed text are never
 // changed by a preview.
 //
-//   ROUND 6: IMAGE ONLY — full-screen pure-black edge-to-edge window, the whole preview cross-fades as
-//          one layer (100 ms in, 130 ms out); name white at x=88 / centre y=165, 17.92 sp; pencil 50 px
-//          at (832, 165), X 46 px at (976, 165), both 130 px touch targets; image fit to width, centred
-//          at y=1200; a 60 ms grey press circle on the thumbnail before the fade; pinch/double-tap zoom;
-//          the pencil shows "Coming soon".
+//   ROUND 7: IMAGE ONLY — full-screen pure-black edge-to-edge window. The whole image is contain-fit in
+//          the clipped area x 0..1080, y 260..2240 (tall images centred y=1250; wide images full width at
+//          y=1200); a solid black header band 0..260 sits above it. Name white at x=88 / centre y=165
+//          (17.92 sp, ellipsis before x=760); the owner's exact 24x24 pencil/X vectors (stroke 2, round
+//          caps/joins, no fill, no circle): 50 px at (832,165) and 46 px at (976,165), 130 px targets.
+//          Pinch/double-tap zoom stays clipped inside the image area. Whole preview cross-fades 100 ms
+//          in / 130 ms out; a 60 ms grey press circle precedes the open; the pencil shows "Coming soon".
 //   VIDEO: a page slides up from the bottom in ~200 ms with rounded top corners; header X / name / share;
 //          white ring spinner while loading; centre play/pause circle; "00:00 / 00:25" pill bottom-left;
 //          fullscreen bottom-right; an orange (#DB6B4A) seek bar; "Download" at the bottom. It really
@@ -75,6 +77,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -83,7 +86,10 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
@@ -113,6 +119,7 @@ import com.gratis.app.ui.theme.InterTight
 import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** One attachment to preview, from the box (`ComposerAttachment`) or from a sent message. */
@@ -136,6 +143,68 @@ internal val PreviewAlphaKey = SemanticsPropertyKey<Float>("PreviewAlpha")
 internal val PreviewFillArgbKey = SemanticsPropertyKey<Int>("PreviewFillArgb")
 internal val PreviewNameArgbKey = SemanticsPropertyKey<Int>("PreviewNameArgb")
 internal val PreviewNameSizeSpKey = SemanticsPropertyKey<Float>("PreviewNameSizeSp")
+
+/** ROUND 7: the current zoom (1 = fitted) on the clipped image area, published for the gesture tests. */
+internal val PreviewZoomKey = SemanticsPropertyKey<Float>("PreviewZoom")
+
+/** ROUND 7 geometry, in the owner's 1080 x 2400 px. */
+private const val IMAGE_PREVIEW_AREA_TOP_PX = 260f
+private const val IMAGE_PREVIEW_AREA_BOTTOM_PX = 2240f
+private const val IMAGE_PREVIEW_AREA_HEIGHT_PX = 1980f
+private const val IMAGE_PREVIEW_SCREEN_WIDTH_PX = 1080f
+private const val IMAGE_PREVIEW_WIDE_CENTRE_Y_PX = 1200f
+private const val IMAGE_PREVIEW_TALL_CENTRE_Y_PX = 1250f
+private const val IMAGE_PREVIEW_HEADER_BOTTOM_PX = 260f
+
+/** Where the whole image sits in the 1080 x 1980 image area, after contain-fit. */
+private data class FittedImage(
+    val leftPx: Float,
+    val topPx: Float,
+    val widthPx: Float,
+    val heightPx: Float,
+)
+
+/**
+ * ROUND 7: contain-fit in the owner's image area x 0..1080, y 260..2240.
+ *
+ * `scale = min(1080 / w, 1980 / h)`. A wide image that reaches the full width and needs no height
+ * containment (h' <= 1880) is centred at y=1200; a tall image (e.g. a 1080 x 2400 screenshot, h'=1980)
+ * is centred at y=1250. Both centres keep the whole fitted image inside y 260..2240.
+ */
+private fun fittedImage(bitmapWidth: Int, bitmapHeight: Int): FittedImage {
+    val w = bitmapWidth.toFloat().coerceAtLeast(1f)
+    val h = bitmapHeight.toFloat().coerceAtLeast(1f)
+    val scale = min(IMAGE_PREVIEW_SCREEN_WIDTH_PX / w, IMAGE_PREVIEW_AREA_HEIGHT_PX / h)
+    val shownW = (w * scale).coerceAtMost(IMAGE_PREVIEW_SCREEN_WIDTH_PX)
+    val shownH = (h * scale).coerceAtMost(IMAGE_PREVIEW_AREA_HEIGHT_PX)
+    val centreY = if (shownH <= 1880f) IMAGE_PREVIEW_WIDE_CENTRE_Y_PX else IMAGE_PREVIEW_TALL_CENTRE_Y_PX
+    val top = (centreY - shownH / 2f).coerceIn(IMAGE_PREVIEW_AREA_TOP_PX, IMAGE_PREVIEW_AREA_BOTTOM_PX - shownH)
+    return FittedImage(
+        leftPx = (IMAGE_PREVIEW_SCREEN_WIDTH_PX - shownW) / 2f,
+        topPx = top,
+        widthPx = shownW,
+        heightPx = shownH,
+    )
+}
+
+/**
+ * ROUND 7 pan clamp: keep a zoomed image either fully inside the image area (when it is smaller than
+ * the area) or covering the area (when it is larger), so zooming/panning never shows a blank hole inside
+ * the area. The image's own centre may move only between these limits.
+ */
+private fun clampedImageCentre(
+    centre: Float,
+    scaledSize: Float,
+    areaStart: Float,
+    areaEnd: Float,
+): Float {
+    val areaSize = areaEnd - areaStart
+    return if (scaledSize <= areaSize) {
+        centre.coerceIn(areaStart + scaledSize / 2f, areaEnd - scaledSize / 2f)
+    } else {
+        centre.coerceIn(areaEnd - scaledSize / 2f, areaStart + scaledSize / 2f)
+    }
+}
 
 /** Whether the video is playing, published on the play/pause button for the tests. */
 internal val PreviewPlayingKey = SemanticsPropertyKey<Boolean>("PreviewPlaying")
@@ -283,6 +352,9 @@ private fun ImagePreview(
             runCatching { BitmapFactory.decodeByteArray(bmp, 0, bmp.size)?.asImageBitmap() }.getOrNull()
         }
     }
+    // ROUND 7: where the whole image fits inside x 0..1080, y 260..2240. Tall images fill the area's
+    // height and centre at y=1250; wide images are full width and centre at y=1200.
+    val fit = remember(bitmap) { bitmap?.let { fittedImage(it.width, it.height) } }
     fun close() {
         if (closing) return
         closing = true
@@ -313,126 +385,153 @@ private fun ImagePreview(
             }
             .testTag("preview_overlay")
     ) {
-        if (bitmap != null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.Center)
-                    .pointerInput(item.id) {
-                        detectTransformGestures { _, panChange, zoomChange, _ ->
-                            val next = (zoom * zoomChange).coerceIn(1f, 4f)
-                            zoom = next
-                            pan = if (next <= 1f) Offset.Zero else {
-                                val maxX = (next - 1f) * size.width / 2f
-                                val maxY = (next - 1f) * size.height / 2f
-                                Offset(
-                                    (pan.x + panChange.x).coerceIn(-maxX, maxX),
-                                    (pan.y + panChange.y).coerceIn(-maxY, maxY),
-                                )
-                            }
+        // ---- LAYER 2: THE CLIPPED IMAGE AREA x 0..1080, y 260..2240 ------------------------------
+        // Every image pixel is drawn inside this Box and clipped by it. Pinch and double-tap are read
+        // here too, so no gesture can escape into the header or the system bars.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(previewDp(IMAGE_PREVIEW_AREA_HEIGHT_PX))
+                .align(Alignment.TopCenter)
+                .offset(y = previewDp(IMAGE_PREVIEW_AREA_TOP_PX))
+                .clipToBounds()
+                .pointerInput(item.id, fit) {
+                    val f = fit ?: return@pointerInput
+                    detectTransformGestures { _, panChange, zoomChange, _ ->
+                        val next = (zoom * zoomChange).coerceIn(1f, 4f)
+                        zoom = next
+                        if (next <= 1f) {
+                            pan = Offset.Zero
+                        } else {
+                            val fitCentreX = 540f
+                            val fitCentreY = f.topPx + f.heightPx / 2f
+                            val wantedX = fitCentreX + pan.x + panChange.x
+                            val wantedY = fitCentreY + pan.y + panChange.y
+                            val clampedX = clampedImageCentre(
+                                wantedX,
+                                f.widthPx * next,
+                                0f,
+                                IMAGE_PREVIEW_SCREEN_WIDTH_PX,
+                            )
+                            val clampedY = clampedImageCentre(
+                                wantedY,
+                                f.heightPx * next,
+                                IMAGE_PREVIEW_AREA_TOP_PX,
+                                IMAGE_PREVIEW_AREA_BOTTOM_PX,
+                            )
+                            pan = Offset(clampedX - fitCentreX, clampedY - fitCentreY)
                         }
                     }
-                    .pointerInput(item.id) {
-                        detectTapGestures(
-                            onDoubleTap = {
-                                zoom = if (zoom > 1.01f) 1f else 2f
-                                pan = Offset.Zero
-                            }
-                        )
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
+                }
+                .pointerInput(item.id, fit) {
+                    if (fit == null) return@pointerInput
+                    detectTapGestures(
+                        onDoubleTap = {
+                            // Second double-tap returns to the fitted size.
+                            zoom = if (zoom > 1.01f) 1f else 2f
+                            pan = Offset.Zero
+                        }
+                    )
+                }
+                .semantics { this[PreviewZoomKey] = zoom }
+                .testTag("preview_image_area")
+        ) {
+            if (bitmap != null && fit != null) {
                 androidx.compose.foundation.Image(
                     bitmap = bitmap,
                     contentDescription = item.name,
-                    contentScale = ContentScale.FillWidth,
+                    contentScale = ContentScale.Fit,
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .offset(
+                            x = previewDp(fit.leftPx),
+                            y = previewDp(fit.topPx - IMAGE_PREVIEW_AREA_TOP_PX),
+                        )
+                        .size(previewDp(fit.widthPx), previewDp(fit.heightPx))
                         .graphicsLayer {
                             scaleX = zoom
                             scaleY = zoom
                             translationX = pan.x
                             translationY = pan.y
+                            transformOrigin = TransformOrigin(0.5f, 0.5f)
                         }
                         .testTag("preview_image"),
                 )
+            } else {
+                Text(
+                    item.name,
+                    color = Color.White,
+                    fontFamily = InterTight,
+                    fontSize = IMAGE_PREVIEW_NAME_SIZE_SP.sp,
+                    modifier = Modifier.align(Alignment.Center).testTag("preview_no_image"),
+                )
             }
-        } else {
-            Text(
-                item.name,
-                color = Color.White,
-                fontFamily = InterTight,
-                fontSize = IMAGE_PREVIEW_NAME_SIZE_SP.sp,
-                modifier = Modifier.align(Alignment.Center).testTag("preview_no_image"),
-            )
         }
 
-        // ROUND 6 HEADER, measured in the owner's 1080 x 2400 px:
-        //   name    white, left edge x=88, centre y=165, 17.92 sp (12 % bigger than the old 16 sp)
-        //   pencil  ~50 px, centre (832, 165), touch target 130 px
-        //   X       ~46 px, centre (976, 165), touch target 130 px
-        // The header is its own 330 px band so the centre y is exact and the image below can stay centred
-        // on the full screen at y=1200.
+        // ---- LAYER 3: THE HEADER BAND, SOLID BLACK y 0..260, DRAWN ABOVE THE IMAGE ----------------
+        // The band is the top of the header; its content is centred at y=165 in a 330 px inner box so
+        // the name and both icons sit at the owner's y=165 while the band itself stops at 260. Because
+        // this band is painted AFTER the clipped image area, no zoomed image pixel can show here.
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(previewDp(330f))
+                .height(previewDp(IMAGE_PREVIEW_HEADER_BOTTOM_PX))
                 .align(Alignment.TopCenter)
+                .background(Color.Black)
+                .testTag("preview_header")
         ) {
-            Text(
-                item.name,
-                color = Color.White,
-                fontFamily = InterTight,
-                fontWeight = FontWeight.Medium,
-                fontSize = IMAGE_PREVIEW_NAME_SIZE_SP.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .offset(x = previewDp(88f))
-                    .widthIn(max = previewDp(660f))
-                    .semantics {
-                        this[PreviewNameArgbKey] = Color.White.toArgb()
-                        this[PreviewNameSizeSpKey] = IMAGE_PREVIEW_NAME_SIZE_SP
-                    }
-                    .testTag("preview_name"),
-            )
-            // Pencil: our own drawing, 50 px, centred on (832, 165).
-            PreviewIconButton(
+            // Name: a 90 px tall box from y=120..210 centres the line at the owner's y=165. The wrapper
+            // is capped at 672 px so 88 + 672 = 760 is the last possible pixel (ellipsis before the pencil).
+            Box(
+                Modifier
+                    .offset(x = previewDp(88f), y = previewDp(120f))
+                    .widthIn(max = previewDp(672f))
+                    .height(previewDp(90f)),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(
+                    item.name,
+                    color = Color.White,
+                    fontFamily = InterTight,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = IMAGE_PREVIEW_NAME_SIZE_SP.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .semantics {
+                            this[PreviewNameArgbKey] = Color.White.toArgb()
+                            this[PreviewNameSizeSpKey] = IMAGE_PREVIEW_NAME_SIZE_SP
+                        }
+                        .testTag("preview_name"),
+                )
+            }
+            // Pencil: exact 24 x 24 vector, 50 px box, stroke 2 (scaled), round caps/joins, outline only.
+            ImageHeaderIconButton(
                 tag = "preview_edit",
-                description = "Edit",
-                onClick = { showComingSoon = true },
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .offset(x = previewDp(832f - 65f), y = previewDp(165f - 65f)),
-                sizePx = 130f,
-                glyphPx = 50f,
-                tint = Color.White,
                 glyphTag = "preview_edit_glyph",
-            ) { tint, sz ->
-                PreviewPencilGlyph(tint, sz)
-            }
-            // X: our own drawing, 46 px, centred on (976, 165).
-            PreviewIconButton(
+                description = "Edit",
+                centerX = 832f,
+                centerY = 165f,
+                glyphPx = 50f,
+                onClick = { showComingSoon = true },
+                drawGlyph = { tint, px -> drawPencilVector(tint, px) },
+            )
+            // X: exact 24 x 24 vector, 46 px box, stroke 2 (scaled), round caps.
+            ImageHeaderIconButton(
                 tag = "preview_close",
-                description = "Close",
-                onClick = { close() },
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .offset(x = previewDp(976f - 65f), y = previewDp(165f - 65f)),
-                sizePx = 130f,
-                glyphPx = 46f,
-                tint = Color.White,
                 glyphTag = "preview_close_glyph",
-            ) { tint, sz ->
-                PreviewXGlyph(tint, sz)
-            }
+                description = "Close",
+                centerX = 976f,
+                centerY = 165f,
+                glyphPx = 46f,
+                onClick = { close() },
+                drawGlyph = { tint, px -> drawXVector(tint, px) },
+            )
         }
         if (showComingSoon) {
             Box(
                 Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = previewDp(260f))
+                    .padding(top = previewDp(280f))
                     .clip(RoundedCornerShape(50))
                     .background(PreviewChip)
                     .padding(horizontal = previewDp(30f), vertical = previewDp(16f))
@@ -965,34 +1064,69 @@ private fun PreviewIconButton(
     }
 }
 
-/** ROUND 6: our own pencil — eraser, shaft and a pointed tip, tilted 45°, about 50 px in the image header. */
+/**
+ * ROUND 7: the image-header icon button. 130 px touch target, NO circle and NO background; the glyph is
+ * a white Canvas only. `centerX/centerY` are the owner's screen px; the 130 px box is centred on them.
+ */
 @Composable
-private fun PreviewPencilGlyph(tint: Color, glyphPx: Float) {
-    Canvas(Modifier.size(previewDp(glyphPx))) {
-        val w = size.width
-        val h = size.height
-        rotate(45f, pivot = Offset(w / 2f, h / 2f)) {
-            drawRoundRect(
-                color = tint,
-                topLeft = Offset(w * 0.38f, h * 0.10f),
-                size = Size(w * 0.24f, h * 0.16f),
-                cornerRadius = CornerRadius(w * 0.05f, w * 0.05f),
-            )
-            drawRoundRect(
-                color = tint,
-                topLeft = Offset(w * 0.38f, h * 0.33f),
-                size = Size(w * 0.24f, h * 0.37f),
-                cornerRadius = CornerRadius(w * 0.03f, w * 0.03f),
-            )
-            val tip = Path().apply {
-                moveTo(w * 0.38f, h * 0.71f)
-                lineTo(w * 0.62f, h * 0.71f)
-                lineTo(w * 0.50f, h * 0.93f)
-                close()
-            }
-            drawPath(tip, tint)
+private fun ImageHeaderIconButton(
+    tag: String,
+    glyphTag: String,
+    description: String,
+    centerX: Float,
+    centerY: Float,
+    glyphPx: Float,
+    onClick: () -> Unit,
+    drawGlyph: DrawScope.(Color, Float) -> Unit,
+) {
+    Box(
+        Modifier
+            .offset(x = previewDp(centerX - 65f), y = previewDp(centerY - 65f))
+            .size(previewDp(130f))
+            .gratisTap(onClick = onClick)
+            .semantics { contentDescription = description }
+            .testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(previewDp(glyphPx)).testTag(glyphTag)) {
+            drawGlyph(Color.White, glyphPx)
         }
     }
+}
+
+/**
+ * The owner's exact pencil vector on a 24 x 24 viewBox:
+ * `M4 20 L5 15.5 L16 4.5 Q17.5 3 19 4.5 L19.5 5 Q21 6.5 19.5 8 L8.5 19 Z`
+ * Stroke 2, round caps and joins, no fill. It is scaled to the requested box (50 px in the header).
+ */
+private fun DrawScope.drawPencilVector(tint: Color, glyphPx: Float) {
+    val u = glyphPx / 24f
+    val path = Path().apply {
+        moveTo(4f * u, 20f * u)
+        lineTo(5f * u, 15.5f * u)
+        lineTo(16f * u, 4.5f * u)
+        quadraticBezierTo(17.5f * u, 3f * u, 19f * u, 4.5f * u)
+        lineTo(19.5f * u, 5f * u)
+        quadraticBezierTo(21f * u, 6.5f * u, 19.5f * u, 8f * u)
+        lineTo(8.5f * u, 19f * u)
+        close()
+    }
+    drawPath(
+        path = path,
+        color = tint,
+        style = Stroke(width = 2f * u, cap = StrokeCap.Round, join = StrokeJoin.Round),
+    )
+}
+
+/**
+ * The owner's exact X vector on a 24 x 24 viewBox: `M4 4 L20 20 M20 4 L4 20`, stroke 2, round caps,
+ * no fill. It is scaled to the requested box (46 px in the header).
+ */
+private fun DrawScope.drawXVector(tint: Color, glyphPx: Float) {
+    val u = glyphPx / 24f
+    val stroke = 2f * u
+    drawLine(tint, Offset(4f * u, 4f * u), Offset(20f * u, 20f * u), strokeWidth = stroke, cap = StrokeCap.Round)
+    drawLine(tint, Offset(20f * u, 4f * u), Offset(4f * u, 20f * u), strokeWidth = stroke, cap = StrokeCap.Round)
 }
 
 @Composable
