@@ -74,7 +74,10 @@ private val AttachmentTileFill = Color(0xFF2A2A2A)
 private val AttachmentChipFill = Color(0xCC111111)
 private val AttachmentInk = Color(0xFFF0F0EE)
 private val AttachmentMuted = Color(0xFFA5A5A0)
-private val AttachmentRemoveFill = Color(0xFFE4E4E0)
+// ROUND 5 ITEM 2: #EDEDED remove disc with a dark X and a thin dark ring so the disc still reads on a
+// pure white photo (a light grey disc alone would vanish into it).
+private val AttachmentRemoveFill = Color(0xFFEDEDED)
+private val AttachmentRemoveRing = Color(0x40000000)
 private val AttachmentRemoveInk = Color(0xFF1F1F1F)
 private val AttachmentAccent = Color(0xFFDB6B4A)
 
@@ -325,25 +328,30 @@ private fun ghostCentreX(index: Int): Float =
 private fun ghostCentreY(): Float =
     AttachmentMotion.TILE_TOP_PX + AttachmentMotion.REMOVE_CENTRE_INSET_PX
 
-/** The 44 px light-grey circle with a dark X, drawn by hand (Canvas strokes). */
+/**
+ * ROUND 5 ITEM 2: the owner's 66 px #EDEDED circle with a dark X, drawn by hand. A thin dark ring
+ * (25 % black, 3 px) sits just inside the edge so the light disc is visible on a white photo too.
+ */
 @Composable
 private fun RemoveCircle() {
     Canvas(Modifier.fillMaxSize()) {
-        drawCircle(color = AttachmentRemoveFill, radius = size.minDimension / 2f)
-        val r = size.minDimension
-        val stroke = r * 0.13f
-        val inset = r * 0.32f
+        val r = size.minDimension / 2f
+        drawCircle(color = AttachmentRemoveFill, radius = r)
+        drawCircle(color = AttachmentRemoveRing, radius = r - 1.5f, style = Stroke(width = 3f))
+        val c = size.minDimension
+        val stroke = c * 0.155f
+        val inset = c * 0.31f
         drawLine(
             color = AttachmentRemoveInk,
             start = Offset(inset, inset),
-            end = Offset(r - inset, r - inset),
+            end = Offset(c - inset, c - inset),
             strokeWidth = stroke,
             cap = StrokeCap.Round,
         )
         drawLine(
             color = AttachmentRemoveInk,
-            start = Offset(r - inset, inset),
-            end = Offset(inset, r - inset),
+            start = Offset(c - inset, inset),
+            end = Offset(inset, c - inset),
             strokeWidth = stroke,
             cap = StrokeCap.Round,
         )
@@ -403,17 +411,26 @@ private fun AttachmentThumbnail(
                     VideoSpinner(
                         Modifier
                             .align(Alignment.Center)
-                            .size(dpOf(62f))
+                            .size(dpOf(72f))
                             .testTag("attachment_video_spinner_${attachment.id}"),
                     )
                 }
                 val label = attachment.durationLabel
                 if (!attachment.videoLoading && !label.isNullOrBlank()) {
+                    // ROUND 5 ITEM 2: the duration chip is 86 x 52 px, dark, 22 px in from the tile's
+                    // bottom-left corner; the text is centred in it.
                     Box(
                         Modifier
                             .align(Alignment.BottomStart)
-                            .offset(x = dpOf(18f), y = dpOf(-18f))
-                            .clip(RoundedCornerShape(dpOf(14f)))
+                            .offset(
+                                x = dpOf(AttachmentMotion.DURATION_CHIP_INSET_PX),
+                                y = dpOf(-AttachmentMotion.DURATION_CHIP_INSET_PX),
+                            )
+                            .size(
+                                width = dpOf(AttachmentMotion.DURATION_CHIP_W_PX),
+                                height = dpOf(AttachmentMotion.DURATION_CHIP_H_PX),
+                            )
+                            .clip(RoundedCornerShape(dpOf(16f)))
                             .background(AttachmentChipFill)
                             .testTag("attachment_duration_${attachment.id}"),
                         contentAlignment = Alignment.Center,
@@ -423,8 +440,8 @@ private fun AttachmentThumbnail(
                             color = AttachmentInk,
                             fontFamily = InterTight,
                             fontWeight = FontWeight.Medium,
-                            fontSize = 11.5.sp,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                            fontSize = 13.sp,
+                            maxLines = 1,
                         )
                     }
                 }
@@ -433,22 +450,25 @@ private fun AttachmentThumbnail(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 12.dp, vertical = 14.dp),
+                        .padding(vertical = 20.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     androidx.compose.foundation.layout.Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(5.dp),
+                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(7.dp),
+                        modifier = Modifier.padding(horizontal = 16.dp),
                     ) {
-                        Canvas(Modifier.size(dpOf(48f))) { drawOwnFileGlyph(AttachmentInk) }
+                        // ROUND 5 ITEM 2: the file tile is the same 264 px square with the file's name
+                        // and type (the small document glyph was dropped - the owner asked for name and
+                        // type; the square itself is the file).
                         Text(
                             attachment.name,
                             color = AttachmentInk,
                             fontFamily = InterTight,
                             fontWeight = FontWeight.Medium,
-                            fontSize = 11.sp,
-                            lineHeight = 13.sp,
-                            maxLines = 2,
+                            fontSize = 14.sp,
+                            lineHeight = 17.sp,
+                            maxLines = 3,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.testTag("attachment_file_name_${attachment.id}"),
@@ -458,8 +478,8 @@ private fun AttachmentThumbnail(
                                 attachment.typeLabel,
                                 color = AttachmentMuted,
                                 fontFamily = InterTight,
-                                fontSize = 9.5.sp,
-                                letterSpacing = 0.8.sp,
+                                fontSize = 11.sp,
+                                letterSpacing = 1.2.sp,
                                 maxLines = 1,
                                 modifier = Modifier.testTag("attachment_file_type_${attachment.id}"),
                             )

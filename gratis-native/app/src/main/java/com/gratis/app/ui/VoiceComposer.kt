@@ -1384,6 +1384,10 @@ fun VoiceComposer(
     // resting bar. `keepsFullHeight` is that switch, and `visualOpen` is the one number every morphing
     // visual reads: pinned fully open while the card keeps its height, the animated progress otherwise.
     val keepsFullHeight = idle && text.isNotBlank()
+    // ROUND 5 ITEM 1: how much of the attachment block is present (0..1) and whether the box is in its
+    // three-row form. Declared BEFORE inBCard so the field's own state can read it.
+    val attachVisual = (attachmentLiftPx / AttachmentMotion.EXTRA_HEIGHT_PX).coerceIn(0f, 1f)
+    val attachPresent = attachments.isNotEmpty() || attachmentRemoval != null || attachVisual > 0.001f
     // ROUND 5 ITEM 1: with attachments the field is always in its full three-row form (all its lines
     // and its caret sit in the field), so `inBCard` is true for an attachment box too.
     val inBCard = idle && (state != ComposerState.COLLAPSED || keepsFullHeight || attachPresent)
@@ -1489,12 +1493,10 @@ fun VoiceComposer(
     val visualOpen = if (sending) 0f else if (keepsFullHeight) 1f else progress.value
     // ROUND 4: how much of the attachment block is present, 0..1. The box's extra height and the pill's
     // visibility read it; the greeting reads the same lift in ChatScreen, so box and greeting cannot drift.
-    val attachVisual = (attachmentLiftPx / AttachmentMotion.EXTRA_HEIGHT_PX).coerceIn(0f, 1f)
     val attachmentAction = !sending && (attachments.isNotEmpty() || attachVisual > 0.001f)
     // ROUND 5 ITEM 1: the three-row box exists from the moment an attachment is present (or animating in
     // or out); the text field is in its open position and shows all its lines from then on - even with
     // empty text and the keyboard down - so the field can never be painted under the buttons.
-    val attachPresent = !sending && (attachments.isNotEmpty() || attachmentRemoval != null || attachVisual > 0.001f)
     val fieldOpen = if (attachPresent) maxOf(visualOpen, attachVisual, 0.001f) else visualOpen
     // End-of-animation bookkeeping: Expanding -> Expanded, Collapsing -> Collapsed, and nothing else.
     LaunchedEffect(progress.value, expanded) {
@@ -1779,7 +1781,7 @@ fun VoiceComposer(
                             // for one line (open one line + 285), the whole height animated from the current
                             // height by the same `attachmentLiftPx` that moves the text row, the greeting and
                             // the thumbnails. The bottom edge stays put; the top grows upward.
-                            val openPx = openHeightDp.value.toPx()
+                            val openPx = openHeightDp.toPx()
                             val heightPx = composerLayoutHeightPx(openPx, open, attachmentLiftPx).roundToInt()
                             val placeable = measurable.measure(
                                 constraints.copy(minHeight = heightPx, maxHeight = heightPx)
@@ -1813,11 +1815,13 @@ fun VoiceComposer(
                         // ROUND 5 ITEM 1/5: the box's CURRENT height, from the same one value as the
                         // layout above; the strip uses it to start a new thumbnail at the + disc (whose
                         // centre is 77.5 px above the box's bottom, wherever the box's top is this frame).
-                        val boxHeightNowPx = composerLayoutHeightPx(
-                            openHeightDp.value.toPx(),
-                            visualOpen.coerceIn(0f, 1.05f),
-                            attachmentLiftPx,
-                        )
+                        val boxHeightNowPx = with(density) {
+                            composerLayoutHeightPx(
+                                openHeightDp.toPx(),
+                                visualOpen.coerceIn(0f, 1.05f),
+                                attachmentLiftPx,
+                            )
+                        }
                         ComposerAttachmentStrip(
                             attachments = attachments,
                             settledIds = settledAttachmentIds,
@@ -2175,8 +2179,24 @@ fun VoiceComposer(
                         // is before that gap and cannot be pushed by the new circle.
                         // ITEM 5: while sending, NO typed waveform, NO mic and NO white button - the row
                         // is plus ... dark stop circle only.
-                        if (!sending && text.isNotBlank()) {
-                            TypedWaveformCircle(onClick = ::onMicTap)
+                        // ROUND 5 ITEM 2: the right-hand buttons are voice (the dark circle with the
+                        // five bars), mic and send - all 99 px. With an attachment and no text the send
+                        // disc is shown (send shows even with no text); the dark voice circle fades in
+                        // and out with the attachment block (attachVisual), so when the last attachment
+                        // is removed with no text it fades away while the white disc cross-fades the
+                        // send arrow to the voice glyph.
+                        if (!sending && (text.isNotBlank() || attachmentAction)) {
+                            val circleAlpha = if (text.isNotBlank()) 1f else attachVisual
+                            TypedWaveformCircle(
+                                onClick = ::onMicTap,
+                                enabled = circleAlpha > 0.05f,
+                                modifier = Modifier.graphicsLayer {
+                                    alpha = circleAlpha
+                                    val sc = 0.9f + 0.1f * circleAlpha
+                                    scaleX = sc
+                                    scaleY = sc
+                                },
+                            )
                             // The same 12 dp = 33 px clearance the mic and the send disc already keep.
                             Spacer(Modifier.width(12.dp))
                         }
@@ -2384,15 +2404,19 @@ private const val TYPED_BAR_TALL_PX = 49f
  * glyph. An empty box therefore has no `typed_waveform` node at all, not an invisible clickable one.
  */
 @Composable
-private fun TypedWaveformCircle(onClick: () -> Unit) {
+private fun TypedWaveformCircle(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
     Box(
-        Modifier
+        modifier
             // THE SAME 99 px CIRCLE as the plus, the mic and the disc: 36 dp.
             .size(COMPOSER_CIRCLE_DP.dp)
             .clip(CircleShape)
             .background(Color(0xFF303030))
             .testTag("typed_waveform")
-            .clickable(onClick = onClick),
+            .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.size(24.dp)) {
