@@ -143,6 +143,9 @@ class ComposerAttachmentAddMotionTest {
     private fun boundsPx(tag: String): Rect =
         compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
 
+    private fun boundsPx(tag: String): Rect =
+        compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+
     private fun advance(frames: Int, ms: Int = 33) {
         repeat(frames) {
             compose.mainClock.advanceTimeBy(ms.toLong())
@@ -259,6 +262,8 @@ class ComposerAttachmentAddMotionTest {
         val aBoxes = mutableListOf<Rect?>()
         val bBoxes = mutableListOf<Rect?>()
         val xGrey = mutableListOf<Boolean>()
+        val fieldTopFromBox = mutableListOf<Float>()
+        val buttonCentreFromBox = mutableListOf<Float>()
 
         for (i in 0 until samples) {
             if (i > 0) {
@@ -279,9 +284,12 @@ class ComposerAttachmentAddMotionTest {
             // The settled X's clear sample point is 14 px above its centre: tile top is box top + 24,
             // the X centre is 40 px down from the tile's top, so the sample is at box top + 50.
             xGrey += isXGrey(bmp, 279, (box + 58f).roundToInt())
+            fieldTopFromBox += boundsPx("chat_composer").top - box
+            buttonCentreFromBox += boundsPx("attach_file").center.y - box
             println(
-                "ATTACH-ADD i=%2d t=%3d boxTop=%6.1f logoTop=%6.1f A=%5.1f B=%5.1f xGrey=%s".format(
-                    i, i * 16, box, logo, magenta?.width ?: 0f, cyan?.width ?: 0f, xGrey.last()
+                "ATTACH-ADD i=%2d t=%3d boxTop=%6.1f logoTop=%6.1f A=%5.1f B=%5.1f fieldTop=%5.1f buttonCentre=%5.1f xGrey=%s".format(
+                    i, i * 16, box, logo, magenta?.width ?: 0f, cyan?.width ?: 0f,
+                    fieldTopFromBox.last(), buttonCentreFromBox.last(), xGrey.last()
                 )
             )
         }
@@ -339,6 +347,30 @@ class ComposerAttachmentAddMotionTest {
         for (i in 0 until samples) {
             val expectedLogo = 980f - 390f * (2013f - boxTops[i]) / 778f
             assertNear("greeting top at frame $i (must follow the box)", expectedLogo, logoTops[i], 4f)
+        }
+
+        // ITEM 5: the box height, the text field, the buttons and the greeting move in the SAME frames
+        // from ONE value. t = how much of the add has happened (from the box top): the field's top from
+        // the box top is 44.5 + 285 t; the button centre from the box top is the box height - 77.5;
+        // the box height is 155 + 417 t. Asserted on every moving frame.
+        for (i in firstMoving until samples) {
+            val t = ((2013f - boxTops[i]) / 417f).coerceIn(0f, 1f)
+            val expectedFieldTop = 44.5f + 285f * t
+            assertNear("field top from the box at frame $i must follow the same value", expectedFieldTop, fieldTopFromBox[i], 6f)
+            val expectedButtonCentre = (155f + 417f * t) - 77.5f
+            assertNear("button centre from the box at frame $i must follow the same value", expectedButtonCentre, buttonCentreFromBox[i], 6f)
+        }
+        // ITEM 5: it must NOT jump to the full height in the first frame - on the first moving frame the
+        // box is well short of its 572 px and grows over the following frames (measured ~142 px of 417).
+        assertTrue(
+            "the box must not jump to full height in one frame (first moving frame top ${boxTops[firstMoving]})",
+            boxTops[firstMoving] > 1700f,
+        )
+        for (i in (firstMoving + 1) until samples) {
+            assertTrue(
+                "the box must grow in steps, not jump (frame $i moved ${boxTops[i - 1] - boxTops[i]} px)",
+                boxTops[i - 1] - boxTops[i] <= 170f,
+            )
         }
 
         // Tile sizes: 65 / 90 / 99 / 100 % at 33 ms steps, 214 px at full size. Only ever grow, land at
