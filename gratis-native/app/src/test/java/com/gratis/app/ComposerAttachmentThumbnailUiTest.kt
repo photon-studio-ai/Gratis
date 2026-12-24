@@ -209,11 +209,13 @@ class ComposerAttachmentThumbnailUiTest {
         // The chip is dark: sample four interior points (clear of the rounded corners and of the
         // "0:25" text) and require most of them to be clearly darker than the cyan video frame.
         val bmp = capture()
+        // Sample just inside the chip's left/right edges (clear of the rounded corners and of the
+        // "0:25" glyphs, which sit in the middle): the chip fill is #CC111111 over the cyan frame.
         val points = listOf(
-            (chip.left + 12f).toInt() to (chip.top + 12f).toInt(),
-            (chip.left + 12f).toInt() to (chip.bottom - 12f).toInt(),
-            (chip.right - 12f).toInt() to (chip.top + 12f).toInt(),
-            (chip.right - 12f).toInt() to (chip.bottom - 12f).toInt(),
+            (chip.left + 6f).toInt() to (chip.top + 16f).toInt(),
+            (chip.left + 6f).toInt() to chip.center.y.toInt(),
+            (chip.left + 6f).toInt() to (chip.bottom - 16f).toInt(),
+            (chip.right - 6f).toInt() to chip.center.y.toInt(),
         )
         val dark = points.count { (x, y) ->
             val c = rgb(bmp, x, y)
