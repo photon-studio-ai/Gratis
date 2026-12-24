@@ -245,8 +245,12 @@ internal fun GratisSheetHost(
         // The dialog window is full-screen and transparent; OUR scrim is the only dimming, so the page
         // behind shows through at exactly 60 % black * slide progress, and the scrim covers the status
         // bar because the content is laid out full-window (decorFitsSystemWindows = false).
+        // LocalView is a composition local, so it is read HERE, outside the SideEffect lambda (CI
+        // 51516767222: "Composable invocations can only happen from a @Composable function" at the
+        // SideEffect). The effect only touches the window.
+        val dialogView = LocalView.current
         SideEffect {
-            val window = (LocalView.current.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+            val window = (dialogView.parent as? DialogWindowProvider)?.window ?: return@SideEffect
             window.setDimAmount(0f)
             window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
             window.addFlags(
