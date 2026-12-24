@@ -98,3 +98,9 @@ the slide) is kept fixed (concurrent).
    value; the window animation is now cleared, the window is translucent with no dim flags, and the
    overlay is removed on the exact frame the close ends.
 4. The open table (78/88/96/98/100 % at 33 ms steps) and the rows/models are kept.
+
+## ITEM 2 COMMIT NOTE
+The item-2 visual changes to `ui/ComposerAttachmentStrip.kt` and the voice (five-bars) circle in
+`ui/VoiceComposer.kt` landed in commit `a609b77` (the item-1 compile fix had to touch the same two files
+and was pushed together with them). This commit adds the item-2 tests and the ledger note; no layout
+number changed here.
