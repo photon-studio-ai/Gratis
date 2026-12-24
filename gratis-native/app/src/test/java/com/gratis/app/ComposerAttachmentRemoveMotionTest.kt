@@ -303,7 +303,9 @@ class ComposerAttachmentRemoveMotionTest {
         // The owner's 40 / 62 / 74 / 90 / 100 % stops, relative to the slide's start.
         for ((fraction, nominalMs) in listOf(0.40f to 33, 0.62f to 66, 0.74f to 99, 0.90f to 132, 1.0f to 165)) {
             val target = 64f + 242f * (1f - fraction)
-            val idx = lefts.indexOfFirst { it > 0f && it <= target + 3f }
+            // Search only AFTER the animation's start: the transient frame where the tile is still in
+            // its old slot (or already snapped) must not count as a reached stop.
+            val idx = (startIdx + 1 until samples).firstOrNull { lefts[it] > 0f && lefts[it] <= target + 3f } ?: -1
             assertTrue("shift stop $fraction must be reached", idx >= 0)
             assertTrue(
                 "shift stop $fraction must be reached near $nominalMs ms (at ${elapsed(idx)} ms)",
@@ -311,8 +313,12 @@ class ComposerAttachmentRemoveMotionTest {
             )
         }
 
-        // The ghost X fades in its own 200 ms (concurrently with the 165 ms slide): gone by the end.
-        assertTrue("the old X must have faded by the end", !ghostGrey.last())
+        // The ghost X fades in its own 200 ms (concurrently with the 165 ms slide): by ~100 ms it is no
+        // longer a full light-grey circle (it is a fading disc over the tile), though the remaining tile
+        // and its own X later pass through the same spot - so the fade is checked at ~100 ms, not at the end.
+        val midFade = (startIdx + 1 until samples).firstOrNull { elapsed(it) >= 90 }
+        assertTrue("there must be a sample around 100 ms", midFade != null)
+        assertTrue("the old X must be fading by ~100 ms (was full grey at 90+ ms)", !ghostGrey[midFade!!])
     }
 
     @Test
