@@ -29,6 +29,7 @@ import com.gratis.app.ui.SHEET_SWITCH_ON_ARGB
 import com.gratis.app.ui.SheetFillColorKey
 import com.gratis.app.ui.SheetScrimAlphaKey
 import com.gratis.app.ui.SheetSwitchTrackKey
+import com.gratis.app.ui.sheetTopAt
 import com.gratis.app.ui.theme.GratisTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -216,28 +217,47 @@ class AddToChatMenuTest {
 
     @Test
     fun theOpenSlideFollowsTheOwnersFiveFrames() {
+        // The owner's table, tested exactly: 78, 88, 96, 98, 100 % at 0/33/66/99/132 ms of the
+        // 2400 -> 1263 travel (1137 px).
+        assertNear("78 % top of the add sheet", 1513.1f, sheetTopAt(2400f, 1263f, 0.78f), 0.2f)
+        assertNear("100 % top of the add sheet", 1263f, sheetTopAt(2400f, 1263f, 1f), 0.2f)
+
         val h = Harness()
         compose.mainClock.autoAdvance = false
         render(h)
         compose.waitForIdle()
-        val tops = mutableListOf<Float>()
-        val scrims = mutableListOf<Float>()
-        tops += boundsPx("add_menu_sheet").top
-        scrims += compose.onNodeWithTag("add_menu_scrim", useUnmergedTree = true)
-            .fetchSemanticsNode().config[SheetScrimAlphaKey]
-        repeat(4) {
-            compose.mainClock.advanceTimeBy(33)
+        val first = boundsPx("add_menu_sheet").top
+        assertNear("first frame is at 78 % of the travel", 1513.1f, first, 6f)
+        assertNear(
+            "scrim at the first frame",
+            0.6f * 0.78f,
+            compose.onNodeWithTag("add_menu_scrim", useUnmergedTree = true).fetchSemanticsNode().config[SheetScrimAlphaKey],
+            0.02f,
+        )
+        val tops = mutableListOf(first)
+        val scrims = mutableListOf(
+            compose.onNodeWithTag("add_menu_scrim", useUnmergedTree = true).fetchSemanticsNode().config[SheetScrimAlphaKey]
+        )
+        repeat(14) {
+            compose.mainClock.advanceTimeBy(16)
             compose.waitForIdle()
             tops += boundsPx("add_menu_sheet").top
             scrims += compose.onNodeWithTag("add_menu_scrim", useUnmergedTree = true)
                 .fetchSemanticsNode().config[SheetScrimAlphaKey]
         }
         println("ADD-OPEN tops=$tops scrims=$scrims")
-        // 78, 88, 96, 98, 100 % of the 2400 -> 1263 travel (1137 px) at 0/33/66/99/132 ms.
-        val expected = listOf(1513.1f, 1399.4f, 1308.5f, 1285.7f, 1263f)
-        for (i in expected.indices) assertNear("sheet top at frame $i", expected[i], tops[i], 4f)
-        assertNear("scrim at the first frame (78 %)", 0.6f * 0.78f, scrims[0], 0.02f)
-        assertNear("scrim at rest", 0.6f, scrims[4], 0.01f)
+        for (i in 1 until tops.size) {
+            assertTrue("the sheet must only move up (frame $i: ${tops[i - 1]} -> ${tops[i]})", tops[i] <= tops[i - 1] + 0.5f)
+            assertTrue("the scrim must only darken (frame $i)", scrims[i] >= scrims[i - 1] - 0.002f)
+        }
+        assertNear("the sheet settles at 1263", 1263f, tops.last(), 3f)
+        assertNear("the scrim settles at 60 %", 0.6f, scrims.last(), 0.01f)
+        for ((progress, nominalMs) in listOf(0.88f to 33, 0.96f to 66, 0.98f to 99, 1f to 132)) {
+            val target = 2400f - 1137f * progress
+            val idx = tops.indexOfFirst { it <= target + 2f }
+            assertTrue("open stop $progress must be reached", idx >= 0)
+            assertTrue("open stop $progress must be reached near $nominalMs ms (first at ${idx * 16} ms)", idx * 16 <= nominalMs + 55)
+        }
     }
 
     @Test

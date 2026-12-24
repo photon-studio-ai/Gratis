@@ -119,6 +119,18 @@ internal object AttachmentMotion {
     }
 
     /** Thumbnail size during the add fly: 65 % at 0 ms, then 90 / 99 / 100 % at 33 ms steps. */
+    fun enterScaleAt(ms: Int): Float {
+        if (ms <= 0) return 0.65f
+        if (ms < 33) return 0.65f + (0.90f - 0.65f) * ms / 33f
+        if (ms < 66) return 0.90f + (0.99f - 0.90f) * (ms - 33) / 33f
+        if (ms < 99) return 0.99f + (1f - 0.99f) * (ms - 66) / 33f
+        return 1f
+    }
+
+    /** The remove X's opacity after landing: 0 until 100 ms after the tile starts, 1 at 180 ms. */
+    fun xAlphaAt(ms: Int): Float =
+        ((ms - X_FADE_START_MS).toFloat() / (X_FADE_END_MS - X_FADE_START_MS)).coerceIn(0f, 1f)
+
     fun enterScaleSpec(delayMs: Int): KeyframesSpec<Float> = keyframes {
         durationMillis = delayMs + ENTER_LAND_MS
         0.65f at 0

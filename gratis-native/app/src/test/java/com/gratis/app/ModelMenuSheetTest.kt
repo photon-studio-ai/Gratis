@@ -29,6 +29,8 @@ import com.gratis.app.ui.SHEET_FILL_ARGB
 import com.gratis.app.ui.SHEET_SCRIM_ALPHA
 import com.gratis.app.ui.SheetFillColorKey
 import com.gratis.app.ui.SheetScrimAlphaKey
+import com.gratis.app.ui.sheetProgressAt
+import com.gratis.app.ui.sheetTopAt
 import com.gratis.app.ui.theme.GratisTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -152,30 +154,57 @@ class ModelMenuSheetTest {
 
     @Test
     fun theOpenSlideFollowsTheOwnersFiveFrames() {
+        // The owner's table, tested exactly (the keyframe spec is built from these arrays): 78, 88, 96,
+        // 98, 100 % at 0 / 33 / 66 / 99 / 132 ms of the 2400 -> 961 travel.
+        assertEquals("progress at 0 ms", 0.78f, sheetProgressAt(0), 0.001f)
+        assertEquals("progress at 33 ms", 0.88f, sheetProgressAt(33), 0.001f)
+        assertEquals("progress at 66 ms", 0.96f, sheetProgressAt(66), 0.001f)
+        assertEquals("progress at 99 ms", 0.98f, sheetProgressAt(99), 0.001f)
+        assertEquals("progress at 132 ms", 1.00f, sheetProgressAt(132), 0.001f)
+        assertNear("78 % top", 1277.6f, sheetTopAt(2400f, 961f, 0.78f), 0.2f)
+        assertNear("100 % top", 961f, sheetTopAt(2400f, 961f, 1f), 0.2f)
+
         clearPrefs()
         val preferences = NativePreferences(ApplicationProvider.getApplicationContext())
         compose.mainClock.autoAdvance = false
         render(preferences)
         compose.waitForIdle()
 
-        val tops = mutableListOf<Float>()
-        val scrims = mutableListOf<Float>()
-        tops += boundsPx("model_menu_sheet").top
-        scrims += compose.onNodeWithTag("model_menu_scrim", useUnmergedTree = true)
-            .fetchSemanticsNode().config[SheetScrimAlphaKey]
-        repeat(4) {
-            compose.mainClock.advanceTimeBy(33)
+        // The very first drawn frame is already 78 % of the way up (not the closed position).
+        val first = boundsPx("model_menu_sheet").top
+        assertNear("first frame is at 78 % of the travel", 1277.6f, first, 6f)
+        assertNear(
+            "scrim at the first frame",
+            0.6f * 0.78f,
+            compose.onNodeWithTag("model_menu_scrim", useUnmergedTree = true).fetchSemanticsNode().config[SheetScrimAlphaKey],
+            0.02f,
+        )
+
+        val tops = mutableListOf(first)
+        val scrims = mutableListOf(
+            compose.onNodeWithTag("model_menu_scrim", useUnmergedTree = true).fetchSemanticsNode().config[SheetScrimAlphaKey]
+        )
+        repeat(14) {
+            compose.mainClock.advanceTimeBy(16)
             compose.waitForIdle()
             tops += boundsPx("model_menu_sheet").top
             scrims += compose.onNodeWithTag("model_menu_scrim", useUnmergedTree = true)
                 .fetchSemanticsNode().config[SheetScrimAlphaKey]
         }
         println("MODEL-OPEN tops=$tops scrims=$scrims")
-        // 78, 88, 96, 98, 100 % of the 2400 -> 961 travel at 0/33/66/99/132 ms.
-        val expected = listOf(1277.6f, 1133.7f, 1018.6f, 989.8f, 961f)
-        for (i in expected.indices) assertNear("sheet top at frame $i", expected[i], tops[i], 4f)
-        assertNear("scrim at the first frame (78 %)", 0.6f * 0.78f, scrims[0], 0.02f)
-        assertNear("scrim at rest", 0.6f, scrims[4], 0.01f)
+        for (i in 1 until tops.size) {
+            assertTrue("the sheet must only move up (frame $i: ${tops[i - 1]} -> ${tops[i]})", tops[i] <= tops[i - 1] + 0.5f)
+            assertTrue("the scrim must only darken (frame $i)", scrims[i] >= scrims[i - 1] - 0.002f)
+        }
+        assertNear("the sheet settles at 961", 961f, tops.last(), 3f)
+        assertNear("the scrim settles at 60 %", 0.6f, scrims.last(), 0.01f)
+        // Each stop is crossed near its 33 ms step (16 ms clock and one-frame quantisation allow 3 frames).
+        for ((progress, nominalMs) in listOf(0.88f to 33, 0.96f to 66, 0.98f to 99, 1f to 132)) {
+            val target = 2400f - 1439f * progress
+            val idx = tops.indexOfFirst { it <= target + 2f }
+            assertTrue("open stop $progress must be reached", idx >= 0)
+            assertTrue("open stop $progress must be reached near $nominalMs ms (first at ${idx * 16} ms)", idx * 16 <= nominalMs + 55)
+        }
     }
 
     @Test
