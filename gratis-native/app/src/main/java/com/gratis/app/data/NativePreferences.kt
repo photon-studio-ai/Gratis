@@ -23,9 +23,17 @@ class NativePreferences(context: Context) {
     }
 
     fun effort(): String = prefs.getString("model_effort", "medium") ?: "medium"
+    // ROUND 4: the effort page lists Low, Medium, High, Extra and Max, so all five are real stored values.
     fun setEffort(value: String) {
-        require(value in setOf("low", "medium", "high"))
+        require(value in EFFORT_LEVELS)
         prefs.edit().putString("model_effort", value).apply()
+    }
+
+    // ROUND 4: the Web search switch saves its on/off state only. There is no web-search backend yet, so
+    // the value is remembered and nothing else is promised by it.
+    fun webSearchEnabled(): Boolean = prefs.getBoolean("web_search_enabled", false)
+    fun setWebSearchEnabled(value: Boolean) {
+        prefs.edit().putBoolean("web_search_enabled", value).apply()
     }
 
     fun permissionMode(): String = prefs.getString("permission_mode", "ask") ?: "ask"
@@ -66,6 +74,12 @@ class NativePreferences(context: Context) {
     // WHY THESE ARE REAL AND NOT DECORATION (rule 54): SharedPreferences is a file on the device, so the
     // value is still there after the process is killed and the phone is restarted. A switch that reads
     // back a fresh `false` every launch would be a drawn-but-dead control, which is a defect.
+    companion object {
+        // The five effort words the model sheet offers, low to high. Kept here so the setter, the sheet
+        // and the pill all agree on the same list.
+        val EFFORT_LEVELS: List<String> = listOf("low", "medium", "high", "extra", "max")
+    }
+
     fun repliesNotifications(): Boolean = prefs.getBoolean("notify_replies", false)
     fun setRepliesNotifications(value: Boolean) {
         prefs.edit().putBoolean("notify_replies", value).apply()
