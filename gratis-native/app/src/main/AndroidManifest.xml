@@ -31,6 +31,18 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Gratis">
 
+        <!-- ROUND 4: the system camera writes a photo/video to a private cache file through this
+             FileProvider URI. No broad storage permission is involved: the file stays in our own cache. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -14,7 +14,11 @@ data class ChatMessageRecord(
     val createdAt: Long,
     val attachmentPath: String? = null,
     val attachmentMimeType: String? = null,
-    val feedback: String = ""
+    val feedback: String = "",
+    // New multi-attachment list, LAST so every existing constructor call keeps compiling. Old records
+    // load with an empty list and keep their attachmentPath/attachmentMimeType exactly as stored; the
+    // first image of a new multi-attachment message is mirrored into those two legacy fields.
+    val attachments: List<ChatMessageAttachment> = emptyList()
 )
 
 data class ChatRecord(
@@ -62,13 +66,32 @@ class ChatRepository(
     }
 
     @Synchronized
-    fun addMessage(chatId: String, role: String, text: String, attachmentPath: String? = null, attachmentMimeType: String? = null): ChatMessageRecord {
+    fun addMessage(
+        chatId: String,
+        role: String,
+        text: String,
+        attachmentPath: String? = null,
+        attachmentMimeType: String? = null,
+        attachments: List<ChatMessageAttachment> = emptyList()
+    ): ChatMessageRecord {
         require(role == "user" || role == "assistant" || role == "system") { "Unknown message role" }
         val chats = readAll().toMutableList()
         val index = chats.indexOfFirst { it.id == chatId }
         require(index >= 0) { "Chat not found" }
         val chat = chats[index]
-        val message = ChatMessageRecord(newId(), role, text, now(), attachmentPath, attachmentMimeType)
+        // The single-image fields stay meaningful for old callers and ProviderClient. When a caller sends
+        // several attachments and left them null, the FIRST image fills them; with no image they stay
+        // null. Values the caller passed are never overwritten.
+        val firstImage = attachments.firstOrNull { it.kind == ChatMessageAttachment.KIND_IMAGE }
+        val message = ChatMessageRecord(
+            id = newId(),
+            role = role,
+            text = text,
+            createdAt = now(),
+            attachmentPath = attachmentPath ?: firstImage?.path,
+            attachmentMimeType = attachmentMimeType ?: firstImage?.mimeType,
+            attachments = attachments
+        )
         // C3e. Reference 18's list shows short titles ("Greeting", "Python calculator program"), so a new
         // chat is named after the OPENING of its first prompt: five words at most, thirty characters at
         // most, and no punctuation hanging off the end.
@@ -214,8 +237,13 @@ class ChatRepository(
         return JSONObject().put("version", 1).put("chats", array).toString(2)
     }
 
+    // Every private file that belongs to one message: the legacy single attachment (if any) plus each
+    // attachment in the list, without duplicates. Cleanup uses exactly this so no stored file leaks.
+    fun attachmentPaths(message: ChatMessageRecord): List<String> =
+        (listOfNotNull(message.attachmentPath) + message.attachments.map { it.path }).distinct()
+
     private fun deleteAttachments(messages: List<ChatMessageRecord>) {
-        messages.mapNotNull { it.attachmentPath }.distinct().forEach { path ->
+        messages.flatMap { attachmentPaths(it) }.distinct().forEach { path ->
             runCatching { attachmentStore.delete(path) }
         }
     }
@@ -246,7 +274,13 @@ class ChatRepository(
                                 createdAt = message.optLong("createdAt"),
                                 attachmentPath = message.optString("attachmentPath").takeIf(String::isNotBlank),
                                 attachmentMimeType = message.optString("attachmentMimeType").takeIf(String::isNotBlank),
-                                feedback = message.optString("feedback")
+                                feedback = message.optString("feedback"),
+                                // Old records have no "attachments" key: optJSONArray returns null and
+                                // the message loads exactly as before with an empty list. A record with
+                                // only attachmentPath is NOT synthesized into the list.
+                                attachments = ChatMessageAttachment.listFromJson(
+                                    message.optJSONArray("attachments")
+                                )
                             ))
                         }
                     }
@@ -288,7 +322,8 @@ class ChatRepository(
                     .put("createdAt", message.createdAt)
                     .put("attachmentPath", message.attachmentPath)
                     .put("attachmentMimeType", message.attachmentMimeType)
-                    .put("feedback", message.feedback))
+                    .put("feedback", message.feedback)
+                    .put("attachments", ChatMessageAttachment.listToJson(message.attachments)))
             }
         })
 

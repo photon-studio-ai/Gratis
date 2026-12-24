@@ -4,6 +4,9 @@
 package com.gratis.app.ui
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.KeyframesSpec
 import androidx.compose.animation.core.LinearEasing
@@ -16,6 +19,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -73,16 +77,20 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import java.io.ByteArrayOutputStream
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -91,8 +99,10 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import com.gratis.app.ui.theme.GreetingItalic
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -119,7 +129,12 @@ import com.gratis.app.data.ProjectRepository
 import com.gratis.app.data.NativePreferences
 import com.gratis.app.data.SecureKeyStore
 import com.gratis.app.data.OfflineStream
+import java.io.File
 import java.util.UUID
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.gratis.app.data.VoiceController
 import com.gratis.app.ui.theme.GratisPalette
 import com.gratis.app.ui.theme.SourceSerif
@@ -128,6 +143,15 @@ import androidx.compose.runtime.DisposableEffect
 // C3. The header band is 52 dp, and the list's own 12 dp arrangement gap makes the 64 dp the first
 // bubble has always started at, so nothing batch B measured moves.
 private val ListTopPadDp = 52.dp
+
+// System picker filters, built by concatenation so the static checker's block-comment glob detector does
+// not mistake the MIME wildcards for a nested comment opener.
+private const val IMAGE_PICKER_MIME = "image/" + "*"
+private const val ANY_FILE_MIME = "*" + "/" + "*"
+
+// The owner's phone keyboard height (px), used only when the greeting needs an "open" reference before
+// the keyboard has ever opened (an attachment can make the box taller while the keyboard is down).
+private const val GREETING_KEYBOARD_REFERENCE_PX = 832
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
@@ -149,6 +173,13 @@ fun ChatScreen(
     // page gap and the greeting all read this one value.
     imeOverridePx: Int? = null,
     imeTargetOverridePx: Int? = null,
+    // ROUND 4 (owner, 2026-12-24): TEST SEAMS for the attachment row, the same kind as imeOverridePx.
+    // initialAttachments lets a JVM test open the screen with 0, 1 or 2 items already present (they are
+    // "settled": no add fly). attachmentStateOverride hands the whole list to a test so it can add or
+    // remove items at a chosen frame and read the real box / greeting / animation; null everywhere in
+    // the app means ChatScreen owns the list itself.
+    initialAttachments: List<ComposerAttachment> = emptyList(),
+    attachmentStateOverride: MutableState<List<ComposerAttachment>>? = null,
 ) {
         // G1: the greeting block is moved ONLY by translationY, computed from the card's current top
         // edge every time it is reported - it has no animator and no timer of its own.
@@ -196,10 +227,19 @@ fun ChatScreen(
         mutableStateOf(initialChatId?.let { repository.get(it)?.messages }.orEmpty())
     }
     var draft by remember { mutableStateOf("") }
-    var attachmentName by remember { mutableStateOf("") }
-    var attachmentText by remember { mutableStateOf("") }
-    var attachmentImage by remember { mutableStateOf<ByteArray?>(null) }
-    var attachmentImageMime by remember { mutableStateOf<String?>(null) }
+    // ROUND 4: the pending attachments, the one lift value that makes the box taller, and the last
+    // remove event (the strip animates its ghost from it). All of it lives here so the greeting and the
+    // box read the same lift in the same frame.
+    val attachmentState = attachmentStateOverride ?: remember { mutableStateOf(initialAttachments) }
+    val attachments = attachmentState.value
+    val settledAttachmentIds = remember { attachmentState.value.map { it.id }.toSet() }
+    val attachmentLift = remember {
+        Animatable(if (attachmentState.value.isNotEmpty()) AttachmentMotion.EXTRA_HEIGHT_PX else 0f)
+    }
+    var attachmentRemoval by remember { mutableStateOf<AttachmentRemovalEvent?>(null) }
+    var attachmentRemovalToken by remember { mutableStateOf(0L) }
+    var attachmentPreviousIds by remember { mutableStateOf(attachmentState.value.map { it.id }) }
+    val attachmentScope = rememberCoroutineScope()
     var streaming by remember { mutableStateOf(false) }
     // Item 3 (owner, 2026-12-23): THE BOTTOM BAR IS ONLY FOR THE EMPTY NEW CHAT. The moment a chat holds
     // any message (the user's own message included - so while sending and after the reply) the bar is
@@ -214,92 +254,263 @@ fun ChatScreen(
     var approvalAction by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
     var error by remember { mutableStateOf("") }
     var projectTick by remember { mutableStateOf(0) }
+    // ROUND 4: a project chosen from "Add to chat" before the first message exists is remembered here
+    // and assigned to the chat the moment it is created.
+    var pendingProjectId by remember { mutableStateOf<String?>(null) }
     val projectChoices = remember(projectTick) { projectRepository.list().map { ProjectChoice(it.id, it.name) } }
-    val currentProjectName = remember(chatId, projectTick, messages) {
-        chatId?.let { id -> repository.get(id)?.projectId }
-            ?.let { projectId -> projectRepository.get(projectId)?.name }
-            ?: "None"
+    val currentProjectName = remember(chatId, projectTick, pendingProjectId, messages) {
+        val projectId = chatId?.let { id -> repository.get(id)?.projectId } ?: pendingProjectId
+        projectId?.let { projectRepository.get(it)?.name } ?: "None"
     }
-    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
+    // ROUND 4: the attachment pipeline. System pickers/camera only - no broad storage permission:
+    //   Camera  -> TakePicture into a private cache file (FileProvider URI)
+    //   Photos  -> GetContent for images only
+    //   Files   -> OpenDocument for any type, kept as a private copy
+    //   Video   -> CaptureVideo into a private cache file, then its duration/frame is read off the main thread
+    var webSearchEnabled by remember { mutableStateOf(preferences.webSearchEnabled()) }
+    var pendingCameraFile by remember { mutableStateOf<File?>(null) }
+    var pendingVideoFile by remember { mutableStateOf<File?>(null) }
+    fun addPickedAttachment(attachment: ComposerAttachment) {
+        attachmentRemoval = null
+        attachmentState.value = attachmentState.value + attachment
+    }
+
+    fun removeAttachment(attachment: ComposerAttachment) {
+        val current = attachmentState.value
+        val index = current.indexOfFirst { it.id == attachment.id }
+        if (index < 0) return
+        val wasLast = current.size == 1
+        attachmentRemovalToken += 1
+        attachmentRemoval = AttachmentRemovalEvent(attachmentRemovalToken, attachment, index, wasLast)
+        attachmentState.value = current.filterNot { it.id == attachment.id }
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val file = pendingCameraFile
+        pendingCameraFile = null
+        if (ok && file != null) {
             try {
-                val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
-                    val output = ByteArrayOutputStream()
-                    val buffer = ByteArray(8192)
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        if (output.size() + count > 1_000_000) throw IllegalArgumentException("File too large")
-                        output.write(buffer, 0, count)
-                    }
-                    output.toByteArray()
+                val bytes = file.readBytes()
+                if (bytes.size > ChatAttachmentStore.MAX_IMAGE_BYTES) {
+                    throw IllegalArgumentException("Images must be 5 MB or smaller.")
                 }
-                when {
-                    bytes == null -> error = "Could not open that file."
-                    else -> {
-                        attachmentName = uri.lastPathSegment?.substringAfterLast('/')?.take(100) ?: "Attached file"
-                        attachmentText = String(bytes, Charsets.UTF_8)
-                        attachmentImage = null
-                        attachmentImageMime = null
+                val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                addPickedAttachment(
+                    ComposerAttachment(
+                        id = UUID.randomUUID().toString(),
+                        kind = ComposerAttachmentKind.IMAGE,
+                        name = "Camera photo",
+                        mimeType = "image/jpeg",
+                        bytes = bytes,
+                        bitmap = bitmap,
+                        typeLabel = "Image",
+                    )
+                )
+                error = ""
+            } catch (e: Exception) {
+                error = e.message ?: "Could not attach that photo."
+            }
+        }
+        file?.delete()
+    }
+    val recordVideoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CaptureVideo()) { ok ->
+        val file = pendingVideoFile
+        pendingVideoFile = null
+        if (ok && file != null) {
+            try {
+                if (file.length() > ChatAttachmentStore.MAX_ATTACHMENT_BYTES) {
+                    throw IllegalArgumentException("Videos must be 20 MB or smaller.")
+                }
+                val id = UUID.randomUUID().toString()
+                addPickedAttachment(
+                    ComposerAttachment(
+                        id = id,
+                        kind = ComposerAttachmentKind.VIDEO,
+                        name = "Video",
+                        mimeType = "video/mp4",
+                        typeLabel = "Video",
+                        videoLoading = true,
+                    )
+                )
+                attachmentScope.launch {
+                    val loaded = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val bytes = file.readBytes()
+                            val retriever = android.media.MediaMetadataRetriever()
+                            try {
+                                retriever.setDataSource(file.absolutePath)
+                                val duration = retriever.extractMetadata(
+                                    android.media.MediaMetadataRetriever.METADATA_KEY_DURATION
+                                )?.toLongOrNull()
+                                val frame = retriever.getFrameAtTime(
+                                    0L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                                )
+                                Triple(bytes, frame, duration)
+                            } finally {
+                                retriever.release()
+                            }
+                        }
+                    }
+                    file.delete()
+                    val result = loaded.getOrNull()
+                    if (result == null) {
+                        attachmentState.value = attachmentState.value.filterNot { it.id == id }
+                        error = "Could not read that video."
+                    } else {
+                        val (bytes, frame, duration) = result
+                        attachmentState.value = attachmentState.value.map { item ->
+                            if (item.id != id) item else item.copy(
+                                bytes = bytes,
+                                bitmap = frame?.asImageBitmap(),
+                                durationMs = duration,
+                                durationLabel = duration?.let { AttachmentMotion.formatDuration(it) },
+                                videoLoading = false,
+                            )
+                        }
                         error = ""
                     }
                 }
-            } catch (e: IllegalArgumentException) {
-                error = "Files must be 1 MB or smaller."
-            } catch (_: Exception) {
-                error = "Could not read that file. Choose a text or code file."
+            } catch (e: Exception) {
+                file.delete()
+                error = e.message ?: "Could not attach that video."
+            }
+        } else {
+            file?.delete()
+        }
+    }
+
+    fun launchCamera() {
+        try {
+            val file = File(context.cacheDir, "gratis_camera_${System.currentTimeMillis()}.jpg")
+            val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
+            pendingCameraFile = file
+            cameraLauncher.launch(uri)
+        } catch (_: Exception) {
+            error = "Could not open the camera."
+        }
+    }
+
+    fun launchVideo() {
+        try {
+            val file = File(context.cacheDir, "gratis_video_${System.currentTimeMillis()}.mp4")
+            val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
+            pendingVideoFile = file
+            recordVideoLauncher.launch(uri)
+        } catch (_: Exception) {
+            error = "Could not open the video camera."
+        }
+    }
+
+    fun uriDisplayName(uri: Uri, fallback: String): String {
+        var name = fallback
+        runCatching {
+            context.contentResolver.query(
+                uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (column >= 0) {
+                        cursor.getString(column)?.takeIf { it.isNotBlank() }?.let { name = it.take(120) }
+                    }
+                }
+            }
+        }
+        return name
+    }
+
+    fun readUriBytes(uri: Uri, limit: Int): ByteArray? {
+        return context.contentResolver.openInputStream(uri)?.use { input ->
+            val output = ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                if (output.size() + count > limit) throw IllegalArgumentException("That file is too large.")
+                output.write(buffer, 0, count)
+            }
+            output.toByteArray()
+        }
+    }
+
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try {
+                val bytes = readUriBytes(uri, ChatAttachmentStore.MAX_ATTACHMENT_BYTES)
+                    ?: throw IllegalArgumentException("Could not open that file.")
+                val name = uriDisplayName(uri, uri.lastPathSegment?.substringAfterLast('/')?.take(100) ?: "File")
+                val mime = context.contentResolver.getType(uri)?.lowercase()
+                    ?: android.webkit.MimeTypeMap.getSingleton()
+                        .getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
+                    ?: "application/octet-stream"
+                val ext = name.substringAfterLast('.', "").uppercase().take(5)
+                val typeLabel = ext.ifBlank { mime.substringAfter('/', "FILE").uppercase().take(5) }
+                val textTypes = setOf(
+                    "txt", "md", "json", "csv", "kt", "kts", "java", "js", "jsx", "ts", "tsx", "html", "htm",
+                    "css", "xml", "py", "yaml", "yml", "log", "ini", "sql", "sh", "gradle", "properties", "toml"
+                )
+                val isText = mime.startsWith("text/") || ext.lowercase() in textTypes
+                val textContent = if (isText) String(bytes, Charsets.UTF_8).take(200_000) else null
+                addPickedAttachment(
+                    ComposerAttachment(
+                        id = UUID.randomUUID().toString(),
+                        kind = ComposerAttachmentKind.FILE,
+                        name = name,
+                        mimeType = mime,
+                        bytes = bytes,
+                        typeLabel = typeLabel,
+                        textContent = textContent,
+                    )
+                )
+                error = ""
+            } catch (e: Exception) {
+                error = e.message ?: "Could not read that file."
             }
         }
     }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             try {
-                val mime = context.contentResolver.getType(uri)?.lowercase()
-                val normalizedMime = when (mime) {
-                    "image/jpg", "image/jpeg" -> "image/jpeg"
+                val mime = when (context.contentResolver.getType(uri)?.lowercase()) {
                     "image/png" -> "image/png"
                     "image/webp" -> "image/webp"
-                    else -> throw IllegalArgumentException("Choose a JPEG, PNG, or WebP image.")
+                    "image/jpg", "image/jpeg" -> "image/jpeg"
+                    else -> "image/jpeg"
                 }
-                val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
-                    val output = ByteArrayOutputStream()
-                    val buffer = ByteArray(8192)
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        if (output.size() + count > ChatAttachmentStore.MAX_IMAGE_BYTES) {
-                            throw IllegalArgumentException("Images must be 5 MB or smaller.")
-                        }
-                        output.write(buffer, 0, count)
-                    }
-                    output.toByteArray()
-                } ?: throw IllegalArgumentException("Could not open that image.")
-                attachmentName = uri.lastPathSegment?.substringAfterLast('/')?.take(80) ?: "Photo"
-                attachmentText = ""
-                attachmentImage = bytes
-                attachmentImageMime = normalizedMime
+                val bytes = readUriBytes(uri, ChatAttachmentStore.MAX_IMAGE_BYTES)
+                    ?: throw IllegalArgumentException("Could not open that image.")
+                val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                addPickedAttachment(
+                    ComposerAttachment(
+                        id = UUID.randomUUID().toString(),
+                        kind = ComposerAttachmentKind.IMAGE,
+                        name = uriDisplayName(uri, "Photo"),
+                        mimeType = mime,
+                        bytes = bytes,
+                        bitmap = bitmap,
+                        typeLabel = "Image",
+                    )
+                )
                 error = ""
             } catch (e: Exception) {
                 error = e.message ?: "Could not attach that image."
             }
         }
     }
-    val cameraPicker = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
-        if (bitmap != null) {
-            try {
-                val output = ByteArrayOutputStream()
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 88, output)
-                val bytes = output.toByteArray()
-                require(bytes.size <= ChatAttachmentStore.MAX_IMAGE_BYTES) { "Images must be 5 MB or smaller." }
-                attachmentName = "Camera photo"
-                attachmentText = ""
-                attachmentImage = bytes
-                attachmentImageMime = "image/jpeg"
-                error = ""
-            } catch (e: Exception) {
-                error = e.message ?: "Could not attach that photo."
-            }
+
+    // ROUND 4: the ONE lift value. Adding the first item grows it 0 -> 270 px in the same frames the
+    // thumbnails fly up-right; removing the last shrinks it on the owner's 7..100 % table; sending
+    // resets it instantly because the box becomes the small "Sending..." bar. The greeting reads this
+    // same value in the same frame (see the composerBoxTopProgress call below).
+    LaunchedEffect(attachmentState.value.map { it.id }, streaming) {
+        val ids = attachmentState.value.map { it.id }
+        val previous = attachmentPreviousIds
+        if (previous.isEmpty() && ids.isNotEmpty()) {
+            attachmentLift.animateTo(AttachmentMotion.EXTRA_HEIGHT_PX, AttachmentMotion.addBoxSpec())
+        } else if (previous.isNotEmpty() && ids.isEmpty()) {
+            if (streaming) attachmentLift.snapTo(0f)
+            else attachmentLift.animateTo(0f, AttachmentMotion.lastBoxSpec())
         }
+        attachmentPreviousIds = ids
     }
 
     LaunchedEffect(initialChatId) {
@@ -311,10 +522,10 @@ fun ChatScreen(
             chatId = initialChatId
             messages = initialChatId?.let { repository.get(it)?.messages }.orEmpty()
             draft = ""
-            attachmentName = ""
-            attachmentText = ""
-            attachmentImage = null
-            attachmentImageMime = null
+            attachmentRemoval = null
+            attachmentState.value = emptyList()
+            pendingProjectId = null
+            attachmentScope.launch { attachmentLift.snapTo(0f) }
             streaming = false
             error = ""
         }
@@ -323,16 +534,45 @@ fun ChatScreen(
     fun send(reuseLastUser: Boolean = false) {
         val existingUser = if (reuseLastUser) messages.lastOrNull { it.role == "user" } else null
         val typedPrompt = existingUser?.text ?: draft.trim()
-        val imageBytes = if (existingUser == null) attachmentImage else null
-        val imageMime = if (existingUser == null) attachmentImageMime else null
+        // ROUND 4: the pending attachments (photo/video/file) go with the user's message. Text files
+        // carry their content in the prompt exactly as before; images travel as image data; videos and
+        // binary files are named in the prompt and stored with the message. With no text and at least
+        // one attachment, the message is still sendable - that is the "send arrow with no text" case.
+        val pending = if (existingUser == null) attachments else emptyList()
+        val imageAttachments = pending.filter { it.kind == ComposerAttachmentKind.IMAGE }
+        val fileAttachments = pending.filter { it.kind == ComposerAttachmentKind.FILE }
+        val videoAttachments = pending.filter { it.kind == ComposerAttachmentKind.VIDEO }
+        val fileText = fileAttachments.mapNotNull { att ->
+            val body = att.textContent?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            "Attached file: ${att.name}\n\n$body"
+        }
+        val notes = buildList {
+            fileAttachments.filter { it.textContent.isNullOrBlank() }.forEach {
+                add("[Attached file: ${it.name}${if (it.typeLabel.isNotBlank()) " (${it.typeLabel})" else ""}]")
+            }
+            videoAttachments.forEach {
+                add("[Attached video: ${it.name}${it.durationLabel?.let { d -> ", $d" } ?: ""}]")
+            }
+        }
         val prompt = when {
-            existingUser == null && attachmentText.isNotBlank() ->
-                listOf(typedPrompt, "Attached file: $attachmentName\n\n$attachmentText").filter { it.isNotBlank() }.joinToString("\n\n")
-            existingUser == null && imageBytes != null -> typedPrompt.ifBlank { "Please analyze this image." }
-            else -> typedPrompt
+            existingUser != null -> typedPrompt
+            pending.isEmpty() -> typedPrompt
+            else -> {
+                val parts = buildList {
+                    if (typedPrompt.isNotBlank()) add(typedPrompt)
+                    addAll(fileText)
+                    addAll(notes)
+                }.toMutableList()
+                if (parts.isEmpty()) {
+                    parts += if (imageAttachments.isNotEmpty()) "Please analyze this image."
+                    else "Please look at the attachments."
+                }
+                parts.joinToString("\n\n")
+            }
         }
         if (prompt.isEmpty() || streaming) return
-        if (existingUser == null) {
+        // A slash command is a text-only gesture: with attachments pending the ordinary send path runs.
+        if (existingUser == null && pending.isEmpty()) {
             val command = NativeSlashCommands.execute(typedPrompt, preferences) { providerId -> keyStore.has(providerId) }
             if (command != null) {
                 if (command.action == "clear-chat") {
@@ -359,20 +599,59 @@ fun ChatScreen(
         }
         val id = chatId ?: repository.create().id.also {
             chatId = it
+            if (pendingProjectId != null) {
+                repository.assignProject(it, pendingProjectId)
+                pendingProjectId = null
+                projectTick++
+            }
             onChatCreated(it)
         }
         draft = ""
         error = ""
         if (existingUser == null) {
-            val attachmentPath = imageBytes?.let { bytes ->
-                runCatching { attachmentStore.save(id, UUID.randomUUID().toString(), bytes, imageMime ?: "image/jpeg") }
-                    .getOrElse { error = it.message ?: "Could not save the attached image."; return }
+            // Save every attachment privately and record it with the message. The repository mirrors the
+            // first image into the legacy attachmentPath/MimeType fields, so the provider and the old
+            // single-image bubble path keep working.
+            val records = mutableListOf<com.gratis.app.data.ChatMessageAttachment>()
+            for (att in pending) {
+                val bytes = att.bytes
+                if (bytes == null || bytes.isEmpty()) {
+                    if (att.kind == ComposerAttachmentKind.VIDEO && att.videoLoading) {
+                        error = "The video is still being prepared. Try again in a moment."
+                        return
+                    }
+                    continue
+                }
+                val saved = runCatching {
+                    attachmentStore.saveAny(
+                        id, UUID.randomUUID().toString(), bytes, att.mimeType, att.name,
+                        ChatAttachmentStore.MAX_ATTACHMENT_BYTES,
+                    )
+                }.getOrElse {
+                    error = it.message ?: "Could not save the attachment."
+                    return
+                }
+                val kind = when (att.kind) {
+                    ComposerAttachmentKind.IMAGE -> com.gratis.app.data.ChatMessageAttachment.KIND_IMAGE
+                    ComposerAttachmentKind.VIDEO -> com.gratis.app.data.ChatMessageAttachment.KIND_VIDEO
+                    ComposerAttachmentKind.FILE -> com.gratis.app.data.ChatMessageAttachment.KIND_FILE
+                }
+                records += com.gratis.app.data.ChatMessageAttachment(
+                    path = saved,
+                    mimeType = att.mimeType,
+                    kind = kind,
+                    name = att.name,
+                    sizeBytes = bytes.size.toLong(),
+                    durationMs = att.durationMs,
+                )
             }
-            repository.addMessage(id, "user", prompt, attachmentPath, imageMime)
-            attachmentName = ""
-            attachmentText = ""
-            attachmentImage = null
-            attachmentImageMime = null
+            val firstImage = records.firstOrNull { it.kind == com.gratis.app.data.ChatMessageAttachment.KIND_IMAGE }
+            repository.addMessage(id, "user", prompt, firstImage?.path, firstImage?.mimeType, records)
+            // The row is gone and the box becomes the small "Sending..." bar: clear the pending list and
+            // drop the attachment height at once (no shrink animation on send).
+            attachmentRemoval = null
+            attachmentState.value = emptyList()
+            attachmentScope.launch { attachmentLift.snapTo(0f) }
         }
         val assistant = repository.addMessage(id, "assistant", "")
         messages = repository.get(id)?.messages.orEmpty()
@@ -619,6 +898,16 @@ fun ChatScreen(
             LaunchedEffect(imeNowPx, imeTargetNowPx) {
                 if (fullImeNowPx > keyboardFullImePx) keyboardFullImePx = fullImeNowPx
             }
+            // ROUND 4: while the keyboard is down the greeting still has to know how far the box has
+            // moved because of attachments (270 px = 135 px of greeting travel at the owner's 390/778
+            // ratio). Before any keyboard has opened there is no measured full height, so the owner's
+            // 832 px keyboard is the reference; once the real keyboard is known that value is used.
+            val greetingLiftPx = attachmentLift.value
+            val greetingFullImePx = when {
+                fullImeNowPx > 0 -> fullImeNowPx
+                greetingLiftPx > 0f || attachments.isNotEmpty() -> GREETING_KEYBOARD_REFERENCE_PX
+                else -> 0
+            }
             // G1: THE SERIES AND WHERE IT COMES FROM. The idle INK top is 980 px and the open one-line
             // INK top is 590 px, so the travel is 390 px; the open step stays 33 px per extra line and the
             // closed step stays 66. The idle target is reached by the layout pad: the placement helper's
@@ -673,10 +962,13 @@ fun ChatScreen(
                         val p = composerBoxTopProgress(
                             imePx = imeNowPx.toFloat(),
                             navPx = navNowPx.toFloat(),
-                            fullImePx = fullImeNowPx.toFloat(),
+                            fullImePx = greetingFullImePx.toFloat(),
                             morph = cardProgress,
                             lines = textLines,
                             hasText = composerHasText,
+                            // ROUND 4: the SAME attachment lift that makes the box taller. 0 with no
+                            // attachments, so the locked 980 / 590 keyboard series is unchanged.
+                            attachmentLiftPx = greetingLiftPx,
                         )
                         val liftPx = greetingLiveLiftPx(p, lineGlideExtra.value, lineGlideText.value)
                         translationY = liftPx
@@ -897,28 +1189,26 @@ fun ChatScreen(
                 }
             }
         }
-        if (attachmentName.isNotBlank()) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Attached: $attachmentName", style = MaterialTheme.typography.bodySmall)
-                androidx.compose.material3.TextButton(onClick = {
-                    attachmentName = ""
-                    attachmentText = ""
-                    attachmentImage = null
-                    attachmentImageMime = null
-                }, modifier = Modifier.testTag("remove_attachment")) {
-                    Text("Remove")
-                }
-            }
-        }
+        // ROUND 4: the model pill and the + open the NEW shared sheets (ModelMenuSheet / AddToChatMenu,
+        // both fresh files; the old legacy ModelPickerSheet stays with the dead legacy composer and its
+        // old tests). Opening either sheet closes the keyboard first: the field lets go of focus and the
+        // IME hides, while the sheet slides up over a 60 percent black scrim.
+        var showModelMenu by remember { mutableStateOf(false) }
+        var showAddMenu by remember { mutableStateOf(false) }
+        var modelMenuRevision by remember { mutableStateOf(0) }
         val modelOption = com.gratis.app.data.ProviderCatalog.modelOption(
             preferences.selectedProvider(), preferences.selectedModel()
         )
-        val modelLabel = (modelOption?.displayName ?: preferences.selectedModel()) + " " +
-            preferences.effort().replaceFirstChar { it.uppercase() }
-        var showModelSheet by remember { mutableStateOf(false) }
+        val modelLabel = remember(modelMenuRevision) {
+            (modelOption?.displayName ?: preferences.selectedModel()) + " " +
+                preferences.effort().replaceFirstChar { it.uppercase() }
+        }
         VoiceComposer(
             modelLabel = modelLabel,
-            onModelClick = { showModelSheet = true },
+            onModelClick = {
+                focusManager.clearFocus(force = true)
+                showModelMenu = true
+            },
             onProgress = { cardProgress = it },
             onTextLines = { textLines = it },
             onHasText = { composerHasText = it },
@@ -942,11 +1232,48 @@ fun ChatScreen(
                 send()
             },
             imeOverridePx = imeOverridePx,
+            // ROUND 4: the attachment row and its one lift value.
+            attachments = attachments,
+            settledAttachmentIds = settledAttachmentIds,
+            attachmentLiftPx = attachmentLift.value,
+            attachmentRemoval = attachmentRemoval,
+            onAddClick = {
+                focusManager.clearFocus(force = true)
+                showAddMenu = true
+            },
+            onRemoveAttachment = { removeAttachment(it) },
         )
-        if (showModelSheet) {
-            com.gratis.app.ui.ModelPickerSheet(
+        if (showModelMenu) {
+            ModelMenuSheet(
                 preferences = preferences,
-                onDismiss = { showModelSheet = false }
+                onDismiss = { showModelMenu = false },
+                onSelectionChanged = { modelMenuRevision++ },
+            )
+        }
+        if (showAddMenu) {
+            AddToChatMenu(
+                webSearchEnabled = webSearchEnabled,
+                onWebSearchChange = { enabled ->
+                    webSearchEnabled = enabled
+                    preferences.setWebSearchEnabled(enabled)
+                },
+                projectName = currentProjectName,
+                projects = projectChoices,
+                onSelectProject = { chosen ->
+                    val current = chatId
+                    if (current != null) {
+                        repository.assignProject(current, chosen)
+                    } else {
+                        pendingProjectId = chosen
+                    }
+                    projectTick++
+                    onChanged()
+                },
+                onDismiss = { showAddMenu = false },
+                onTakePhoto = { launchCamera() },
+                onPickImage = { imagePicker.launch(IMAGE_PICKER_MIME) },
+                onPickFile = { filePicker.launch(arrayOf(ANY_FILE_MIME)) },
+                onRecordVideo = { launchVideo() },
             )
         }
 
@@ -964,6 +1291,80 @@ fun ChatScreen(
                 .graphicsLayer { translationY = dockLiftPx },
         )
     }
+    }
+}
+
+/**
+ * ROUND 4: the attachments that went with a sent user message. They are read back from the private
+ * store on the device (the bytes live only there); an image shows its bitmap, a video its duration and
+ * name, a file its name and type. The row scrolls sideways so a long list never overflows the bubble.
+ */
+@Composable
+private fun MessageAttachmentsRow(
+    attachments: List<com.gratis.app.data.ChatMessageAttachment>,
+    attachmentStore: ChatAttachmentStore,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(bottom = 6.dp)
+            .testTag("message_attachments_row"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        attachments.forEachIndexed { index, attachment ->
+            val isImage = attachment.kind == com.gratis.app.data.ChatMessageAttachment.KIND_IMAGE
+            val isVideo = attachment.kind == com.gratis.app.data.ChatMessageAttachment.KIND_VIDEO
+            val bitmap = remember(attachment.path, isImage) {
+                if (!isImage) null else attachmentStore.readAny(attachment.path, ChatAttachmentStore.MAX_IMAGE_BYTES)
+                    ?.let { bytes -> BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }
+            }
+            Box(
+                modifier = Modifier
+                    .size(84.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF2A2A2A))
+                    .testTag("message_attachment_$index"),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (bitmap != null) {
+                    Image(
+                        bitmap = bitmap,
+                        contentDescription = attachment.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier.padding(horizontal = 5.dp),
+                    ) {
+                        Text(
+                            if (isVideo) "Video" else attachment.name,
+                            color = Color(0xFFF0F0EE),
+                            fontFamily = InterTight,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 10.sp,
+                            lineHeight = 12.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val sub = when {
+                            isVideo -> attachment.durationMs?.let { AttachmentMotion.formatDuration(it) } ?: "Video"
+                            else -> attachment.mimeType.substringAfter('/', attachment.mimeType).uppercase().take(6)
+                        }
+                        Text(
+                            sub,
+                            color = Color(0xFFA5A5A0),
+                            fontFamily = InterTight,
+                            fontSize = 9.sp,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1118,7 +1519,15 @@ private fun MessageBubble(
                 )
                 .testTag("message_${message.role}")
         ) {
-            val image = remember(message.attachmentPath) { attachmentStore.readBitmap(message.attachmentPath)?.asImageBitmap() }
+            // ROUND 4: a message can now carry several attachments (photo / video / file). Old messages
+            // keep the exact single-image path - message.attachments is empty for them - and a new
+            // message shows its own small sideways row instead. The image that the provider read is the
+            // same first image mirrored into attachmentPath by ChatRepository.
+            val hasNewAttachments = message.attachments.isNotEmpty()
+            val image = remember(message.attachmentPath, hasNewAttachments) {
+                if (hasNewAttachments) null
+                else attachmentStore.readBitmap(message.attachmentPath)?.asImageBitmap()
+            }
             if (image != null) {
                 Image(
                     bitmap = image,
@@ -1126,6 +1535,9 @@ private fun MessageBubble(
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp).testTag("message_attachment_image")
                 )
+            }
+            if (hasNewAttachments) {
+                MessageAttachmentsRow(message.attachments, attachmentStore)
             }
             if (message.text.isNotEmpty()) {
                 if (user) {
@@ -1561,11 +1973,16 @@ internal val GREETING_LOGO_CLOSED_STEP_PX = GREETING_LOGO_CLOSED_STEP_DP * COMPO
 internal const val GREETING_LOGO_FLOOR_LIFT_PX = GREETING_LOGO_IDLE_TOP_PX - GREETING_LOGO_FLOOR_TOP_PX
 
 internal fun greetingLiveLiftPx(p: Float, extraLines: Float, textProgress: Float): Float {
-    val q = p.coerceIn(0f, 1f)
+    // ROUND 4: p may pass 1 when attachments make the box taller than its attachment-free open place
+    // (270 px of extra height = +0.347 of the 778 px keyboard travel). The greeting keeps moving with the
+    // box and the 330 px floor is the only stop; the keyboard-only range 0..1 is unchanged. The per-line
+    // step still uses the clamped keyboard progress, so 33 px open / 66 px closed are untouched.
+    val q = p.coerceIn(0f, 2.5f)
+    val qStep = q.coerceIn(0f, 1f)
     val extra = extraLines.coerceIn(0f, (COMPOSER_MAX_LINES - 1).toFloat())
     val h = textProgress.coerceIn(0f, 1f)
     // per extra line: 33 px open, up to 66 px closed with text (66 + (33 - 66) * p)
-    val stepPx = GREETING_LOGO_OPEN_STEP_PX + (GREETING_LOGO_CLOSED_STEP_PX - GREETING_LOGO_OPEN_STEP_PX) * h * (1f - q)
+    val stepPx = GREETING_LOGO_OPEN_STEP_PX + (GREETING_LOGO_CLOSED_STEP_PX - GREETING_LOGO_OPEN_STEP_PX) * h * (1f - qStep)
     val liftPx = GREETING_LOGO_TRAVEL_PX * q + stepPx * extra
     return -minOf(liftPx, GREETING_LOGO_FLOOR_LIFT_PX)
 }

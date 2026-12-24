@@ -389,14 +389,21 @@ internal fun composerBoxTopProgress(
     lines: Int,
     hasText: Boolean,
     dockShown: Boolean = true,
+    // ROUND 4: the attachment block's height (0..270 px) is part of the box's top travel, so the greeting
+    // that reads this progress follows the box when attachments make it taller too. 0 - the default, and
+    // the only value in every earlier test - leaves the locked 980 / 590 keyboard series exactly as it was.
+    attachmentLiftPx: Float = 0f,
 ): Float {
     val restHeightPx = COMPOSER_CLOSED_HEIGHT_PX
     val openHeightPx = composerOpenCardHeightPx(lines)
     val heightGrowth = if (hasText) 0f else (openHeightPx - restHeightPx)
     val full = composerBoxLiftPx(fullImePx, navPx, dockShown) + heightGrowth
     if (full <= 0.01f) return 0f
-    val now = composerBoxLiftPx(imePx, navPx, dockShown) + heightGrowth * morph.coerceIn(0f, 1f)
-    return (now / full).coerceIn(0f, 1f)
+    val now = composerBoxLiftPx(imePx, navPx, dockShown) + heightGrowth * morph.coerceIn(0f, 1f) +
+        attachmentLiftPx.coerceAtLeast(0f)
+    // No upper clamp: an attachment can put the box 270 px above its attachment-free rest place, and the
+    // greeting's own floor (330 px) is what keeps it on screen. The keyboard-only range is still 0..1.
+    return (now / full).coerceAtLeast(0f)
 }
 
 /**
@@ -1121,6 +1128,17 @@ fun VoiceComposer(
     // is exactly what those tests assert. Do not wire it up; wiring it up would put the deleted keyboard
     // machinery back, which is the very thing this composer exists to remove.
     keyboardControllerOverride: KeyboardController? = null,
+    // ROUND 4 (owner, 2026-12-24): ATTACHMENTS IN THE CHAT BOX. The list lives in ChatScreen; the box
+    // grows upward by attachmentLiftPx (0..270 px, animated by ChatScreen), the row sits 20 px in from
+    // the box's left and 24 px below its top, and the strip's own add/remove motion is in
+    // ComposerAttachmentStrip.kt. Everything defaults to "no attachments", so every existing call and
+    // every locked geometry (closed 155 px, open 287 px, 66 px per line) is unchanged.
+    attachments: List<ComposerAttachment> = emptyList(),
+    settledAttachmentIds: Set<String> = emptySet(),
+    attachmentLiftPx: Float = 0f,
+    attachmentRemoval: AttachmentRemovalEvent? = null,
+    onAddClick: () -> Unit = {},
+    onRemoveAttachment: (ComposerAttachment) -> Unit = {},
 ) {
     val context = LocalContext.current
     // VARIANT B: `LocalSoftwareKeyboardController`, `LocalFocusManager`, `FocusRequester`,
@@ -1416,6 +1434,10 @@ fun VoiceComposer(
     // layout lambda measures the REST height, and the model pill's wipe reads 0.
     val sending = streaming
     val visualOpen = if (sending) 0f else if (keepsFullHeight) 1f else progress.value
+    // ROUND 4: how much of the attachment block is present, 0..1. The box's extra height and the pill's
+    // visibility read it; the greeting reads the same lift in ChatScreen, so box and greeting cannot drift.
+    val attachVisual = (attachmentLiftPx / AttachmentMotion.EXTRA_HEIGHT_PX).coerceIn(0f, 1f)
+    val attachmentAction = !sending && (attachments.isNotEmpty() || attachVisual > 0.001f)
     // End-of-animation bookkeeping: Expanding -> Expanded, Collapsing -> Collapsed, and nothing else.
     LaunchedEffect(progress.value, expanded) {
         if (expanded && progress.value > 0.999f && composerState.value == ComposerState.EXPANDING) {
@@ -1694,7 +1716,11 @@ fun VoiceComposer(
                         // inside the layout lambda keeps it out of composition.
                         .layout { measurable, constraints ->
                             val open = visualOpen.coerceIn(0f, 1.05f)
-                            val heightPx = (restHeightDp + (openHeightDp.value - restHeightDp) * open).dp.roundToPx()
+                            // ROUND 4: attachments add their own height on top of the locked 155 / 287 px
+                            // card; the bottom edge stays put and the top grows upward. With no attachments
+                            // attachmentLiftPx is 0, so the measured height is unchanged.
+                            val heightPx = (restHeightDp + (openHeightDp.value - restHeightDp) * open).dp.roundToPx() +
+                                attachmentLiftPx.roundToInt()
                             val placeable = measurable.measure(
                                 constraints.copy(minHeight = heightPx, maxHeight = heightPx)
                             )
@@ -1720,6 +1746,25 @@ fun VoiceComposer(
                             }
                         }
                 ) {
+                    // ROUND 4: the attachment row sits above the text, 20 px from the box's left edge and
+                    // 24 px below its top. It is drawn first so the text and controls keep their own places;
+                    // the 270 px block that holds it is the box's own extra height (see the layout above).
+                    if (attachments.isNotEmpty() || attachmentRemoval != null || attachmentLiftPx > 0.5f) {
+                        val baseHeightPx = with(density) {
+                            (restHeightDp + (openHeightDp.value - restHeightDp) * visualOpen.coerceIn(0f, 1.05f))
+                                .dp.toPx()
+                        }
+                        ComposerAttachmentStrip(
+                            attachments = attachments,
+                            settledIds = settledAttachmentIds,
+                            baseBoxHeightPx = baseHeightPx,
+                            removal = attachmentRemoval,
+                            onRemove = onRemoveAttachment,
+                            // The strip's own scroll container spans the full card width and starts at the
+                            // card's top; its tiles sit at (20, 24) and its fly-in region starts near the +.
+                            modifier = Modifier.align(Alignment.TopStart),
+                        )
+                    }
                     Box(
                         Modifier
                             .fillMaxWidth()
@@ -1728,7 +1773,10 @@ fun VoiceComposer(
                             .padding(
                                 start = COMPOSER_TEXT_INSET_DP.dp,
                                 end = 12.dp,
-                                top = COMPOSER_TEXT_TOP_PAD_DP.dp,
+                                // ROUND 4: the text and controls keep their exact places on screen while the
+                                // box grows upward for attachments - the text row moves down inside the card by
+                                // the same lift the card's top edge moves up by.
+                                top = COMPOSER_TEXT_TOP_PAD_DP.dp + with(density) { attachmentLiftPx.toDp() },
                             )
                             // A1: the field is exactly as tall as the lines it holds. B2: ONE formula for both
                             // directions, so deleting lines shrinks with the same 66 px step that growth uses.
@@ -1851,7 +1899,10 @@ fun VoiceComposer(
                                         ),
                                     contentAlignment = Alignment.TopStart,
                                 ) {
-                                    if (text.isEmpty()) {
+                                    // ROUND 4: with attachments there is no placeholder - the row itself is
+                                    // what the tall empty box shows (and while the last item shrinks away the
+                                    // box is still tall, so the placeholder returns only when it has finished).
+                                    if (text.isEmpty() && attachments.isEmpty() && attachmentLiftPx <= 1f) {
                                         // ITEM 5: the placeholder reads "Sending..." while the reply streams
                                         // and "Ask Gratis" otherwise (the owner's Sending state).
                                         // D3: the placeholder KEEPS item 9's 77.5 px vertical centre. The row
@@ -1995,7 +2046,7 @@ fun VoiceComposer(
                             painter = painterResource(com.gratis.app.R.drawable.ic_plus_thin),
                             // ITEM 8: 23.27 dp of box paints the owner's 46 px of plus ink with a 4 px stroke.
                             iconBoxDp = COMPOSER_PLUS_BOX_DP.dp,
-                            onClick = {}
+                            onClick = onAddClick
                         )
 
                         // THE MODEL PILL IS ALWAYS COMPOSED. In the resting row it is at alpha 0 and accepts
@@ -2009,19 +2060,22 @@ fun VoiceComposer(
                         // ITEM 5: no model pill in the sending box - "only plus and a dark circle ... (stop)".
                         if (!sending) Box(
                             Modifier.graphicsLayer {
-                                val pv = visualOpen.coerceIn(0f, 1f)
-                                alpha = if (state == ComposerState.COLLAPSING && !keepsFullHeight) {
+                                // ROUND 4: the pill is shown while the box is open OR while it is carrying
+                                // attachments (a tall closed box). When the last attachment shrinks away with
+                                // no text, attachVisual falls 1 -> 0 and this same value fades the pill out.
+                                val pv = maxOf(visualOpen.coerceIn(0f, 1f), attachVisual)
+                                alpha = if (state == ComposerState.COLLAPSING && !keepsFullHeight && attachVisual <= 0f) {
                                     pillAlphaClose(1f - pv)
                                 } else {
                                     pillAlphaOpen(pv)
                                 }
                             }.drawWithContent {
-                                val pv = visualOpen.coerceIn(0f, 1f)
+                                val pv = maxOf(visualOpen.coerceIn(0f, 1f), attachVisual)
                                 // C3 on the way in: width grows from the LEFT edge on the measured
                                 // 0/.42/.63/.85/1 curve. C2 on the way out: q = 1 - p drives
                                 // width 100/75/47/25/0 % and alpha 1/.82/.45/.2/0.
                                 // ITEM 2: a card that keeps its height keeps its pill, so no wipe runs.
-                                val collapsing = state == ComposerState.COLLAPSING && !keepsFullHeight
+                                val collapsing = state == ComposerState.COLLAPSING && !keepsFullHeight && attachVisual <= 0f
                                 val width = if (collapsing) pillWidthClose(1f - pv) else pillWidthOpen(pv)
                                 val alpha = if (collapsing) pillAlphaClose(1f - pv) else pillAlphaOpen(pv)
                                 if (width > 0f && alpha > 0f) {
@@ -2033,7 +2087,7 @@ fun VoiceComposer(
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Spacer(Modifier.width(8.dp))
-                                ModelChip(modelLabel, onModelClick, enabled = expanded)
+                                ModelChip(modelLabel, onModelClick, enabled = expanded || attachVisual > 0.5f)
                             }
                         }
 
@@ -2071,6 +2125,16 @@ fun VoiceComposer(
                                 icon = null, description = "Stop reply", tag = "stop_stream",
                                 outlineStop = true,
                                 onClick = onStop,
+                            )
+                            // ROUND 4: a box carrying attachments shows the SEND ARROW even with no text.
+                            // While the LAST attachment shrinks away with no text, the same arrow cross-fades
+                            // to the voice button (sendAmount = attachVisual); with text the arrow stays.
+                            text.isBlank() && attachmentAction -> AttachmentActionDisc(
+                                sendAmount = if (attachments.isNotEmpty()) 1f else attachVisual,
+                                onClick = {
+                                    if (attachments.isNotEmpty() || attachVisual >= 0.5f) currentOnSend("") else onMicTap()
+                                },
+                                modifier = Modifier.onGloballyPositioned { discTopY = it.boundsInRoot().top },
                             )
                             text.isBlank() -> VoiceModeDisc(
                                 onClick = ::onMicTap,
@@ -2157,6 +2221,48 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawVoiceBars(color
             cornerRadius = CornerRadius(bar / 2f),
         )
         x += bar + gap
+    }
+}
+
+/**
+ * ROUND 4: the white action disc of a box that carries attachments and no text. It is the SAME 99 px
+ * white circle as the voice/send disc; its glyph cross-fades from the send arrow to the five-bar voice
+ * icon as [sendAmount] falls 1 -> 0 while the last attachment shrinks away. Only one node is clickable
+ * and it carries "send_message" while the arrow dominates and "voice_mode" once the voice icon does.
+ */
+@Composable
+private fun AttachmentActionDisc(sendAmount: Float, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val amount = sendAmount.coerceIn(0f, 1f)
+    Box(
+        modifier
+            .size(COMPOSER_CIRCLE_DP.dp)
+            .clip(CircleShape)
+            .background(DiscWhite)
+            .testTag(if (amount >= 0.5f) "send_message" else "voice_mode")
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(24.dp)) {
+            // The voice bars and the send arrow are drawn in the same dark ink; each is alpha-weighted
+            // by the one amount, so the two glyphs cross-fade instead of one snapping off and the other on.
+            val arrowAlpha = amount
+            val voiceAlpha = 1f - amount
+            if (voiceAlpha > 0f) {
+                drawVoiceBars(DiscBar.copy(alpha = voiceAlpha))
+            }
+            if (arrowAlpha > 0f) {
+                val tint = DiscBar.copy(alpha = arrowAlpha)
+                val cx = size.width / 2f
+                val tipY = composerDpFromPx(11.5f).dp.toPx()
+                val bottomY = composerDpFromPx(55.5f).dp.toPx()
+                val armY = composerDpFromPx(29.5f).dp.toPx()
+                val armHalf = composerDpFromPx(16f).dp.toPx()
+                val stroke = composerDpFromPx(4f).dp.toPx()
+                drawLine(tint, Offset(cx, bottomY), Offset(cx, tipY), strokeWidth = stroke, cap = StrokeCap.Round)
+                drawLine(tint, Offset(cx - armHalf, armY), Offset(cx, tipY), strokeWidth = stroke, cap = StrokeCap.Round)
+                drawLine(tint, Offset(cx + armHalf, armY), Offset(cx, tipY), strokeWidth = stroke, cap = StrokeCap.Round)
+            }
+        }
     }
 }
 

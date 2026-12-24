@@ -1,0 +1,520 @@
+// ROUND 4: THE ATTACHMENT ROW IN THE CHAT BOX, AND ITS ADD / REMOVE MOTION.
+//
+// Geometry is the owner's screen px (1080 x 2400): a 214 px square tile, 40 px corners, 20 px from the
+// box's left edge, 24 px from the box's top, 28 px between tiles, 44 px remove circle centred 40 px in
+// from the tile's top-right corner, and a sideways-scrolling row. Colours are limited to the sheet's
+// own neutral family (#1F1F1F / #2A2A2A) with a light grey remove circle and a dark X.
+//
+// MOTION (tables in AttachmentMotion, read by the composables AND the timed tests):
+//   ADD: a new tile starts at 65 % near the + and flies up-right to its slot: 65/90/99/100 % at 33 ms
+//   steps; a second new tile starts one frame later; the box grows upward over ~150 ms; the X fades in
+//   after landing.
+//   REMOVE (not last): the tile is removed at once; its X shrinks to a dot and fades; the tiles after it
+//   slide left 40/62/74/90/100 % at 33 ms steps (165 ms); the box height does not change.
+//   REMOVE (last): the last tile shrinks to nothing toward its top-left in 100 ms; its X shrinks to a
+//   dot over 200 ms; ChatScreen shrinks the box (and the greeting follows) 7..100 % at 33 ms steps.
+package com.gratis.app.ui
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.gratis.app.ui.theme.InterTight
+import kotlin.math.cos
+import kotlin.math.sin
+
+private val AttachmentTileFill = Color(0xFF2A2A2A)
+private val AttachmentChipFill = Color(0xCC111111)
+private val AttachmentInk = Color(0xFFF0F0EE)
+private val AttachmentMuted = Color(0xFFA5A5A0)
+private val AttachmentRemoveFill = Color(0xFFE4E4E0)
+private val AttachmentRemoveInk = Color(0xFF1F1F1F)
+private val AttachmentAccent = Color(0xFFDB6B4A)
+
+/**
+ * The row itself: 214 px tall, sideways-scrolling, placed by VoiceComposer 20 px from the box's left and
+ * 24 px from its top. [settledIds] are the attachments that were already present when the composer first
+ * appeared (a restored draft, a test that starts with items): they do not replay the add fly. Everything
+ * else flies in once, and a second new tile waits one 33 ms frame after the first.
+ */
+@Composable
+internal fun ComposerAttachmentStrip(
+    attachments: List<ComposerAttachment>,
+    settledIds: Set<String>,
+    baseBoxHeightPx: Float,
+    removal: AttachmentRemovalEvent?,
+    onRemove: (ComposerAttachment) -> Unit,
+    modifier: Modifier = Modifier,
+    testTag: String = "attachment_strip",
+) {
+    val density = LocalDensity.current
+    val pxPerDp = density.density
+    val dpOf: (Float) -> Dp = { px -> (px / pxPerDp).dp }
+
+    val slots = maxOf(attachments.size, if (removal != null) removal.index + 1 else 0)
+    val contentWidthPx = if (slots <= 0) 0f else
+        AttachmentMotion.TILE_LEFT_PX + slots * AttachmentMotion.TILE_PX +
+            (slots - 1) * AttachmentMotion.TILE_GAP_PX + AttachmentMotion.TILE_LEFT_PX
+
+    // Remove motion. One Animatable pair per kind; a new removal token restarts them.
+    val shift = remember { Animatable(1f) }
+    val ghost = remember { Animatable(1f) }
+    val lastContent = remember { Animatable(1f) }
+    val lastX = remember { Animatable(1f) }
+    val token = removal?.token ?: -1L
+    LaunchedEffect(token) {
+        val ev = removal ?: return@LaunchedEffect
+        if (ev.wasLast) {
+            lastContent.snapTo(0f)
+            lastX.snapTo(0f)
+            lastContent.animateTo(1f, AttachmentMotion.lastContentSpec())
+            lastX.animateTo(1f, AttachmentMotion.lastXSpec())
+        } else {
+            shift.snapTo(0f)
+            ghost.snapTo(0f)
+            shift.animateTo(1f, AttachmentMotion.shiftSpec())
+            ghost.animateTo(1f, AttachmentMotion.ghostSpec())
+        }
+    }
+
+    // The scroll container is the whole card width and 260 px tall (the 214 px row at y 24 plus room
+    // above/below), so a thumbnail flying in from the + is NOT clipped at the row's own edge: it starts
+    // at the +, which is 20 px left of the row's first slot and a little below the row. The row itself
+    // still scrolls sideways and clips at the card's edges.
+    val scroll = rememberScrollState()
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(dpOf(260f))
+            .testTag(testTag)
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(dpOf(260f))
+                .horizontalScroll(scroll)
+        ) {
+            Box(
+                Modifier
+                    .width(dpOf(contentWidthPx))
+                    .height(dpOf(260f))
+            ) {
+                attachments.forEachIndexed { index, attachment ->
+                    val newOrder = attachments.take(index).count { it.id !in settledIds }
+                    val isNew = attachment.id !in settledIds
+                    val delayMs = if (isNew) newOrder * AttachmentMotion.FRAME_MS else 0
+                    val slotShift = if (removal != null && !removal.wasLast && index >= removal.index) {
+                        AttachmentMotion.SLOT_PITCH_PX * (1f - shift.value)
+                    } else {
+                        0f
+                    }
+                    AttachmentTile(
+                        attachment = attachment,
+                        index = index,
+                        slotLeftPx = AttachmentMotion.TILE_LEFT_PX + AttachmentMotion.slotLeftPx(index),
+                        animateEntrance = isNew,
+                        delayMs = delayMs,
+                        startOffsetX = -(50f + AttachmentMotion.SLOT_PITCH_PX * index),
+                        startOffsetY = baseBoxHeightPx - 208.5f,
+                        shiftPx = slotShift,
+                        onRemove = onRemove,
+                        dpOf = dpOf,
+                    )
+                }
+
+                // The removed X, shrinking to a dot and fading. For the last item the tile itself is the
+                // ghost (it shrinks toward its top-left) and only the X is drawn here; for a middle item
+                // the tile is already gone and the X it is leaving behind fades in its old slot.
+                if (removal != null && !removal.wasLast) {
+                    val ghostScale = (1f - 0.9f * ghost.value).coerceIn(0.1f, 1f)
+                    Box(
+                        Modifier
+                            .offset(
+                                x = dpOf(AttachmentMotion.TILE_LEFT_PX + removal.index * AttachmentMotion.SLOT_PITCH_PX + 214f - 40f - 22f),
+                                y = dpOf(AttachmentMotion.TILE_TOP_PX + 40f - 22f),
+                            )
+                            .size(dpOf(AttachmentMotion.REMOVE_CIRCLE_PX))
+                            .graphicsLayer {
+                                scaleX = ghostScale
+                                scaleY = ghostScale
+                                alpha = (1f - ghost.value).coerceIn(0f, 1f)
+                                transformOrigin = TransformOrigin(0.5f, 0.5f)
+                            }
+                            .testTag("attachment_ghost_x")
+                    ) {
+                        RemoveCircle()
+                    }
+                }
+                if (removal != null && removal.wasLast) {
+                    val contentScale = (1f - lastContent.value).coerceIn(0f, 1f)
+                    Box(
+                        Modifier
+                            .offset(
+                                x = dpOf(AttachmentMotion.TILE_LEFT_PX + removal.index * AttachmentMotion.SLOT_PITCH_PX),
+                                y = dpOf(AttachmentMotion.TILE_TOP_PX),
+                            )
+                            .size(dpOf(AttachmentMotion.TILE_PX))
+                            .graphicsLayer {
+                                scaleX = contentScale
+                                scaleY = contentScale
+                                transformOrigin = TransformOrigin(0f, 0f)
+                                alpha = if (lastContent.value >= 0.999f) 0f else 1f
+                            }
+                            .testTag("attachment_last_shrink")
+                    ) {
+                        AttachmentThumbnail(removal.attachment, dpOf)
+                    }
+                    val xScale = (1f - 0.9f * lastX.value).coerceIn(0.1f, 1f)
+                    Box(
+                        Modifier
+                            .offset(
+                                x = dpOf(AttachmentMotion.TILE_LEFT_PX + removal.index * AttachmentMotion.SLOT_PITCH_PX + 214f - 40f - 22f),
+                                y = dpOf(AttachmentMotion.TILE_TOP_PX + 40f - 22f),
+                            )
+                            .size(dpOf(AttachmentMotion.REMOVE_CIRCLE_PX))
+                            .graphicsLayer {
+                                scaleX = xScale
+                                scaleY = xScale
+                                alpha = (1f - lastX.value).coerceIn(0f, 1f)
+                                transformOrigin = TransformOrigin(0.5f, 0.5f)
+                            }
+                            .testTag("attachment_last_x")
+                    ) {
+                        RemoveCircle()
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AttachmentTile(
+    attachment: ComposerAttachment,
+    index: Int,
+    slotLeftPx: Float,
+    animateEntrance: Boolean,
+    delayMs: Int,
+    startOffsetX: Float,
+    startOffsetY: Float,
+    shiftPx: Float,
+    onRemove: (ComposerAttachment) -> Unit,
+    dpOf: (Float) -> Dp,
+) {
+    // The fly-in: scale 0.65 -> 0.90 -> 0.99 -> 1.00 at 33 ms steps. A settled tile is at rest already.
+    val scale = remember(attachment.id) { Animatable(if (animateEntrance) 0.65f else 1f) }
+    val xAlpha = remember(attachment.id) { Animatable(if (animateEntrance) 0f else 1f) }
+    LaunchedEffect(attachment.id, animateEntrance, delayMs) {
+        if (animateEntrance) {
+            scale.snapTo(0.65f)
+            xAlpha.snapTo(0f)
+            scale.animateTo(1f, AttachmentMotion.enterScaleSpec(delayMs))
+        }
+    }
+    LaunchedEffect(attachment.id, animateEntrance, delayMs) {
+        if (animateEntrance) {
+            xAlpha.animateTo(1f, AttachmentMotion.xFadeSpec(delayMs))
+        }
+    }
+    val fly = ((scale.value - 0.65f) / 0.35f).coerceIn(0f, 1f)
+    Box(
+        Modifier
+            .offset(x = dpOf(slotLeftPx), y = dpOf(AttachmentMotion.TILE_TOP_PX))
+            .size(dpOf(AttachmentMotion.TILE_PX))
+            .graphicsLayer {
+                val s = scale.value
+                scaleX = s
+                scaleY = s
+                translationX = startOffsetX * (1f - fly) + shiftPx
+                translationY = startOffsetY * (1f - fly)
+                transformOrigin = TransformOrigin(0.5f, 0.5f)
+            }
+            .testTag("attachment_tile_${attachment.id}")
+    ) {
+        AttachmentThumbnail(attachment, dpOf)
+
+        // The remove circle: its visual is the owner's 44 px light-grey disc at the owner's centre
+        // (40 px in from the tile's top-right corner); its touch area is the 48 dp target around it.
+        // The target is clipped at the strip's top edge, but its centre is inside and reachable.
+        val circleLeftPx = AttachmentMotion.TILE_PX - 40f - 22f
+        val circleTopPx = 40f - 22f
+        Box(
+            Modifier
+                .offset(x = dpOf(circleLeftPx - 44f), y = dpOf(circleTopPx - 44f))
+                .size(dpOf(AttachmentMotion.REMOVE_CIRCLE_PX + 88f))
+                .graphicsLayer { alpha = xAlpha.value }
+                .clickable { onRemove(attachment) }
+                .testTag("attachment_remove_touch_${attachment.id}"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier
+                    .size(dpOf(AttachmentMotion.REMOVE_CIRCLE_PX))
+                    .testTag("attachment_remove_${attachment.id}")
+            ) {
+                RemoveCircle()
+            }
+        }
+    }
+}
+
+/** The 44 px light-grey circle with a dark X, drawn by hand (Canvas strokes). */
+@Composable
+private fun RemoveCircle() {
+    Canvas(Modifier.fillMaxSize()) {
+        drawCircle(color = AttachmentRemoveFill, radius = size.minDimension / 2f)
+        val r = size.minDimension
+        val stroke = r * 0.13f
+        val inset = r * 0.32f
+        drawLine(
+            color = AttachmentRemoveInk,
+            start = Offset(inset, inset),
+            end = Offset(r - inset, r - inset),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = AttachmentRemoveInk,
+            start = Offset(r - inset, inset),
+            end = Offset(inset, r - inset),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
+/** The square itself: photo, video frame with duration chip (and spinner while loading), or file card. */
+@Composable
+private fun AttachmentThumbnail(
+    attachment: ComposerAttachment,
+    dpOf: (Float) -> Dp,
+) {
+    Box(
+        Modifier
+            .size(dpOf(AttachmentMotion.TILE_PX))
+            .clip(RoundedCornerShape(dpOf(AttachmentMotion.TILE_RADIUS_PX)))
+            .background(AttachmentTileFill),
+        contentAlignment = Alignment.Center,
+    ) {
+        when (attachment.kind) {
+            ComposerAttachmentKind.IMAGE -> {
+                val bitmap = attachment.bitmap
+                if (bitmap != null) {
+                    Image(
+                        bitmap = bitmap,
+                        contentDescription = "Attached image",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Canvas(Modifier.size(dpOf(58f))) { drawOwnImageGlyph(AttachmentMuted) }
+                }
+            }
+            ComposerAttachmentKind.VIDEO -> {
+                val bitmap = attachment.bitmap
+                if (bitmap != null) {
+                    Image(
+                        bitmap = bitmap,
+                        contentDescription = "Attached video",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Canvas(Modifier.size(dpOf(64f))) {
+                        val w = size.width
+                        val h = size.height
+                        val path = Path().apply {
+                            moveTo(w * 0.18f, h * 0.10f)
+                            lineTo(w * 0.86f, h * 0.50f)
+                            lineTo(w * 0.18f, h * 0.90f)
+                            close()
+                        }
+                        drawPath(path, AttachmentInk.copy(alpha = 0.55f))
+                    }
+                }
+                if (attachment.videoLoading) {
+                    VideoSpinner(
+                        Modifier
+                            .align(Alignment.Center)
+                            .size(dpOf(62f))
+                            .testTag("attachment_video_spinner_${attachment.id}"),
+                    )
+                }
+                val label = attachment.durationLabel
+                if (!attachment.videoLoading && !label.isNullOrBlank()) {
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomStart)
+                            .offset(x = dpOf(18f), y = dpOf(-18f))
+                            .clip(RoundedCornerShape(dpOf(14f)))
+                            .background(AttachmentChipFill)
+                            .testTag("attachment_duration_${attachment.id}"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            label,
+                            color = AttachmentInk,
+                            fontFamily = InterTight,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 11.5.sp,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+            }
+            ComposerAttachmentKind.FILE -> {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 12.dp, vertical = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    androidx.compose.foundation.layout.Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(5.dp),
+                    ) {
+                        Canvas(Modifier.size(dpOf(48f))) { drawOwnFileGlyph(AttachmentInk) }
+                        Text(
+                            attachment.name,
+                            color = AttachmentInk,
+                            fontFamily = InterTight,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 11.sp,
+                            lineHeight = 13.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.testTag("attachment_file_name_${attachment.id}"),
+                        )
+                        if (attachment.typeLabel.isNotBlank()) {
+                            Text(
+                                attachment.typeLabel,
+                                color = AttachmentMuted,
+                                fontFamily = InterTight,
+                                fontSize = 9.5.sp,
+                                letterSpacing = 0.8.sp,
+                                maxLines = 1,
+                                modifier = Modifier.testTag("attachment_file_type_${attachment.id}"),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VideoSpinner(modifier: Modifier = Modifier) {
+    val infinite = rememberInfiniteTransition(label = "attachment video spinner")
+    val angle by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
+        label = "attachment spinner angle",
+    )
+    Canvas(modifier) {
+        val stroke = size.minDimension * 0.11f
+        drawArc(
+            color = Color.White,
+            startAngle = angle,
+            sweepAngle = 250f,
+            useCenter = false,
+            topLeft = Offset(stroke / 2f, stroke / 2f),
+            size = Size(size.width - stroke, size.height - stroke),
+            style = Stroke(width = stroke, cap = StrokeCap.Round),
+        )
+    }
+}
+
+/** Our own small picture glyph for an image whose bitmap could not be decoded. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOwnImageGlyph(color: Color) {
+    val w = size.width
+    val h = size.height
+    drawRoundRect(
+        color = color,
+        topLeft = Offset(w * 0.08f, h * 0.16f),
+        size = Size(w * 0.84f, h * 0.68f),
+        cornerRadius = CornerRadius(w * 0.10f),
+        style = Stroke(width = w * 0.07f),
+    )
+    drawCircle(color = color, radius = w * 0.08f, center = Offset(w * 0.36f, h * 0.40f))
+    val path = Path().apply {
+        moveTo(w * 0.18f, h * 0.74f)
+        lineTo(w * 0.40f, h * 0.52f)
+        lineTo(w * 0.56f, h * 0.68f)
+        lineTo(w * 0.68f, h * 0.58f)
+        lineTo(w * 0.84f, h * 0.74f)
+    }
+    drawPath(path, color, style = Stroke(width = w * 0.07f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+}
+
+/** Our own document glyph: a sheet with a folded corner and three writing lines. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOwnFileGlyph(color: Color) {
+    val w = size.width
+    val h = size.height
+    val stroke = w * 0.075f
+    val path = Path().apply {
+        moveTo(w * 0.22f, h * 0.08f)
+        lineTo(w * 0.60f, h * 0.08f)
+        lineTo(w * 0.80f, h * 0.28f)
+        lineTo(w * 0.80f, h * 0.92f)
+        lineTo(w * 0.22f, h * 0.92f)
+        close()
+    }
+    drawPath(path, color, style = Stroke(width = stroke, join = StrokeJoin.Round))
+    drawLine(color, Offset(w * 0.60f, h * 0.08f), Offset(w * 0.60f, h * 0.28f), strokeWidth = stroke)
+    drawLine(color, Offset(w * 0.60f, h * 0.28f), Offset(w * 0.80f, h * 0.28f), strokeWidth = stroke)
+    for (i in 0 until 3) {
+        val y = h * (0.48f + i * 0.14f)
+        drawLine(color, Offset(w * 0.34f, y), Offset(w * 0.68f, y), strokeWidth = stroke, cap = StrokeCap.Round)
+    }
+}

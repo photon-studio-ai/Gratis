@@ -1,0 +1,188 @@
+// ROUND 4 (owner, 2026-12-24): ATTACHMENTS IN THE CHAT BOX.
+//
+// One attachment as the chat box holds it before sending: a photo, a video or a file. The row, the
+// remove button, and the add/remove motion live here and in ComposerAttachmentStrip.kt; ChatScreen owns
+// the list and VoiceComposer lays the box out around it. Every number is the owner's screen px
+// (1080 x 2400, 1 dp = 2.75 px): a 214 px square tile, 40 px corners, 20 px from the box's left, 24 px
+// from its top, 28 px between tiles, a 44 px remove circle centred 40 px in from the tile's top-right
+// corner, and 270 px of extra box height.
+package com.gratis.app.ui
+
+import androidx.compose.animation.core.KeyframesSpec
+import androidx.compose.animation.core.keyframes
+import androidx.compose.ui.graphics.ImageBitmap
+
+internal enum class ComposerAttachmentKind { IMAGE, VIDEO, FILE }
+
+internal data class ComposerAttachment(
+    val id: String,
+    val kind: ComposerAttachmentKind,
+    val name: String,
+    val mimeType: String,
+    val bytes: ByteArray? = null,
+    val bitmap: ImageBitmap? = null,
+    /** "TXT", "PDF", "Image", ... - the type line a file square shows under its name. */
+    val typeLabel: String = "",
+    val durationMs: Long? = null,
+    /** "0:25" for a video, formatted once when its metadata is read. */
+    val durationLabel: String? = null,
+    /** UTF-8 text of a text file, so the sent message can carry the file's content. */
+    val textContent: String? = null,
+    /** True while a video's frame/duration are still being read: the tile shows a white spinning arc. */
+    val videoLoading: Boolean = false,
+) {
+    // ByteArray in a data class uses identity equality; the list is always replaced wholesale, never
+    // compared member-by-member, so the generated equals is never the thing that decides an animation.
+    fun sameItem(other: ComposerAttachment): Boolean = id == other.id && kind == other.kind && name == other.name
+}
+
+/** One remove event, handed to the strip so its ghost/shift animation runs once per tap. */
+internal data class AttachmentRemovalEvent(
+    val token: Long,
+    val attachment: ComposerAttachment,
+    val index: Int,
+    val wasLast: Boolean,
+)
+
+/**
+ * The owner's motion tables for attachments, in one place so the composables and the timed tests read
+ * the SAME numbers.
+ *
+ * ADD (E): each thumbnail starts near + at 65 % and flies up-right: 65, 90, 99, 100 % size at 33 ms
+ * steps; a second thumbnail starts one frame later (33 ms). The box grows upward in the same frames
+ * (about 150 ms). The X fades in after landing (100 -> 180 ms).
+ * REMOVE, not last (F): the thumbnail is gone at once; its X shrinks to a dot and fades; the others
+ * slide left 40, 62, 74, 90, 100 % at 33 ms steps (165 ms); box height unchanged.
+ * REMOVE, last (F): the thumbnail shrinks to nothing toward its top-left in 100 ms; its X shrinks to a
+ * dot over 200 ms; the box (and the greeting) shrinks 7, 27, 41, 63, 79, 90, 96, 99, 100 % at 33 ms
+ * steps (297 ms).
+ */
+internal object AttachmentMotion {
+    const val EXTRA_HEIGHT_PX = 270f
+    const val TILE_PX = 214f
+    const val TILE_GAP_PX = 28f
+    const val TILE_LEFT_PX = 20f
+    const val TILE_TOP_PX = 24f
+    const val TILE_RADIUS_PX = 40f
+    const val REMOVE_CIRCLE_PX = 44f
+    const val REMOVE_CENTRE_INSET_PX = 40f
+    const val SLOT_PITCH_PX = TILE_PX + TILE_GAP_PX
+    const val FRAME_MS = 33
+
+    const val ADD_BOX_MS = 150
+    const val ENTER_LAND_MS = 99
+    const val X_FADE_START_MS = 100
+    const val X_FADE_END_MS = 180
+
+    val ENTER_SCALES = floatArrayOf(0.65f, 0.90f, 0.99f, 1.0f)
+    val SHIFT_FRACTIONS = floatArrayOf(0.40f, 0.62f, 0.74f, 0.90f, 1.0f)
+    const val SHIFT_MS = 165
+    val LAST_BOX_FRACTIONS = floatArrayOf(0.07f, 0.27f, 0.41f, 0.63f, 0.79f, 0.90f, 0.96f, 0.99f, 1.0f)
+    const val LAST_BOX_MS = 297
+    const val LAST_CONTENT_MS = 100
+    const val LAST_X_MS = 200
+    const val GHOST_X_MS = 200
+
+    /** 0 -> 1 while the box grows; 0 at 0 ms, 100 % by 132 ms, held to 150 ms (about 150 ms). */
+    fun addBoxSpec(): KeyframesSpec<Float> = keyframes {
+        durationMillis = ADD_BOX_MS
+        0f at 0
+        (EXTRA_HEIGHT_PX * 0.70f) at 33
+        (EXTRA_HEIGHT_PX * 0.92f) at 66
+        (EXTRA_HEIGHT_PX * 0.99f) at 99
+        EXTRA_HEIGHT_PX at 132
+        EXTRA_HEIGHT_PX at ADD_BOX_MS
+    }
+
+    /** 0 % at 0 ms, then 7, 27, 41, 63, 79, 90, 96, 99, 100 % at 33 ms steps (297 ms). */
+    fun addBoxFractionAt(ms: Int): Float {
+        if (ms <= 0) return 0f
+        val frames = intArrayOf(33, 66, 99, 132, 165, 198, 231, 264, 297)
+        val fractions = floatArrayOf(0.70f, 0.92f, 0.99f, 1f, 1f, 1f, 1f, 1f, 1f)
+        for (i in frames.indices) if (ms <= frames[i]) return fractions[i]
+        return 1f
+    }
+
+    /** The box's remaining height as it shrinks: start at 270 px (0 %), 7 % at 33 ms, ..., 0 at 297 ms. */
+    fun lastBoxSpec(): KeyframesSpec<Float> = keyframes {
+        durationMillis = LAST_BOX_MS
+        for (i in LAST_BOX_FRACTIONS.indices) {
+            (EXTRA_HEIGHT_PX * (1f - LAST_BOX_FRACTIONS[i])) at ((i + 1) * FRAME_MS)
+        }
+    }
+
+    /** 0 at 0 ms; 7, 27, ... 100 % of the way at 33 ms steps; 1 from 297 ms on. */
+    fun lastBoxFractionAt(ms: Int): Float {
+        if (ms <= 0) return 0f
+        val idx = (ms / FRAME_MS) - 1
+        return LAST_BOX_FRACTIONS[idx.coerceIn(0, LAST_BOX_FRACTIONS.lastIndex)]
+    }
+
+    /** Thumbnail size during the add fly: 65 % at 0 ms, then 90 / 99 / 100 % at 33 ms steps. */
+    fun enterScaleSpec(delayMs: Int): KeyframesSpec<Float> = keyframes {
+        durationMillis = delayMs + ENTER_LAND_MS
+        0.65f at 0
+        if (delayMs > 0) {
+            0.65f at delayMs
+        }
+        0.90f at delayMs + 33
+        0.99f at delayMs + 66
+        1.0f at delayMs + ENTER_LAND_MS
+    }
+
+    /** The X's opacity: 0 until the thumbnail has landed, then 1 over 80 ms. */
+    fun xFadeSpec(delayMs: Int): KeyframesSpec<Float> = keyframes {
+        durationMillis = delayMs + X_FADE_END_MS
+        0f at 0
+        0f at delayMs + X_FADE_START_MS
+        1f at delayMs + X_FADE_END_MS
+    }
+
+    /** 0 at 0 ms, then 40, 62, 74, 90, 100 % at 33 ms steps (165 ms) for the remaining tiles. */
+    fun shiftSpec(): KeyframesSpec<Float> = keyframes {
+        durationMillis = SHIFT_MS
+        0f at 0
+        for (i in SHIFT_FRACTIONS.indices) {
+            SHIFT_FRACTIONS[i] at ((i + 1) * FRAME_MS)
+        }
+    }
+
+    /** 0 at 0 ms; 40, 62, 74, 90, 100 % at 33 ms steps; 1 from 165 ms on. */
+    fun shiftFractionAt(ms: Int): Float {
+        if (ms <= 0) return 0f
+        val idx = (ms / FRAME_MS) - 1
+        return SHIFT_FRACTIONS[idx.coerceIn(0, SHIFT_FRACTIONS.lastIndex)]
+    }
+
+    /** The shrinking X: full circle at 0 ms to a dot (10 %) faded out at 200 ms. */
+    fun ghostSpec(): KeyframesSpec<Float> = keyframes {
+        durationMillis = GHOST_X_MS
+        0f at 0
+        1f at GHOST_X_MS
+    }
+
+    /** The last thumbnail's own shrink, anchored top-left: 0 ms to 100 ms. */
+    fun lastContentSpec(): KeyframesSpec<Float> = keyframes {
+        durationMillis = LAST_CONTENT_MS
+        0f at 0
+        1f at LAST_CONTENT_MS
+    }
+
+    /** The last X's shrink to a dot: 0 ms to 200 ms. */
+    fun lastXSpec(): KeyframesSpec<Float> = keyframes {
+        durationMillis = LAST_X_MS
+        0f at 0
+        1f at LAST_X_MS
+    }
+
+    /** "0:25" from a duration in milliseconds; 25 s -> 0:25, 65 s -> 1:05. */
+    fun formatDuration(durationMs: Long): String {
+        val totalSeconds = (durationMs / 1000L).coerceAtLeast(0L)
+        val minutes = totalSeconds / 60L
+        val seconds = totalSeconds % 60L
+        return "%d:%02d".format(minutes, seconds)
+    }
+
+    /** The index-only slot x of a tile, in px from the strip's left edge. */
+    fun slotLeftPx(index: Int): Float = index * SLOT_PITCH_PX
+}

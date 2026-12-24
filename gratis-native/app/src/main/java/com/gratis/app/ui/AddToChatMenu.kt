@@ -169,6 +169,7 @@ internal fun AddToChatMenu(
                             glyph = SheetGlyph.Video,
                             tag = "add_menu_record_video",
                             onClick = { if (controller.dismissNow()) onRecordVideo() },
+                            showChevron = false,
                         )
                         Spacer(Modifier.height(sheetDp(ADD_ROW_GAP_PX)))
                         ProjectRow(
@@ -289,6 +290,7 @@ private fun AddRow(
     tag: String,
     onClick: () -> Unit,
     trailing: (@Composable () -> Unit)? = null,
+    showChevron: Boolean = true,
 ) {
     Row(
         modifier = Modifier
@@ -315,7 +317,7 @@ private fun AddRow(
         )
         if (trailing != null) {
             trailing()
-        } else {
+        } else if (showChevron) {
             SheetGlyphIcon(glyph = SheetGlyph.Chevron, tint = SheetMutedInk, glyphSize = sheetDp(26f))
         }
     }
