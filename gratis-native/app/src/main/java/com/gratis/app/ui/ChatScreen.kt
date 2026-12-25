@@ -83,6 +83,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -135,6 +136,7 @@ import com.gratis.app.data.OfflineStream
 import java.io.File
 import java.util.UUID
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -197,6 +199,14 @@ internal fun modelDeliveryNote(providerId: String, modelId: String, images: Int,
     if (sentences.isEmpty()) return ""
     return "Note from Gratis: " + sentences.joinToString(" ")
 }
+
+/** ROUND 9 ITEM 3: the one snapshot the chat list's bottom-follow reads (layout, max scroll, content). */
+private data class ChatListSnapshot(
+    val laidOut: Boolean,
+    val max: Int,
+    val messageCount: Int,
+    val lastLength: Int,
+)
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
@@ -1249,31 +1259,106 @@ fun ChatScreen(
             // 06 shows a 40 dp disc with a white arrow floating 24 dp above the composer card while the
             // list is not at its end, so the disc is drawn whenever the list can still scroll forward.
             val listScroll = rememberScrollState()
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            // C5. The list follows a new reply while the reader is at its end, and never yanks the
-            // view away from a reader who has scrolled up into the history. Two frames are allowed
-            // before the end is read, because the new words have to be measured first.
-            val lastLength = messages.lastOrNull()?.text?.length ?: 0
-            // The end of the list as it was before this change arrived, so "was the reader at the end"
-            // is answered by the OLD geometry, not by the geometry the new words just grew.
-            var lastMaxValue by remember { mutableStateOf(0) }
-            val followSlack = 48.dp
+            // ROUND 9 ITEM 3 (owner, 2026-12-25): STAY AT THE BOTTOM WHEN THE BOX OR KEYBOARD GROWS.
+            // The old follow effect was keyed only on message size/text/streaming, so the list followed
+            // new words but NOT a taller composer (photo added) or the keyboard rising. Both shrink the
+            // list viewport and raise maxValue; the old scroll position stayed put, the last reply slid
+            // under the composer, and the arrow appeared. We now track the reader's intent (`followBottom`)
+            // and react to maxValue changes too: a viewport change while following snaps to the new end
+            // (so the last reply stays above the box on every height frame), while streamed content still
+            // glides with animateScrollTo. A reader who scrolled up is never moved, and the arrow is shown
+            // only when the reader is genuinely away from the end.
             val followDensity = LocalDensity.current
-            LaunchedEffect(messages.size, lastLength, streaming) {
-                val slack = with(followDensity) { followSlack.toPx() }
-                val wasAtEnd = lastMaxValue > 0 && listScroll.value >= lastMaxValue - slack
-                // GLIDE, DO NOT SNAP. This used scrollTo, which TELEPORTS the list to the bottom on every
-                // streamed chunk - so a reply appeared to stutter downwards in jumps rather than flow, and
-                // that is the single biggest reason the chatting felt mechanical next to the reference.
-                // animateScrollTo is the smooth version: each new word nudges the list and it eases after
-                // it. The duration is short on purpose (rule 56 band): a long animation would fall behind
-                // a fast stream and fight the next chunk. `wasAtEnd` still gates it, so a reader who has
-                // scrolled up is never yanked back down.
-                if (wasAtEnd && listScroll.maxValue > 0) {
-                    listScroll.animateScrollTo(listScroll.maxValue)
+            val followSlackPx = with(followDensity) { 48.dp.toPx() }
+            var followBottom by remember { mutableStateOf(false) }
+            var autoFollowing by remember { mutableStateOf(false) }
+            var listInitialized by remember { mutableStateOf(false) }
+            var listLaidOut by remember { mutableStateOf(false) }
+            var listMaxValue by remember { mutableStateOf(0) }
+            var listContentKey by remember { mutableStateOf(0L) }
+            // Position tracking: only a real value change updates "was the reader at the bottom?". A
+            // viewport-only maxValue jump does not change value, so it cannot erase the intent before the
+            // layout follower below has read it. Our own scrollTo/animateScrollTo is skipped via
+            // `autoFollowing`, so a glide is never mistaken for a finger drag.
+            LaunchedEffect(listScroll) {
+                snapshotFlow { listScroll.value }.collect { value ->
+                    if (!autoFollowing) {
+                        followBottom = listScroll.maxValue == 0 ||
+                            value >= listScroll.maxValue - followSlackPx
+                    }
                 }
-                lastMaxValue = listScroll.maxValue
             }
+            // Layout + content follower. It waits for the first real layout (onGloballyPositioned) so an
+            // existing chat opens at its top, exactly as before (B6's jump disc is still there); a chat
+            // that already fits, or one the reader has scrolled to the end of, follows every later growth.
+            LaunchedEffect(listScroll) {
+                snapshotFlow {
+                    ChatListSnapshot(
+                        laidOut = listLaidOut,
+                        max = listScroll.maxValue,
+                        messageCount = messages.size,
+                        lastLength = messages.lastOrNull()?.text?.length ?: 0,
+                    )
+                }.collect { snap ->
+                    if (!snap.laidOut) return@collect
+                    val contentKey = (snap.messageCount.toLong() shl 32) or snap.lastLength.toLong()
+                    if (!listInitialized) {
+                        listInitialized = true
+                        listMaxValue = snap.max
+                        listContentKey = contentKey
+                        followBottom = snap.max == 0 || listScroll.value >= snap.max - followSlackPx
+                        return@collect
+                    }
+                    val contentChanged = contentKey != listContentKey
+                    // A streamed-content growth keeps the OLD follow rule (only when the list was already
+                    // taller than the window and at its end), so a new/short chat does not start yanking
+                    // its list during a reply; a layout growth (composer/photo/keyboard) follows whenever
+                    // the reader was at the bottom, including a short list that fit before.
+                    val wasAtEnd = if (contentChanged) {
+                        followBottom && listMaxValue > 0 &&
+                            listScroll.value >= listMaxValue - followSlackPx
+                    } else {
+                        followBottom
+                    }
+                    if (snap.max > listMaxValue && wasAtEnd) {
+                        autoFollowing = true
+                        var completed = false
+                        try {
+                            if (contentChanged) {
+                                // GLIDE, DO NOT SNAP. This is the streamed-reply case: each new word
+                                // nudges the list and it eases after it. A long animation would fall behind
+                                // a fast stream and fight the next chunk, so it is kept short (rule 56).
+                                listScroll.animateScrollTo(snap.max)
+                            } else {
+                                // A height change (photo added, composer growing, keyboard opening or
+                                // closing) is not new text; snap to the new end so the last reply is never
+                                // left behind the composer for a whole frame.
+                                listScroll.scrollTo(snap.max)
+                            }
+                            completed = true
+                        } catch (cancelled: CancellationException) {
+                            // A finger drag wins over the follow: keep where the reader actually is.
+                            followBottom = listScroll.value >= listScroll.maxValue - followSlackPx
+                        } finally {
+                            autoFollowing = false
+                            if (completed) followBottom = true
+                        }
+                    } else if (snap.max > listMaxValue) {
+                        // The list was not followed (scrolled up, or streamed content in a chat that was
+                        // not already at its end). Refresh the intent from the real geometry so a later
+                        // layout change cannot mistake the old position for "at the bottom".
+                        followBottom = listScroll.value >= snap.max - followSlackPx
+                    }
+                    listMaxValue = snap.max
+                    listContentKey = contentKey
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .onGloballyPositioned { listLaidOut = true }
+            ) {
             Column(
                 modifier = Modifier.fillMaxSize().verticalScroll(listScroll).testTag("chat_list"),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -1346,7 +1431,7 @@ fun ChatScreen(
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp)
                 )
             }
-            if (listScroll.canScrollForward) {
+            if (!followBottom && listScroll.canScrollForward) {
                 ScrollToBottomButton(
                     modifier = Modifier
                         .align(androidx.compose.ui.Alignment.BottomCenter)
