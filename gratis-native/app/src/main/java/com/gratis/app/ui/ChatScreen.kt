@@ -75,6 +75,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import java.io.ByteArrayOutputStream
 import androidx.compose.runtime.Composable
@@ -154,7 +155,6 @@ private val ListTopPadDp = 52.dp
 
 // System picker filters, built by concatenation so the static checker's block-comment glob detector does
 // not mistake the MIME wildcards for a nested comment opener.
-private const val IMAGE_PICKER_MIME = "image/" + "*"
 private const val ANY_FILE_MIME = "*" + "/" + "*"
 
 // The owner's phone keyboard height (px), used only when the greeting needs an "open" reference before
@@ -200,6 +200,22 @@ internal fun modelDeliveryNote(providerId: String, modelId: String, images: Int,
     return "Note from Gratis: " + sentences.joinToString(" ")
 }
 
+/**
+ * ROUND 10 ITEM 4: the duration + first frame of a picked/recorded video, read off the main thread.
+ * `videoInfoOverride` on ChatScreen lets the JVM tests state it (Robolectric has no video decoder); in the
+ * app MediaMetadataRetriever reads it.
+ */
+data class PickedVideoInfo(val durationMs: Long?, val frame: android.graphics.Bitmap?)
+
+private val VIDEO_EXTENSIONS = setOf("mp4", "m4v", "mov", "webm", "mkv", "3gp", "3g2", "avi")
+private val VIDEO_MIME_BY_EXT = mapOf(
+    "mp4" to "video/mp4", "m4v" to "video/mp4", "mov" to "video/quicktime", "webm" to "video/webm",
+    "mkv" to "video/x-matroska", "3gp" to "video/3gpp", "3g2" to "video/3gpp2", "avi" to "video/x-msvideo",
+)
+private val IMAGE_MIME_BY_EXT = mapOf(
+    "png" to "image/png", "webp" to "image/webp", "jpg" to "image/jpeg", "jpeg" to "image/jpeg",
+)
+
 /** ROUND 9 ITEM 3: the one snapshot the chat list's bottom-follow reads (layout, max scroll, content). */
 private data class ChatListSnapshot(
     val laidOut: Boolean,
@@ -235,6 +251,9 @@ fun ChatScreen(
     // the app means ChatScreen owns the list itself.
     initialAttachments: List<ComposerAttachment> = emptyList(),
     attachmentStateOverride: MutableState<List<ComposerAttachment>>? = null,
+    // ROUND 10 ITEM 4: test seam for a picked/recorded video's duration + first frame. Null in the app
+    // means the real MediaMetadataRetriever; the JVM tests state the metadata (Robolectric has no decoder).
+    videoInfoOverride: ((Uri) -> PickedVideoInfo?)? = null,
 ) {
         // G1: the greeting block is moved ONLY by translationY, computed from the card's current top
         // edge every time it is reported - it has no animator and no timer of its own.
@@ -339,7 +358,7 @@ fun ChatScreen(
     }
     // ROUND 4: the attachment pipeline. System pickers/camera only - no broad storage permission:
     //   Camera  -> TakePicture into a private cache file (FileProvider URI)
-    //   Photos  -> GetContent for images only
+    //   Photos  -> PickMultipleVisualMedia(ImageAndVideo): system Photo Picker, images AND videos
     //   Files   -> OpenDocument for any type, kept as a private copy
     //   Video   -> CaptureVideo into a private cache file, then its duration/frame is read off the main thread
     var webSearchEnabled by remember { mutableStateOf(preferences.webSearchEnabled()) }
@@ -528,6 +547,31 @@ fun ChatScreen(
         }
         file?.delete()
     }
+    // ROUND 10 ITEM 4: ONE metadata reader for a picked video uri and a recorded video file. The probe
+    // seam (tests only) returns the duration/frame; otherwise MediaMetadataRetriever reads them.
+    fun readVideoInfo(uri: Uri, file: File?): PickedVideoInfo? {
+        videoInfoOverride?.let { return it(uri) }
+        return runCatching {
+            val retriever = android.media.MediaMetadataRetriever()
+            try {
+                if (file != null) {
+                    retriever.setDataSource(file.absolutePath)
+                } else {
+                    retriever.setDataSource(context, uri)
+                }
+                val duration = retriever.extractMetadata(
+                    android.media.MediaMetadataRetriever.METADATA_KEY_DURATION
+                )?.toLongOrNull()
+                val frame = retriever.getFrameAtTime(
+                    0L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                )
+                PickedVideoInfo(duration, frame)
+            } finally {
+                retriever.release()
+            }
+        }.getOrNull()
+    }
+
     val recordVideoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CaptureVideo()) { ok ->
         val file = pendingVideoFile
         pendingVideoFile = null
@@ -551,19 +595,8 @@ fun ChatScreen(
                     val loaded = withContext(Dispatchers.IO) {
                         runCatching {
                             val bytes = file.readBytes()
-                            val retriever = android.media.MediaMetadataRetriever()
-                            try {
-                                retriever.setDataSource(file.absolutePath)
-                                val duration = retriever.extractMetadata(
-                                    android.media.MediaMetadataRetriever.METADATA_KEY_DURATION
-                                )?.toLongOrNull()
-                                val frame = retriever.getFrameAtTime(
-                                    0L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC
-                                )
-                                Triple(bytes, frame, duration)
-                            } finally {
-                                retriever.release()
-                            }
+                            val info = readVideoInfo(Uri.fromFile(file), file)
+                            Triple(bytes, info?.frame, info?.durationMs)
                         }
                     }
                     file.delete()
@@ -647,6 +680,105 @@ fun ChatScreen(
         }
     }
 
+    // ROUND 10 ITEM 4: the Photos picker now returns IMAGES AND VIDEOS (multiple selection). Each URI is
+    // classified by its mime type (falling back to its extension); a placeholder tile is added at once
+    // (image: still loading; video: spinner), then bytes + bitmap / duration + first frame are read on the
+    // IO dispatcher and the tile is updated. The video then has the duration chip, the remove button and
+    // the existing video preview (play/pause). Record video shares the same ComposerAttachment and
+    // readVideoInfo path.
+    fun addPickedUris(uris: List<Uri>) {
+        uris.forEach { uri ->
+            // ROUND 10 ITEM 4: fall back to the URI's own file name when the provider gives no display
+            // name (some pickers/providers return none, and a plain file URI has none), so the extension
+            // can still classify the media and the composer shows a real name instead of "Media".
+            val fallbackName = uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: "Media"
+            val name = uriDisplayName(uri, fallbackName)
+            val rawMime = context.contentResolver.getType(uri)?.lowercase().orEmpty()
+            val ext = name.substringAfterLast('.', "").lowercase()
+            val isVideo = when {
+                rawMime.startsWith("video/") -> true
+                rawMime.startsWith("image/") -> false
+                else -> ext in VIDEO_EXTENSIONS
+            }
+            val id = UUID.randomUUID().toString()
+            if (isVideo) {
+                val mime = if (rawMime.startsWith("video/")) rawMime else VIDEO_MIME_BY_EXT[ext] ?: "video/mp4"
+                addPickedAttachment(
+                    ComposerAttachment(
+                        id = id,
+                        kind = ComposerAttachmentKind.VIDEO,
+                        name = name,
+                        mimeType = mime,
+                        typeLabel = "Video",
+                        videoLoading = true,
+                    )
+                )
+                attachmentScope.launch {
+                    val loaded = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val bytes = readUriBytes(uri, ChatAttachmentStore.MAX_ATTACHMENT_BYTES)
+                                ?: throw IllegalArgumentException("Could not open that video.")
+                            val info = readVideoInfo(uri, null)
+                            Triple(bytes, info?.frame, info?.durationMs)
+                        }
+                    }
+                    val result = loaded.getOrNull()
+                    if (result == null) {
+                        attachmentState.value = attachmentState.value.filterNot { it.id == id }
+                        error = loaded.exceptionOrNull()?.message?.takeIf { it.isNotBlank() } ?: "Could not read that video."
+                    } else {
+                        val (bytes, frame, duration) = result
+                        attachmentState.value = attachmentState.value.map { item ->
+                            if (item.id != id) item else item.copy(
+                                bytes = bytes,
+                                bitmap = frame?.asImageBitmap(),
+                                durationMs = duration,
+                                durationLabel = duration?.let { AttachmentMotion.formatDuration(it) },
+                                videoLoading = false,
+                            )
+                        }
+                        error = ""
+                    }
+                }
+            } else {
+                val mime = if (rawMime.startsWith("image/")) rawMime else IMAGE_MIME_BY_EXT[ext] ?: "image/jpeg"
+                addPickedAttachment(
+                    ComposerAttachment(
+                        id = id,
+                        kind = ComposerAttachmentKind.IMAGE,
+                        name = name,
+                        mimeType = mime,
+                        typeLabel = "Image",
+                    )
+                )
+                attachmentScope.launch {
+                    val loaded = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val bytes = readUriBytes(uri, ChatAttachmentStore.MAX_IMAGE_BYTES)
+                                ?: throw IllegalArgumentException("Could not open that image.")
+                            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                ?: throw IllegalArgumentException("Could not read that image.")
+                            Pair(bytes, bitmap)
+                        }
+                    }
+                    val result = loaded.getOrNull()
+                    if (result == null) {
+                        attachmentState.value = attachmentState.value.filterNot { it.id == id }
+                        error = loaded.exceptionOrNull()?.message?.takeIf { it.isNotBlank() } ?: "Could not read that image."
+                    } else {
+                        attachmentState.value = attachmentState.value.map { item ->
+                            if (item.id != id) item else item.copy(
+                                bytes = result.first,
+                                bitmap = result.second.asImageBitmap(),
+                            )
+                        }
+                        error = ""
+                    }
+                }
+            }
+        }
+    }
+
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             try {
@@ -682,34 +814,13 @@ fun ChatScreen(
             }
         }
     }
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) {
-            try {
-                val mime = when (context.contentResolver.getType(uri)?.lowercase()) {
-                    "image/png" -> "image/png"
-                    "image/webp" -> "image/webp"
-                    "image/jpg", "image/jpeg" -> "image/jpeg"
-                    else -> "image/jpeg"
-                }
-                val bytes = readUriBytes(uri, ChatAttachmentStore.MAX_IMAGE_BYTES)
-                    ?: throw IllegalArgumentException("Could not open that image.")
-                val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-                addPickedAttachment(
-                    ComposerAttachment(
-                        id = UUID.randomUUID().toString(),
-                        kind = ComposerAttachmentKind.IMAGE,
-                        name = uriDisplayName(uri, "Photo"),
-                        mimeType = mime,
-                        bytes = bytes,
-                        bitmap = bitmap,
-                        typeLabel = "Image",
-                    )
-                )
-                error = ""
-            } catch (e: Exception) {
-                error = e.message ?: "Could not attach that image."
-            }
-        }
+    // ROUND 10 ITEM 4: the system Photo Picker, IMAGES AND VIDEOS, multiple selection. (The old GetContent
+    // with an image-only mime type is why videos could never be picked.) The callback hands every returned
+    // URI to addPickedUris above.
+    val mediaPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(10)
+    ) { uris ->
+        if (uris.isNotEmpty()) addPickedUris(uris)
     }
 
     // ROUND 4: the ONE lift value. Adding the first item grows it 0 -> 270 px in the same frames the
@@ -1559,7 +1670,13 @@ fun ChatScreen(
                 },
                 onDismiss = { showAddMenu = false },
                 onTakePhoto = { launchCamera() },
-                onPickImage = { imagePicker.launch(IMAGE_PICKER_MIME) },
+                onPickImage = {
+                    // ROUND 10 ITEM 4: the Photos tile opens the system picker for images AND videos,
+                    // multiple selection.
+                    mediaPicker.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                    )
+                },
                 onPickFile = { filePicker.launch(arrayOf(ANY_FILE_MIME)) },
                 onRecordVideo = { launchVideo() },
             )
