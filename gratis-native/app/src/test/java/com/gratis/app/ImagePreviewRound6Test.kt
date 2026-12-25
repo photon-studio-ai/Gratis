@@ -1,7 +1,7 @@
 // ROUND 6 (owner, 2026-12-24): ONLY THE IMAGE PREVIEW CHANGED.
 //
 // The owner's checks for this round:
-//   - header and image bounds: name left 88 / centre 165 / 17.92 sp; pencil 50 px at (832, 165);
+//   - header and image bounds: name left 88 / centre 165 / 16.128 sp (17.92 x 0.9, round 9); pencil 50 px at (832, 165);
 //     X 46 px at (976, 165); both touch targets 130 px; image fit to width, centred at y = 1200;
 //   - the whole preview is one cross-fade: 100 ms open, 130 ms close;
 //   - the composer (and the page behind) do not move in ANY frame of either fade, with the keyboard
@@ -139,7 +139,7 @@ class ImagePreviewRound6Test {
             rootFill == android.graphics.Color.BLACK
         )
 
-        // File name: white, left edge x=88, centre y=165, 12 % bigger than the old 16 sp.
+        // File name: white, left edge x=88, centre y=165; round 9 makes it 16.128 sp (17.92 x 0.9).
         val name = bounds("preview_name")
         near("name left edge x", 88f, name.left, 1f)
         near("name centre y", 165f, name.center.y, 1f)
@@ -148,7 +148,7 @@ class ImagePreviewRound6Test {
             "name colour white (was ${Integer.toHexString(nameNode.config[PreviewNameArgbKey])})",
             nameNode.config[PreviewNameArgbKey] == Color.White.toArgb()
         )
-        near("name size 16 sp x 1.12", 17.92f, nameNode.config[PreviewNameSizeSpKey], 0.01f)
+        near("name size 17.92 sp x 0.9 = 16.128 sp", 16.128f, nameNode.config[PreviewNameSizeSpKey], 0.01f)
 
         // Pencil: 50 px glyph, centre (832, 165), 130 px touch target.
         val pencil = bounds("preview_edit")

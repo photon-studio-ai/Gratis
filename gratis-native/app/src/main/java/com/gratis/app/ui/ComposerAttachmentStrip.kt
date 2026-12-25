@@ -76,10 +76,9 @@ private val AttachmentTileFill = Color(0xFF2A2A2A)
 private val AttachmentChipFill = Color(0xCC111111)
 private val AttachmentInk = Color(0xFFF0F0EE)
 private val AttachmentMuted = Color(0xFFA5A5A0)
-// ROUND 5 ITEM 2: #EDEDED remove disc with a dark X and a thin dark ring so the disc still reads on a
-// pure white photo (a light grey disc alone would vanish into it).
-private val AttachmentRemoveFill = Color(0xFFEDEDED)
-private val AttachmentRemoveRing = Color(0x40000000)
+// ROUND 9 ITEM 4a: a 66 px SOLID #EEEEEE disc with a dark 32 px / 4 px X. The old #EDEDED disc carried
+// a dark ring and a ~36 px / 11 px X; the owner removed the ring and shrank the X.
+private val AttachmentRemoveFill = Color(0xFFEEEEEE)
 private val AttachmentRemoveInk = Color(0xFF1F1F1F)
 private val AttachmentAccent = Color(0xFFDB6B4A)
 
@@ -365,18 +364,22 @@ private fun ghostCentreY(): Float =
     AttachmentMotion.TILE_TOP_PX + AttachmentMotion.REMOVE_CENTRE_INSET_PX
 
 /**
- * ROUND 5 ITEM 2: the owner's 66 px #EDEDED circle with a dark X, drawn by hand. A thin dark ring
- * (25 % black, 3 px) sits just inside the edge so the light disc is visible on a white photo too.
+ * ROUND 9 ITEM 4a: the owner's 66 px SOLID #EEEEEE circle with NO grey ring and a dark X whose VISIBLE
+ * ink is 32 x 32 px with a 4 px stroke (it was ~36 px with an 11 px stroke and a ring).
+ *
+ * Geometry in the 66 px canvas: a round stroke of 4 px adds 2 px past each endpoint, so for 32 px of
+ * visible ink the centre line runs from 19 to 47 (17..49). Both diagonals share that box, centred at
+ * (33, 33), so the X is exactly 32 x 32 px with a 4 px stroke. Drawn by hand, no icon font.
  */
 @Composable
 private fun RemoveCircle() {
     Canvas(Modifier.fillMaxSize()) {
         val r = size.minDimension / 2f
         drawCircle(color = AttachmentRemoveFill, radius = r)
-        drawCircle(color = AttachmentRemoveRing, radius = r - 1.5f, style = Stroke(width = 3f))
         val c = size.minDimension
-        val stroke = c * 0.155f
-        val inset = c * 0.31f
+        val visibleInk = 32f
+        val stroke = 4f
+        val inset = (c - visibleInk) / 2f + stroke / 2f
         drawLine(
             color = AttachmentRemoveInk,
             start = Offset(inset, inset),

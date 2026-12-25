@@ -202,7 +202,7 @@ internal val PreviewPlayingKey = SemanticsPropertyKey<Boolean>("PreviewPlaying")
 
 /** ROUND 6: one grey press circle on an image thumbnail for ~60 ms before the preview opens. */
 internal val ImagePreviewPressGrey = Color(0x99BDBDBD)
-private const val IMAGE_PREVIEW_NAME_SIZE_SP = 17.92f
+private const val IMAGE_PREVIEW_NAME_SIZE_SP = 16.128f
 
 /** The image black backs the preview; the page is #181818 with 100 px top corners, like the sheets. */
 private val PreviewPageFill = Color(0xFF181818)
@@ -1065,6 +1065,11 @@ private const val IMAGE_ICON_STROKE_PX = 5f
  * `M4 20 L5 15.5 L16 4.5 Q17.5 3 19 4.5 L19.5 5 Q21 6.5 19.5 8 L8.5 19 Z`
  * Stroke 2 in the 24-unit drawing, round caps and joins, no fill.
  *
+ * ROUND 9 ITEM 4c: a short diagonal band line is drawn across the body near the top (eraser end), from
+ * the left edge at (15.5, 5.0) to the right edge at (19.0, 8.5), in the same white 5 px stroke. Both ends
+ * sit ON the existing outline, so the band's round caps merge with the outline's own 2.5 px half-stroke and
+ * the visible box stays exactly 50 x 50 px at the same centre (832, 165); the eraser cap is above the band.
+ *
  * ROUND 8: the VISIBLE drawing must be 50 x 50 px, not the icon box. The real path extents (including the
  * two quadratic tops) are x 4..20.25 and y 3.75..20 — both 16.25 units. With a 5 px on-screen stroke the
  * visible box adds 2.5 px on every side, so we scale the path to 45 units of ink and offset it to the
@@ -1092,6 +1097,16 @@ private fun DrawScope.drawPencilVector(tint: Color, glyphPx: Float) {
         path = path,
         color = tint,
         style = Stroke(width = IMAGE_ICON_STROKE_PX, cap = StrokeCap.Round, join = StrokeJoin.Round),
+    )
+    // ROUND 9 ITEM 4c: the short eraser band, perpendicular to the pencil's 45-degree body. Its endpoints
+    // lie on the two outline edges (left edge y = 20.5 - x, right edge y = 27.5 - x), so the existing
+    // 5 px outline hides the caps' outward half and the visible icon size/position do not change.
+    drawLine(
+        tint,
+        Offset(px(15.5f), py(5.0f)),
+        Offset(px(19.0f), py(8.5f)),
+        strokeWidth = IMAGE_ICON_STROKE_PX,
+        cap = StrokeCap.Round,
     )
 }
 

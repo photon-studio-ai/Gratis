@@ -1,8 +1,8 @@
 // ROUND 5 ITEM 2 (owner, 2026-12-24): THUMBNAILS AND THE RIGHT-HAND BUTTONS.
 //
 // 264 x 264 px tiles, radius 44 px, 21 px from the box's left, 33 px gaps, centre crop; the remove button
-// is a 66 px #EDEDED circle with a dark X, its centre 50 px in from the tile's top and right edges, and
-// it must read on a white photo (thin dark ring); a video shows the "0:25" chip 86 x 52 px, 22 px in
+// (round 9 item 4a) is a 66 px SOLID #EEEEEE circle with NO grey ring and a dark 32 px / 4 px X, its
+// centre 50 px in from the tile's top and right edges; a video shows the "0:25" chip 86 x 52 px, 22 px in
 // from the bottom-left, and a white ring spinner in the centre until ready; a file square shows its name
 // and type; the right-hand buttons are voice (five bars), mic and send, all 99 px, and send shows even
 // with no text.
@@ -141,9 +141,10 @@ class ComposerAttachmentThumbnailUiTest {
     }
 
     @Test
-    fun theRemoveButtonIsA66PxLightGreyDiscWithADarkXAndReadsOnWhite() {
+    fun theRemoveButtonIsA66PxSolidEeeDiscWithA32PxFourPxDarkXAndNoRing() {
         clearStore()
-        // A pure white photo: the light-grey disc alone would vanish, so the dark X and ring must show.
+        // A pure white photo: the 32 px dark X is the only dark ink on the light disc; the old grey ring
+        // must be gone, so every point inside the rim reads the solid #EEEEEE fill.
         pending.value = listOf(image("a", 0xFFFFFFFF.toInt()))
         setScreen()
         compose.waitForIdle()
@@ -158,18 +159,65 @@ class ComposerAttachmentThumbnailUiTest {
         val bmp = capture()
         val cx = disc.center.x.toInt()
         val cy = disc.center.y.toInt()
+        fun luma(x: Int, y: Int): Int {
+            val c = rgb(bmp, x, y)
+            return (c.first + c.second + c.third) / 3
+        }
+
         // The X at the centre is dark.
         val centre = rgb(bmp, cx, cy)
         assertTrue("the X must be dark at the centre, got $centre", centre.first < 110 && centre.second < 110 && centre.third < 110)
-        // The disc (clear of the X and the ring) is the owner's #EDEDED.
+
+        // The disc (clear of the X) is the owner's solid #EEEEEE = 238, with no ring.
         val fill = rgb(bmp, cx, cy - 22)
-        near("disc fill red", 237, fill.first, 10)
-        near("disc fill green", 237, fill.second, 10)
-        near("disc fill blue", 237, fill.third, 10)
-        assertTrue("the disc fill must be light grey, got $fill", fill.first > 200)
-        // A dark ring just inside the edge keeps the disc visible on the white photo.
-        val ring = rgb(bmp, cx + 31, cy)
-        assertTrue("the ring must be darker than the white photo (got $ring)", ring.first in 140..215)
+        near("disc fill red", 238, fill.first, 5)
+        near("disc fill green", 238, fill.second, 5)
+        near("disc fill blue", 238, fill.third, 5)
+
+        // NO GREY RING: sample 8 points at radius 30 around the centre. The old 3 px ring (radius 30..33,
+        // #40000000) made these 140..215; the new disc is solid fill all the way to its edge.
+        val ringOffsets = listOf(
+            30 to 0, 21 to 21, 0 to 30, -21 to 21,
+            -30 to 0, -21 to -21, 0 to -30, 21 to -21,
+        )
+        for ((dx, dy) in ringOffsets) {
+            val c = rgb(bmp, cx + dx, cy + dy)
+            assertTrue(
+                "no grey ring is allowed at radius 30 ($dx,$dy): expected #EEEEEE, got $c",
+                c.first >= 220 && c.second >= 220 && c.third >= 220
+            )
+        }
+
+        // The dark X's VISIBLE ink is 32 x 32 px (it was ~36 px). Scan the 66 px disc for dark pixels.
+        var left = Int.MAX_VALUE
+        var top = Int.MAX_VALUE
+        var right = -1
+        var bottom = -1
+        for (y in cy - 33..cy + 33) for (x in cx - 33..cx + 33) {
+            if (luma(x, y) < 120) {
+                if (x < left) left = x
+                if (x > right) right = x
+                if (y < top) top = y
+                if (y > bottom) bottom = y
+            }
+        }
+        assertTrue("the dark X ink was not found", right >= left && bottom >= top)
+        assertNear("X visible ink width", 32f, (right - left + 1).toFloat(), 2f)
+        assertNear("X visible ink height", 32f, (bottom - top + 1).toFloat(), 2f)
+        assertNear("X visible centre x", cx.toFloat(), (left + right) / 2f, 1.5f)
+        assertNear("X visible centre y", cy.toFloat(), (top + bottom) / 2f, 1.5f)
+
+        // The X STROKE is 4 px: 12 px above the centre row, a 45-degree arm cuts horizontally at
+        // 4 / sin(45) = 5.7 px, so one arm is 4..8 px; two arms = two runs of that width.
+        val row = cy - 12
+        val runs = mutableListOf<Int>()
+        var run = 0
+        for (x in cx - 26..cx + 26) {
+            if (luma(x, row) < 120) run++ else if (run > 0) { runs += run; run = 0 }
+        }
+        if (run > 0) runs += run
+        assertTrue("row $row must cross two X arms, runs=$runs", runs.size == 2)
+        assertTrue("a 4 px X stroke cuts ~5.7 px horizontally, runs=$runs", runs.all { it in 4..8 })
     }
 
     @Test

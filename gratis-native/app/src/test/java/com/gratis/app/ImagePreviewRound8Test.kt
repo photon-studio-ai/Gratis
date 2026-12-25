@@ -8,7 +8,7 @@
 //    must be opaque #000000.
 // 2. The owner measures VISIBLE strokes, not the icon box: the pencil's white ink must be 50x50 px and the
 //    X's 46x46 px, centred on (832,165)/(976,165), both with a 5 px on-screen stroke (thin outline, no fill).
-// 3. The file name is regular weight 400, pure white, same position (x=88, centre y=165) and size (17.92 sp).
+// 3. The file name is regular weight 400, pure white, same position (x=88, centre y=165); round 9 sizes it 16.128 sp.
 package com.gratis.app
 
 import android.content.Context
@@ -430,7 +430,7 @@ class ImagePreviewRound8Test {
             isOpaqueBlack(header.getPixel(832, 165))
         )
 
-        // NAME: pure white, regular 400, same position (x=88, centre 165) and size (17.92 sp).
+        // NAME: pure white, regular 400, same position (x=88, centre 165); round 9 size 16.128 sp.
         val name = bounds("preview_name")
         near("name left edge", 88f, name.left, 1f)
         near("name centre y", 165f, name.center.y, 1f)
@@ -440,6 +440,6 @@ class ImagePreviewRound8Test {
             "name must be pure white (was ${Integer.toHexString(nameNode.config[PreviewNameArgbKey])})",
             nameNode.config[PreviewNameArgbKey] == Color.White.toArgb()
         )
-        near("name size must stay 17.92 sp", 17.92f, nameNode.config[PreviewNameSizeSpKey], 0.01f)
+        near("name size must be 17.92 x 0.9 = 16.128 sp", 16.128f, nameNode.config[PreviewNameSizeSpKey], 0.01f)
     }
 }
