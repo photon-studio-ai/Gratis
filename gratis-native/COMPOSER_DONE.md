@@ -2312,3 +2312,122 @@ New `ImagePreviewRound8Test` (3):
   within the 2 px tolerance).
 - The golden is a Robolectric capture recorded from this same code, not a phone screenshot.
 - Video and file previews keep their Dialog and were deliberately not changed.
+
+## ROUND 9 (owner, 2026-12-25): FADE, SEND OVERLAP, CHAT BOTTOM, SMALL VISUALS
+
+Four items, four code commits (`ccbb217`, `826b290`, `96d70c4`, `bf0f148`), each cause written before its
+fix in `ROUND9_CAUSE_LOG.md`. One docs commit follows this ledger entry. Everything else is locked.
+
+### ITEM 1 — IMAGE PREVIEW FADE (commit `ccbb217`)
+- Cause: the image root was `.background(Color.Black).graphicsLayer { alpha }`. Compose applies modifiers
+  outside-in, so the opaque black was painted OUTSIDE the fading layer: full strength on frame one of open;
+  on close, image/header faded while the black stayed and then vanished in one frame. The old tests only
+  read the Animatable through semantics, so the black ignoring it was invisible to them.
+- Fix: the one `graphicsLayer { alpha }` now wraps black + image + header as one layer, linear 0→1 in
+  100 ms on open and 1→0 in 130 ms on close. Chat freeze, sizes, icons, zoom, video/file Dialog unchanged.
+- Test: `ImagePreviewRound9FadeTest` renders the real seeded ChatScreen under the top-level host on a held
+  clock and reads ROOT pixels: first open frame shows the chat page (#181818) not black; at 32 ms / 96 ms
+  open and 96 ms close the page shows through the layer at the expected blend (also under the header band);
+  the composer does not move in any sampled frame. Old code would fail all three points.
+- Run `51738986836` (`ccbb217`) SUCCESS: 416 total, 415 pass, 0 fail, 1 skip.
+
+### ITEM 2 — SEND OVERLAP (commit `826b290`)
+- Cause: BasicTextField draws `fieldValue`, but `fieldValue` was synced from `text` only by a
+  LaunchedEffect. Send did `currentOnSend(text.trim()); text = ""`: "Sending..." appeared at once while the
+  old `fieldValue` ("Hi") was still drawn over it until the effect ran a frame later.
+- Fix: send arrow and voice auto-send clear BOTH `fieldValue` and `text` in the same event before onSend;
+  BasicTextField is given an empty value whenever `text` is empty, so a stale value can never be painted.
+- Test: `SendOverlapRound9Test` (real VoiceComposer, held clock, send click via semantics, frame-by-frame):
+  whenever "Sending..." is drawn the field's EditableText is already "", typed text and "Sending..." never
+  coexist in any frame, the field stays empty afterwards, and the sent text is still "Hi".
+- The first attempt (run `51740766867`, `8b01f61`) failed only on the NEW test: it read a fixed first frame
+  before the sending composition had landed. The app state was already right (sentText "Hi", streaming true);
+  the test now steps frames and asserts the invariant. That test fix was amended into item 2's commit.
+
+### ITEM 3 — CHAT STAYS AT BOTTOM (commit `96d70c4`)
+- Cause: auto-follow was keyed only on (messages.size, lastLength, streaming). A taller composer (photo) or
+  the keyboard changes the list viewport and `maxValue` but nothing was keyed on layout, so the scroll stayed
+  put: last reply under the composer, arrow over the message.
+- Fix: track the reader's intent (`followBottom` from snapshotFlow on the scroll value, ignoring our own
+  scrolls) plus a layout/content snapshot. While following: streamed content keeps the old short
+  animateScrollTo glide; a height change (photo/composer/keyboard) uses `scrollTo` so the last reply is never
+  left behind. A reader who scrolled up is never moved; a non-followed growth refreshes intent. Existing
+  chats still open at the top with the jump disc.
+- Test: `ChatBottomFollowRound9Test`: long seeded chat, jump to end, 24 real frames after adding a photo
+  (no arrow), 24 frames after opening an 832 px keyboard (no arrow), last reply above the composer in both;
+  then scroll up 600 px and remove/re-add the photo: scroll value must not move and the arrow stays.
+- First pushed with item 2 in run `51740766867`: this test PASSED there (the only failure was the new item-2
+  test). Re-validated in every later run.
+
+### ITEM 4 — SMALL VISUALS (commit `bf0f148`)
+- 4a remove button: cause was a #EDEDED disc plus a 3 px #40000000 ring, and an X with inset 20.46 / stroke
+  10.23 (~36 px visible, ~11 px stroke). Now a 66 px SOLID #EEEEEE disc, no ring, and a hand-drawn dark X
+  with 32 x 32 visible round-cap ink and a 4 px stroke. Size (66), centre (50 in from tile top/right), touch
+  target and motion unchanged; ghosts share the drawing.
+- 4b file name: 17.92 sp gave 37 px digits; now 17.92 x 0.9 = 16.128 sp (~33 px), weight 400, pure white,
+  left 88 / centre 165 unchanged.
+- 4c pencil: added the short eraser band from (15.5,5.0) to (19.0,8.5) in the 24-unit vector, on the outline
+  edges, in the same white 5 px stroke; visible ink stays 50 x 50 at (832,165), centre empty.
+- Tests: `ComposerAttachmentThumbnailUiTest` remove test rewritten to the new spec (solid #EEEEEE, no ring at
+  radius 30 x8, dark X ink 32x32 ±2, 4 px cut runs 4..8); new `ImagePreviewRound9SmallVisualsTest` measures
+  a digits-only name at 33 px ±2, weight 400/white/88/165, pencil 50x50 with white band at 3 points and
+  empty body below; round-6/8 name-size expectations moved to 16.128 sp. All other assertions unchanged.
+- Golden: the round-8 `goldens/image-preview-header.png` no longer matched (new capture differed in 11,437
+  of 280,800 px, allowance 561). The baseline was re-recorded from the 1080x260 header capture of green run
+  `51742522895` (name ink 37 px for this name, pencil ink 50 x 50 at 807..856 / 140..189, band white, centre
+  empty); the comparison was restored in the item-4 commit.
+
+### RUNS (all declared)
+- `51738986836` (`ccbb217`, item 1 only) SUCCESS: 416 total, 415 pass, 0 fail, 1 skip.
+- `51740766867` (`8b01f61`, items 2+3 before the amend) FAILURE: 418 total, 416 pass, 1 fail (the new
+  `SendOverlapRound9Test` timing read), 1 skip. Fixed test amended into `826b290`; items 3 and 4 replayed.
+- `51742522895` (`ffdc215`, items 2+3+4, golden recording run) SUCCESS: 419 total, 418 pass, 0 fail, 1 skip;
+  round-9 tests all pass; captured the new 1080x260 header used as the golden baseline.
+- `51744268604` (`bf0f148`, FINAL, golden comparison restored) SUCCESS: `total=419 passed=418 failures=0
+  errors=0 skipped=1` (the skip is the pre-existing `BottomNavigationUiTest.selectedTabIsClippedIntoOneRoundedPillInsideSingleOutline`),
+  `R7-GOLDEN image-preview-header.png: 1080x260, differing px=0/280800, maxDiff=0`; artifact
+  `gratis-native-282`; release APK 11,659,266 bytes, `debuggable` absent; V2 signer Android Debug SHA-256
+  `ed5ccd01e91f95d101ed04b1d89af371187a027b19a302f9d20f75e17a1e4319`.
+
+### APK, SCREENSHOTS, SIGNING (honest)
+- **APK:** `final-apk/gratis-composer-v1.13.apk`, 11,659,266 bytes, SHA-256
+  `d942d80889557e1540c1830131a73cd017345400f288f1592699c02b5e82063e`, from run `51744268604`, code commit
+  `bf0f148`.
+- **Screenshots (from the final artifact):** `final-apk/image-preview-top-level-round9.png` (1080x2400;
+  preview at settled alpha over the chat, new name size and pencil band), `image-preview-header-round9.png`
+  (1080x260, same bytes as the golden baseline, sha256 `449ecf4a…`), `chat-finished-dark-round9.png`.
+- **Signing:** still **NOT the same key**. The final log says `NO release keystore secret
+  (GRATIS_RELEASE_KEYSTORE_BASE64): the release APK will be signed with the CI debug key` and `release
+  keystore staged: no (debug key fallback)`; the four `GRATIS_RELEASE_*` secrets are absent and the agent
+  token cannot set them (`Resource not accessible by personal access token`). Each run's debug key differs
+  (this run: `ed5ccd01…`; previous run: `7be5acb6…`); uninstall the old app first.
+
+### OWNER'S TWO QUESTIONS, ANSWERED WITH SOURCES
+- **Gratis 1 "That is a quiet place to start…" is CANNED DEMO TEXT, not a model.** The string is a constant
+  in `data/OfflineResponder.kt:27-30` (`demoFirstParagraph`; the stored text has `**quiet**`, rendered bold),
+  returned by `demoAnswer()` at lines 152-153 for any prompt that does not contain haiku/code/python/
+  calculator/safety (`script()` lines 65-79). `OfflineStream` then releases one word every 30 ms with no
+  network, no key and no model. `ChatScreen.kt:885-887` routes the offline provider to `OfflineStream()`
+  only; `ProviderClient.stream` returns before opening any connection for it (`ProviderClient.kt:113-121`).
+  The default selected model is Gratis 1 offline (`NativePreferences.kt:16-19`), so a fresh install answers
+  from fixed text by default.
+- **Which models really receive bytes?** Images: only the first image of each user message that has images,
+  and only when the selected provider is Gemini (`gemini-2.0-flash` = Gratis 2 Fast, `gemini-2.5-pro` =
+  Gratis 2 Deep) or OpenRouter (`openai/gpt-4o-mini` = Gratis 3 Chat, `google/gemini-2.0-flash-001` =
+  Gratis 3 Flash) — `modelImageCapable()` `ChatScreen.kt:175-176`, history mapping `ChatScreen.kt:871-878`
+  (each message's `attachmentPath` holds its first image, `ChatRepository.kt:91`; only first image at
+  `ChatScreen.kt:835-836`), Gemini inlineData `ProviderClient.kt:241-244`, OpenRouter image_url
+  `ProviderClient.kt:283-289`. NVIDIA (Gratis 4 Lean/Pro) and Gratis 1 receive NO images. Videos: NO model
+  receives video bytes (no request field exists; `ProviderMessage` has only text + one image,
+  `ProviderClient.kt:26-34`). Files: NO model receives file bytes, and a text file's content is not pasted
+  into the prompt either; the app says so in a `Note from Gratis` system message
+  (`ChatScreen.kt:179-199`, `ChatScreen.kt:844-850`).
+
+### WHAT IS NOT VERIFIED ON GLASS (honest)
+- The fade feel on the real phone (tests prove the blended pixels at 32/96 ms open and 96 ms close, not how
+  it looks at 60/120 Hz or on MIUI).
+- Real keyboard + real photo-add scroll on the device (tests drive the inset seams frame by frame).
+- The remove button / 32 px X / 16.128 sp name / eraser band on the device: measured here from Robolectric
+  captures (32x32 ±2, 4 px, 33 px digits ±2, 50x50 pencil); device Skia may differ within tolerance.
+- The golden is a Robolectric capture from this same code, not a phone screenshot.
+- Video and file previews keep their Dialog and were deliberately not changed.

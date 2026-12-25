@@ -85,3 +85,15 @@ rounded top; there is no short diagonal band line across the top (eraser end).
 Fix: add a short diagonal band line near the top of the pencil, inside the existing 50 x 50 glyph and
 unchanged centre (832,165), drawn in the same white 5 px stroke so the visible outer size and position do
 not change. The pencil tip/outline stays; the centre stays empty.
+
+## OUTCOMES (measured in CI, 2026-12-25)
+- Item 1: run `51738986836` green; `ImagePreviewRound9FadeTest` passes and the old `.background` before
+  `.graphicsLayer` order would fail its first-frame and mid-fade pixel checks.
+- Item 2: run `51740766867` failed only on the new test's fixed-frame read; the test now steps frames and
+  asserts "Sending... never coexists with typed text". Run `51742522895` / `51744268604` pass it.
+- Item 3: `ChatBottomFollowRound9Test` passed in `51740766867` and every later run.
+- Item 4: `ComposerAttachmentThumbnailUiTest` (new remove spec) and `ImagePreviewRound9SmallVisualsTest`
+  passed in `51742522895` / `51744268604`; digits-only name ink 33 px ±2, pencil ink 50 x 50 at 807..856 /
+  140..189, eraser band white, body empty. Header golden re-recorded and matches 0/280800 in
+  `51744268604`.
+- The four code commits are `ccbb217`, `826b290`, `96d70c4`, `bf0f148`; a docs-only commit follows.
