@@ -73,6 +73,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
@@ -419,6 +420,16 @@ private fun ImagePreview(
             }
         }
 
+        // ---- LAYER 2b: THE DARK SHADINGS, OVER THE IMAGE AND UNDER THE HEADER --------------------
+        // ROUND 10 ITEM 2: top black 70 % from y 0 to 200, fading to 0 % at y 380; bottom 0 % at y 2120,
+        // rising to black 58 % at y 2350 and holding 58 % to y 2400. The header below is painted after
+        // this, so the white name, pencil and X sit above the shading.
+        PreviewImageShading(
+            Modifier
+                .fillMaxSize()
+                .testTag("preview_shading")
+        )
+
         // ---- LAYER 3: THE HEADER, DRAWN OVER THE IMAGE (no opaque band) --------------------------
         // ROUND 10 ITEMS 1/2: the header has no solid black band of its own. It keeps the 0..260 box and
         // the owner's exact positions (name x=88 / centre y=165, pencil 50 px at 832,165, X 46 px at
@@ -493,6 +504,44 @@ private fun ImagePreview(
                 Text("Coming soon", color = PreviewInk, fontFamily = InterTight, fontSize = 14.sp, maxLines = 1)
             }
         }
+    }
+}
+
+/**
+ * ROUND 10 ITEM 2: the two dark shadings drawn over the full-window image and under the header, in the
+ * owner's screen pixels on the 1080x2400 canvas:
+ *   top:    70 % black 0..200, then a linear fade to 0 % at 380, then 0 %;
+ *   bottom: 0 % at 2120, a linear rise to 58 % at 2350, then 58 % to 2400.
+ * Drawn with a solid rect for each constant part and a vertical gradient for each ramp, so the ramp is
+ * linear in alpha; the black is the same #000000 as the preview backdrop.
+ */
+@Composable
+private fun PreviewImageShading(modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val top70 = Color.Black.copy(alpha = 0.70f)
+        val clear = Color.Black.copy(alpha = 0f)
+        val bottom58 = Color.Black.copy(alpha = 0.58f)
+        drawRect(color = top70, topLeft = Offset(0f, 0f), size = Size(w, 200f))
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(top70, clear),
+                startY = 200f,
+                endY = 380f,
+            ),
+            topLeft = Offset(0f, 200f),
+            size = Size(w, 180f),
+        )
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(clear, bottom58),
+                startY = 2120f,
+                endY = 2350f,
+            ),
+            topLeft = Offset(0f, 2120f),
+            size = Size(w, 230f),
+        )
+        drawRect(color = bottom58, topLeft = Offset(0f, 2350f), size = Size(w, 50f))
     }
 }
 
