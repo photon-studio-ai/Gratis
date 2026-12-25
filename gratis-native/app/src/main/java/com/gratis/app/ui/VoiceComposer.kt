@@ -1215,6 +1215,15 @@ fun VoiceComposer(
         }
         currentOnHasText(text.isNotEmpty())
     }
+    // ROUND 9 ITEM 2 (owner, 2026-12-25): CLEAR THE FIELD IN THE SAME FRAME AS "Sending...".
+    // `fieldValue` is what BasicTextField draws; the old send only cleared `text`, so the placeholder
+    // switched to "Sending..." at once while the old fieldValue ("Hi") was still drawn over it until
+    // LaunchedEffect(text) ran a frame later. Clearing both here, in the same click/voice event that
+    // calls onSend (which flips the chat into its sending state), leaves no frame with both.
+    fun clearFieldText() {
+        fieldValue = TextFieldValue("")
+        text = ""
+    }
     // The layout of the last text pass, so the caret can be placed on the cursor's own line.
     // P1: NOT used by the caret any more - it is written during the field's MEASURE pass and the caret's draw
     // read it one frame late (the owner's frames 1014-1068). The caret is derived from a layout measured in
@@ -1241,8 +1250,16 @@ fun VoiceComposer(
                 mode = Mode.Idle
                 live = ""
                 if (out.isNotBlank()) {
-                    text = if (text.isBlank()) out else "$text $out"
-                    if (sendAfter) { currentOnSend(text.trim()); text = "" }
+                    val merged = if (text.isBlank()) out else "$text $out"
+                    if (sendAfter) {
+                        // Voice auto-send: clear fieldValue + text BEFORE the send flips the composer
+                        // to "Sending...", exactly like the send arrow (round 9 item 2).
+                        val outgoing = merged.trim()
+                        clearFieldText()
+                        currentOnSend(outgoing)
+                    } else {
+                        text = merged
+                    }
                 }
             },
         )
@@ -1884,7 +1901,10 @@ fun VoiceComposer(
                                 onDispose { DebugLog.add("TEXTFIELD disposed") }
                             }
                             BasicTextField(
-                            value = fieldValue,
+                            // ROUND 9 ITEM 2: while `text` is empty the field draws EMPTY, so even a
+                            // stale fieldValue can never paint the old words over "Sending...". Normal
+                            // typing writes both states together, so this changes nothing while editing.
+                            value = if (text.isEmpty()) TextFieldValue("") else fieldValue,
                             onValueChange = { changed -> fieldValue = changed; text = changed.text },
                             // B1: ONE style in both states - the same size AND the same 66 px line - so the
                             // words cannot drift 4 px when the keyboard opens.
@@ -2237,7 +2257,13 @@ fun VoiceComposer(
                                 // in the white circle in the disc's ink, replacing the stock icon.
                                 icon = null, description = "Send", primary = true, tag = "send_message",
                                 sendArrow = true,
-                                onClick = { currentOnSend(text.trim()); text = "" },
+                                onClick = {
+                                    val outgoing = text.trim()
+                                    // Clear first, in the same event as the send: no frame can draw the
+                                    // typed words on top of the "Sending..." placeholder.
+                                    clearFieldText()
+                                    currentOnSend(outgoing)
+                                },
                             )
                         }
                     }
