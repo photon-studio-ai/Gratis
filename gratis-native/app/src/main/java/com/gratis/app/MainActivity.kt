@@ -57,15 +57,18 @@ class MainActivity : ComponentActivity() {
                 // The system bars follow the selected app theme, including Light/Dark/System.
                 SideEffect {
                     if (imagePreviewOpen) {
-                        // A black image preview wants black bars and light icons, even in the light theme,
-                        // and no contrast scrim: the preview root is #000000 edge to edge.
-                        val black = android.graphics.Color.BLACK
+                        // ROUND 10 ITEM 1: the image preview is full-screen BEHIND the status and
+                        // navigation bars, so the preview's bars must be TRANSPARENT (not black): the
+                        // image and the top/bottom shadings show through them. Icons stay light and
+                        // there is no contrast scrim; the navigation handle is kept (nav bars are never
+                        // hidden). The normal bars are restored by the branch below on close.
+                        val clear = android.graphics.Color.TRANSPARENT
                         enableEdgeToEdge(
-                            statusBarStyle = SystemBarStyle.dark(black),
-                            navigationBarStyle = SystemBarStyle.dark(black),
+                            statusBarStyle = SystemBarStyle.dark(clear),
+                            navigationBarStyle = SystemBarStyle.dark(clear),
                         )
-                        this@MainActivity.window.statusBarColor = black
-                        this@MainActivity.window.navigationBarColor = black
+                        this@MainActivity.window.statusBarColor = clear
+                        this@MainActivity.window.navigationBarColor = clear
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                             this@MainActivity.window.isStatusBarContrastEnforced = false
                             this@MainActivity.window.isNavigationBarContrastEnforced = false

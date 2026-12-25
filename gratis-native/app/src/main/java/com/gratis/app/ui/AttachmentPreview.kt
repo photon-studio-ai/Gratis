@@ -138,16 +138,12 @@ internal val PreviewNameWeightKey = SemanticsPropertyKey<Int>("PreviewNameWeight
 /** ROUND 7: the current zoom (1 = fitted) on the clipped image area, published for the gesture tests. */
 internal val PreviewZoomKey = SemanticsPropertyKey<Float>("PreviewZoom")
 
-/** ROUND 7 geometry, in the owner's 1080 x 2400 px. */
-private const val IMAGE_PREVIEW_AREA_TOP_PX = 260f
-private const val IMAGE_PREVIEW_AREA_BOTTOM_PX = 2240f
-private const val IMAGE_PREVIEW_AREA_HEIGHT_PX = 1980f
+/** ROUND 10 geometry, in the owner's 1080 x 2400 px: the image fits the FULL window. */
 private const val IMAGE_PREVIEW_SCREEN_WIDTH_PX = 1080f
-private const val IMAGE_PREVIEW_WIDE_CENTRE_Y_PX = 1200f
-private const val IMAGE_PREVIEW_TALL_CENTRE_Y_PX = 1250f
+private const val IMAGE_PREVIEW_SCREEN_HEIGHT_PX = 2400f
 private const val IMAGE_PREVIEW_HEADER_BOTTOM_PX = 260f
 
-/** Where the whole image sits in the 1080 x 1980 image area, after contain-fit. */
+/** Where the whole image sits in the 1080 x 2400 window, after contain-fit (round 10). */
 private data class FittedImage(
     val leftPx: Float,
     val topPx: Float,
@@ -156,23 +152,22 @@ private data class FittedImage(
 )
 
 /**
- * ROUND 7: contain-fit in the owner's image area x 0..1080, y 260..2240.
+ * ROUND 10: contain-fit in the FULL window x 0..1080, y 0..2400, centred at (540, 1200).
  *
- * `scale = min(1080 / w, 1980 / h)`. A wide image that reaches the full width and needs no height
- * containment (h' <= 1880) is centred at y=1200; a tall image (e.g. a 1080 x 2400 screenshot, h'=1980)
- * is centred at y=1250. Both centres keep the whole fitted image inside y 260..2240.
+ * `scale = min(1080 / w, 2400 / h)`. A 1080 x 2400 screenshot becomes 1080 x 2400 at (0, 0) and fills the
+ * whole window (behind the status bar and the navigation bar, under the header and the shadings); a wide
+ * 3000 x 1000 image becomes 1080 x 360 at y 1020..1380; a 3:2 image becomes 1080 x 720 at y 840..1560.
+ * Nothing is cropped or stretched; images smaller than the window keep the black backdrop around them.
  */
 private fun fittedImage(bitmapWidth: Int, bitmapHeight: Int): FittedImage {
     val w = bitmapWidth.toFloat().coerceAtLeast(1f)
     val h = bitmapHeight.toFloat().coerceAtLeast(1f)
-    val scale = min(IMAGE_PREVIEW_SCREEN_WIDTH_PX / w, IMAGE_PREVIEW_AREA_HEIGHT_PX / h)
+    val scale = min(IMAGE_PREVIEW_SCREEN_WIDTH_PX / w, IMAGE_PREVIEW_SCREEN_HEIGHT_PX / h)
     val shownW = (w * scale).coerceAtMost(IMAGE_PREVIEW_SCREEN_WIDTH_PX)
-    val shownH = (h * scale).coerceAtMost(IMAGE_PREVIEW_AREA_HEIGHT_PX)
-    val centreY = if (shownH <= 1880f) IMAGE_PREVIEW_WIDE_CENTRE_Y_PX else IMAGE_PREVIEW_TALL_CENTRE_Y_PX
-    val top = (centreY - shownH / 2f).coerceIn(IMAGE_PREVIEW_AREA_TOP_PX, IMAGE_PREVIEW_AREA_BOTTOM_PX - shownH)
+    val shownH = (h * scale).coerceAtMost(IMAGE_PREVIEW_SCREEN_HEIGHT_PX)
     return FittedImage(
         leftPx = (IMAGE_PREVIEW_SCREEN_WIDTH_PX - shownW) / 2f,
-        topPx = top,
+        topPx = (IMAGE_PREVIEW_SCREEN_HEIGHT_PX - shownH) / 2f,
         widthPx = shownW,
         heightPx = shownH,
     )
@@ -305,8 +300,7 @@ private fun ImagePreview(
             runCatching { BitmapFactory.decodeByteArray(bmp, 0, bmp.size)?.asImageBitmap() }.getOrNull()
         }
     }
-    // ROUND 7: where the whole image fits inside x 0..1080, y 260..2240. Tall images fill the area's
-    // height and centre at y=1250; wide images are full width and centre at y=1200.
+    // ROUND 10: where the whole image fits the full window x 0..1080, y 0..2400, centred at (540, 1200).
     val fit = remember(bitmap) { bitmap?.let { fittedImage(it.width, it.height) } }
     fun close() {
         if (closing) return
@@ -345,15 +339,13 @@ private fun ImagePreview(
             }
             .testTag("preview_overlay")
     ) {
-        // ---- LAYER 2: THE CLIPPED IMAGE AREA x 0..1080, y 260..2240 ------------------------------
-        // Every image pixel is drawn inside this Box and clipped by it. Pinch and double-tap are read
-        // here too, so no gesture can escape into the header or the system bars.
+        // ---- LAYER 2: THE IMAGE AREA IS THE FULL WINDOW x 0..1080, y 0..2400 ----------------------
+        // ROUND 10 ITEM 1: the image fits the whole window and is drawn behind the status and navigation
+        // bars; the header and the dark shadings are painted over it. The area is still clipped to the
+        // window so a zoomed image can never paint outside the screen.
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(previewDp(IMAGE_PREVIEW_AREA_HEIGHT_PX))
-                .align(Alignment.TopCenter)
-                .offset(y = previewDp(IMAGE_PREVIEW_AREA_TOP_PX))
+                .fillMaxSize()
                 .clipToBounds()
                 .pointerInput(item.id, fit) {
                     val f = fit ?: return@pointerInput
@@ -376,8 +368,8 @@ private fun ImagePreview(
                             val clampedY = clampedImageCentre(
                                 wantedY,
                                 f.heightPx * next,
-                                IMAGE_PREVIEW_AREA_TOP_PX,
-                                IMAGE_PREVIEW_AREA_BOTTOM_PX,
+                                0f,
+                                IMAGE_PREVIEW_SCREEN_HEIGHT_PX,
                             )
                             pan = Offset(clampedX - fitCentreX, clampedY - fitCentreY)
                         }
@@ -404,7 +396,7 @@ private fun ImagePreview(
                     modifier = Modifier
                         .offset(
                             x = previewDp(fit.leftPx),
-                            y = previewDp(fit.topPx - IMAGE_PREVIEW_AREA_TOP_PX),
+                            y = previewDp(fit.topPx),
                         )
                         .size(previewDp(fit.widthPx), previewDp(fit.heightPx))
                         .graphicsLayer {
@@ -427,16 +419,15 @@ private fun ImagePreview(
             }
         }
 
-        // ---- LAYER 3: THE HEADER BAND, SOLID BLACK y 0..260, DRAWN ABOVE THE IMAGE ----------------
-        // The band is the top of the header; its content is centred at y=165 in a 330 px inner box so
-        // the name and both icons sit at the owner's y=165 while the band itself stops at 260. Because
-        // this band is painted AFTER the clipped image area, no zoomed image pixel can show here.
+        // ---- LAYER 3: THE HEADER, DRAWN OVER THE IMAGE (no opaque band) --------------------------
+        // ROUND 10 ITEMS 1/2: the header has no solid black band of its own. It keeps the 0..260 box and
+        // the owner's exact positions (name x=88 / centre y=165, pencil 50 px at 832,165, X 46 px at
+        // 976,165); the dark top/bottom shadings are painted over the image and under this header.
         Box(
             Modifier
                 .fillMaxWidth()
                 .height(previewDp(IMAGE_PREVIEW_HEADER_BOTTOM_PX))
                 .align(Alignment.TopCenter)
-                .background(Color.Black)
                 .testTag("preview_header")
         ) {
             // Name: a 90 px tall box from y=120..210 centres the line at the owner's y=165. The wrapper

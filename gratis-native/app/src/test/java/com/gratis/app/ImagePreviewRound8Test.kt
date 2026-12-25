@@ -79,18 +79,37 @@ class ImagePreviewRound8Test {
         }
     }
 
-    private fun tallImageAttachment(): ComposerAttachment {
-        val bmp = fixture("tall-screenshot-1080x2400.png")
-        return ComposerAttachment(
-            id = "a",
-            kind = ComposerAttachmentKind.IMAGE,
-            name = "chat-finished-dark.png",
-            mimeType = "image/png",
-            bytes = ByteArray(64) { 1 },
-            bitmap = bmp.asImageBitmap(),
-            typeLabel = "Image",
-        )
+    /**
+     * ROUND 10: a full-window 1080x2400 synthetic image with five hue bands, so a pixel check can tell
+     * the image (and its colours under the dark shading) from the grey/dark chat behind:
+     *   cyan 0..199, yellow 200..379, blue 380..2119, orange 2120..2299, green 2300..2399.
+     */
+    private fun coverBitmap(): Bitmap {
+        val bmp = Bitmap.createBitmap(1080, 2400, Bitmap.Config.ARGB_8888)
+        val pixels = IntArray(1080 * 2400)
+        for (y in 0 until 2400) {
+            val colour = when {
+                y < 200 -> 0xFF00FFFF.toInt()
+                y < 380 -> 0xFFFFFF00.toInt()
+                y < 2120 -> 0xFF0000FF.toInt()
+                y < 2300 -> 0xFFFF8000.toInt()
+                else -> 0xFF00FF00.toInt()
+            }
+            for (x in 0 until 1080) pixels[y * 1080 + x] = colour
+        }
+        bmp.setPixels(pixels, 0, 1080, 0, 0, 1080, 2400)
+        return bmp
     }
+
+    private fun tallImageAttachment(): ComposerAttachment = ComposerAttachment(
+        id = "a",
+        kind = ComposerAttachmentKind.IMAGE,
+        name = "chat-finished-dark.png",
+        mimeType = "image/png",
+        bytes = ByteArray(64) { 1 },
+        bitmap = coverBitmap().asImageBitmap(),
+        typeLabel = "Image",
+    )
 
     private fun clearStore() {
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -191,6 +210,15 @@ class ImagePreviewRound8Test {
         compose.waitForIdle()
         assertTrue("the image preview must be open", exists("preview_overlay"))
         assertTrue("the image preview must have finished its fade (alpha ${alpha()})", alpha() >= 0.99f)
+        // ROUND 10 ITEM 1: the image fills the FULL window (behind status/nav bars and the header).
+        val image = bounds("preview_image")
+        near("image left", 0f, image.left, 1f)
+        near("image top", 0f, image.top, 1f)
+        near("image width", 1080f, image.width, 1f)
+        near("image height", 2400f, image.height, 1f)
+        val area = bounds("preview_image_area")
+        near("area top", 0f, area.top, 1f)
+        near("area bottom", 2400f, area.bottom, 1f)
     }
 
     private fun closePreview() {
@@ -212,62 +240,69 @@ class ImagePreviewRound8Test {
 
     private fun isInk(c: Int): Boolean = maxOf(red(c), green(c), blue(c)) >= 100
 
-    // The only places the image preview may paint non-black pixels at the fitted tall image:
-    //   image: 1080x2400 screenshot contained to 891x1980 at x 94.5..985.5, y 260..2240;
-    //   name:  left 88, centre 165 (inside the 120..210 line box, ending before 760);
-    //   pencil visible 50x50 at centre (832,165) => 807..857 x 140..190;
-    //   X visible 46x46 at centre (976,165) => 953..999 x 142..188.
-    private fun insideImageOrHeaderContent(x: Int, y: Int): Boolean {
-        if (x in 94..986 && y in 260..2240) return true
-        if (x in 88..760 && y in 120..210) return true
-        if (x in 807..857 && y in 140..190) return true
-        if (x in 953..999 && y in 142..188) return true
-        return false
-    }
-
     /**
-     * The owner's pixel rule: every pixel outside the image and header content is opaque #000000,
-     * including the bottom row and the y 2260..2340 band where the chat's tab bar used to leak.
+     * ROUND 10 ITEM 1: the full-window image must cover the chat, including the status-bar area, the old
+     * tab-bar leak band (y 2260..2340), the old navigation-bar area and the very bottom row. The fixture
+     * carries distinctive hues that the grey/dark chat behind does not have; the dark shading (item 2)
+     * only darkens them, so the hue checks hold with and without the shading. A leaked chat pixel - e.g.
+     * a grey tab-bar icon at (216,2298) - would fail them.
      */
-    private fun assertOnlyPreviewContentIsNonBlack(shot: Bitmap, label: String) {
-        // The capture may add one opaque black pixel at the right/bottom in Robolectric; either way it is
-        // scanned and must be black because it lies outside the allowed regions.
+    private fun assertFullWindowImageCoversTheChat(shot: Bitmap, label: String) {
         assertTrue(
             "$label: capture must cover at least the 1080x2400 screen (was ${shot.width}x${shot.height})",
             shot.width >= 1080 && shot.height >= 2400
         )
-        for (y in 0 until shot.height) {
-            for (x in 0 until shot.width) {
-                if (!insideImageOrHeaderContent(x, y)) {
-                    val c = shot.getPixel(x, y)
-                    assertTrue(
-                        "$label: pixel ($x,$y) outside the image/header content must be opaque #000000, " +
-                            "was a=${alpha(c)} r=${red(c)} g=${green(c)} b=${blue(c)}",
-                        isOpaqueBlack(c)
-                    )
-                }
-            }
+        fun c(x: Int, y: Int): Int = shot.getPixel(x, y)
+        fun isCyan(x: Int, y: Int): Boolean {
+            val p = c(x, y)
+            return red(p) <= 40 && green(p) >= 60 && blue(p) >= 60 && abs(green(p) - blue(p)) <= 12
         }
-        // Explicit bottom-row and former-leak-band checks (redundant with the scan, kept as the owner's
-        // named rows so a regression says exactly which row leaked).
-        for (x in 0 until shot.width) {
-            assertTrue("$label: bottom row y=${shot.height - 1}, x=$x must be opaque black", isOpaqueBlack(shot.getPixel(x, shot.height - 1)))
-            for (y in 2260 until 2340) {
-                assertTrue("$label: former tab-bar band ($x,$y) must be opaque black", isOpaqueBlack(shot.getPixel(x, y)))
-            }
+        fun isYellow(x: Int, y: Int): Boolean {
+            val p = c(x, y)
+            return red(p) >= 100 && green(p) >= 100 && blue(p) <= 30
+        }
+        fun isBlue(x: Int, y: Int): Boolean {
+            val p = c(x, y)
+            return blue(p) >= 240 && red(p) <= 10 && green(p) <= 10
+        }
+        fun isOrange(x: Int, y: Int, minRed: Int = 110): Boolean {
+            val p = c(x, y)
+            return red(p) >= minRed && red(p) >= blue(p) + 60 && green(p) >= 30 && blue(p) <= 25
+        }
+        fun isGreen(x: Int, y: Int): Boolean {
+            val p = c(x, y)
+            return green(p) >= 80 && green(p) >= red(p) + 50 && green(p) >= blue(p) + 50
         }
 
-        // The allowed content is actually there (so "all black" cannot pass by accident).
-        var imageInk = 0
-        for (y in 300 until 2200 step 4) {
-            for (x in 200 until 880 step 4) {
-                if (!isOpaqueBlack(shot.getPixel(x, y))) imageInk++
+        // Top: image behind the status-bar/header area (cyan band, 70 % shaded when the shading is on).
+        for (x in listOf(30, 1060)) {
+            for (y in listOf(5, 60, 100, 160)) {
+                assertTrue("$label: the status-bar/header area ($x,$y) must show the cyan image top, was ${c(x, y)}", isCyan(x, y))
+            }
+            assertTrue("$label: the yellow band ($x,290) must be the image, was ${c(x, 290)}", isYellow(x, 290))
+        }
+        // Middle: the unshaded full-window image (blue band) at the edges and the centre.
+        for (x in listOf(30, 540, 1060)) {
+            for (y in listOf(380, 400, 800, 1200, 1800, 2100)) {
+                assertTrue("$label: the image middle ($x,$y) must be the blue band, was ${c(x, y)}", isBlue(x, y))
             }
         }
-        assertTrue("$label: the tall screenshot must be visible in the image area (samples $imageInk)", imageInk > 800)
-        assertTrue("$label: the name must be painted", inkCount(shot, 88, 120, 760, 210) > 100)
-        assertTrue("$label: the pencil must be painted", inkCount(shot, 807, 140, 857, 190) > 300)
-        assertTrue("$label: the X must be painted", inkCount(shot, 953, 142, 999, 188) > 300)
+        // Bottom ramp + the old leak band: orange at 2120..2299, green at 2300..2399.
+        for (x in listOf(30, 1060)) {
+            assertTrue("$label: the bottom ramp starts unshaded at ($x,2120), was ${c(x, 2120)}", isOrange(x, 2120, 235))
+            assertTrue("$label: the bottom ramp at ($x,2200) must be the image, was ${c(x, 2200)}", isOrange(x, 2200, 150))
+            assertTrue("$label: the bottom ramp at ($x,2260) must be the image, was ${c(x, 2260)}", isOrange(x, 2260, 110))
+        }
+        // The four old tab-bar icon centres at y=2298 are where a leaked tab bar was brightest.
+        for (x in listOf(216, 432, 648, 864)) {
+            assertTrue("$label: the old tab-bar icon position ($x,2298) must show the orange image, was ${c(x, 2298)}", isOrange(x, 2298, 95))
+        }
+        // The bottom of the screen (old tab bar / navigation bar): the green band, shaded 58 % at most.
+        for (x in listOf(30, 216, 432, 540, 648, 864, 1060)) {
+            for (y in listOf(2310, 2350, 2399)) {
+                assertTrue("$label: the bottom row area ($x,$y) must show the green image, was ${c(x, y)}", isGreen(x, y))
+            }
+        }
     }
 
     private fun inkCount(bmp: Bitmap, x0: Int, y0: Int, x1: Int, y1: Int): Int {
@@ -294,7 +329,7 @@ class ImagePreviewRound8Test {
         // Keyboard CLOSED, tab bar visible.
         openPreview()
         val closedShot = capture("preview_overlay", screenFile("image-preview-top-level.png"))
-        assertOnlyPreviewContentIsNonBlack(closedShot, "tab bar + keyboard closed")
+        assertFullWindowImageCoversTheChat(closedShot, "tab bar + keyboard closed")
         closePreview()
 
         // Keyboard OPEN (tab bar carried down by the keyboard), preview still covers the whole window.
@@ -303,7 +338,7 @@ class ImagePreviewRound8Test {
         assertTrue("the keyboard must really lift the composer (closed $closedTop, open $openTop)", openTop < closedTop - 300f)
         openPreview()
         val openShot = capture("preview_overlay", cacheFile("tabbar-keyboard-open"))
-        assertOnlyPreviewContentIsNonBlack(openShot, "tab bar + keyboard open")
+        assertFullWindowImageCoversTheChat(openShot, "tab bar + keyboard open")
         closePreview()
     }
 
@@ -318,7 +353,7 @@ class ImagePreviewRound8Test {
 
         openPreview()
         val closedShot = capture("preview_overlay", cacheFile("notabbar-keyboard-closed"))
-        assertOnlyPreviewContentIsNonBlack(closedShot, "tab bar hidden + keyboard closed")
+        assertFullWindowImageCoversTheChat(closedShot, "tab bar hidden + keyboard closed")
         closePreview()
 
         setKeyboard(true)
@@ -326,7 +361,7 @@ class ImagePreviewRound8Test {
         assertTrue("the keyboard must really lift the composer (closed $closedTop, open $openTop)", openTop < closedTop - 300f)
         openPreview()
         val openShot = capture("preview_overlay", cacheFile("notabbar-keyboard-open"))
-        assertOnlyPreviewContentIsNonBlack(openShot, "tab bar hidden + keyboard open")
+        assertFullWindowImageCoversTheChat(openShot, "tab bar hidden + keyboard open")
         closePreview()
     }
 
@@ -427,7 +462,7 @@ class ImagePreviewRound8Test {
         // Thin outline, not filled: pencil centre remains black.
         assertTrue(
             "the pencil centre must stay empty (no fill)",
-            isOpaqueBlack(header.getPixel(832, 165))
+            red(header.getPixel(832, 165)) == 0 && green(header.getPixel(832, 165)) == 0 && blue(header.getPixel(832, 165)) == 0
         )
 
         // NAME: pure white, regular 400, same position (x=88, centre 165); round 9 size 16.128 sp.

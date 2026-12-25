@@ -27,6 +27,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
+import androidx.compose.ui.test.swipe
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.gratis.app.ui.AttachmentPreviewOverlay
 import com.gratis.app.ui.ComposerAttachmentKind
@@ -125,6 +126,10 @@ class ImagePreviewRound7Test {
     private fun isOpaqueBlack(c: Int): Boolean =
         alpha(c) == 255 && red(c) == 0 && green(c) == 0 && blue(c) == 0
 
+    /** ROUND 10: the header is transparent over the black backdrop; a node capture may isolate it with
+     *  alpha 0, so the header's black is checked on RGB only (RGB black = black either way). */
+    private fun isBlackRgb(c: Int): Boolean = red(c) == 0 && green(c) == 0 && blue(c) == 0
+
     private fun isMagenta(c: Int): Boolean =
         red(c) >= 190 && green(c) <= 80 && blue(c) >= 190
 
@@ -176,11 +181,12 @@ class ImagePreviewRound7Test {
         return n
     }
 
-    // ---- 1. tall 1080x2400 screenshot -----------------------------------------------------------
+    // ---- 1. tall 1080x2400 screenshot: ROUND 10 fills the FULL window ----------------------------
 
     @Test
-    fun theTallScreenshotIsContainedCentredAt1250AndNeverTouchesTheHeader() {
-        render(imageItem(fixture("tall-screenshot-1080x2400.png"), "chat-finished-dark.png"))
+    fun theTallScreenshotFillsTheFullWindowBehindTheHeader() {
+        val tallSource = fixture("tall-screenshot-1080x2400.png")
+        render(imageItem(tallSource, "chat-finished-dark.png"))
 
         val overlay = bounds("preview_overlay")
         near("overlay left", 0f, overlay.left, 1f)
@@ -188,56 +194,69 @@ class ImagePreviewRound7Test {
         near("overlay width", 1080f, overlay.width, 1f)
         near("overlay height", 2400f, overlay.height, 1f)
 
+        // ROUND 10: the header is drawn OVER the image and keeps its 0..260 box.
         val header = bounds("preview_header")
         near("header left", 0f, header.left, 1f)
         near("header top", 0f, header.top, 1f)
         near("header width", 1080f, header.width, 1f)
         near("header bottom", 260f, header.bottom, 1f)
 
+        // ROUND 10 ITEM 1: the image area is the WHOLE window, x 0..1080, y 0..2400.
         val area = bounds("preview_image_area")
         near("image area left", 0f, area.left, 1f)
-        near("image area top", 260f, area.top, 1f)
+        near("image area top", 0f, area.top, 1f)
         near("image area width", 1080f, area.width, 1f)
-        near("image area bottom", 2240f, area.bottom, 1f)
+        near("image area bottom", 2400f, area.bottom, 1f)
 
-        // 1080x2400 contains to 891 x 1980: whole image, x 94.5..985.5, y 260..2240, centre (540, 1250).
+        // The 1080x2400 screenshot fills the screen exactly: 1080 x 2400 at (0,0), centre (540,1200).
         val image = bounds("preview_image")
-        near("image left", 94.5f, image.left, 1.2f)
-        near("image right", 985.5f, image.right, 1.2f)
-        near("image top", 260f, image.top, 1.2f)
-        near("image bottom", 2240f, image.bottom, 1.2f)
+        near("image left", 0f, image.left, 1.2f)
+        near("image right", 1080f, image.right, 1.2f)
+        near("image top", 0f, image.top, 1.2f)
+        near("image bottom", 2400f, image.bottom, 1.2f)
         near("image centre x", 540f, image.center.x, 1.2f)
-        near("image centre y", 1250f, image.center.y, 1.2f)
-        assertTrue("the image must not overlap the header (image top ${image.top})", image.top >= header.bottom - 0.5f)
-        assertTrue("the image must have the whole 1080x2400 frame, not a cover crop", image.height >= 1978f)
+        near("image centre y", 1200f, image.center.y, 1.2f)
+        near("image width", 1080f, image.width, 1.2f)
+        near("image height", 2400f, image.height, 1.2f)
+        // No crop and no stretch: the shown box has the source's aspect ratio.
+        assertEquals("the image keeps its aspect ratio (no stretch)", 1080f / 2400f, image.width / image.height, 0.002f)
 
-        // Real captured pixels: the attached tall-image preview.
+        // Real captured pixels: the attached tall-image preview, full window.
         val shot = capture("preview_overlay", screenFile("image-preview-tall.png"))
-        // Robolectric's full-window Dialog node capture adds one opaque black pixel at the right/bottom
-        // (window 1081x2401); the content root is 1080x2400 at (0,0). Either size covers the full screen.
         assertTrue(
             "captured preview must cover the 1080x2400 screen (was ${shot.width}x${shot.height})",
             shot.width in 1080..1081 && shot.height in 2400..2401
         )
 
-        // Black over the ENTIRE window, including the status-bar area (top 0..90), the header band sides,
-        // the tall image's side margins, and everything below the image (navigation-bar area).
-        assertAllOpaqueBlack(shot, 0, 0, shot.width, 90, "status-bar/header top")
-        assertAllOpaqueBlack(shot, 0, 210, shot.width, 260, "header band below its content")
-        assertAllOpaqueBlack(shot, 0, 90, 84, 210, "header left of the name")
-        assertAllOpaqueBlack(shot, 1002, 90, shot.width, 210, "header right of the X")
-        assertAllOpaqueBlack(shot, 0, 260, 88, 2240, "tall image left margin")
-        assertAllOpaqueBlack(shot, 992, 260, shot.width, 2240, "tall image right margin")
-        assertAllOpaqueBlack(shot, 0, 2240, shot.width, shot.height, "below the image / nav bar")
-
-        // The input image is really drawn inside the fitted area (not blank).
-        var nonBlack = 0
-        for (y in 300 until 2200 step 7) {
-            for (x in 200 until 880 step 7) {
-                if (!isOpaqueBlack(shot.getPixel(x, y))) nonBlack++
-            }
+        // The image is drawn 1:1 in the unshaded middle (round 10's shadings only affect y<380 and
+        // y>2120), so those pixels must equal the source exactly - this is the whole 1080x2400 frame,
+        // not a crop, at the window edges as well as the centre.
+        for ((x, y) in listOf(540 to 700, 30 to 1200, 1060 to 1800, 540 to 2100, 30 to 500, 1060 to 500)) {
+            val a = shot.getPixel(x, y)
+            val b = tallSource.getPixel(x, y)
+            assertTrue(
+                "the image pixel ($x,$y) must be the source's (${red(b)},${green(b)},${blue(b)}), was (${red(a)},${green(a)},${blue(a)})",
+                abs(red(a) - red(b)) <= 3 && abs(green(a) - green(b)) <= 3 && abs(blue(a) - blue(b)) <= 3
+            )
         }
-        assertTrue("the tall screenshot must be visible in the image area (non-black samples $nonBlack)", nonBlack > 2000)
+
+        // Behind the STATUS BAR / header area: the source has a bright pixel at (864,64); with item 2's
+        // 70 % top shading it is darkened but still clearly visible, never the old black band.
+        val topSource = tallSource.getPixel(864, 64)
+        val topShown = shot.getPixel(864, 64)
+        assertTrue(
+            "the image must be visible behind the status-bar/header area at (864,64) " +
+                "(source ${red(topSource)}, shown ${red(topShown)}; the old black band showed 0)",
+            red(topShown) >= 50
+        )
+
+        // Behind the NAVIGATION BAR: the source's bottom row is (31,31,31); with the 58 % bottom shading it
+        // shows at about 13, the old black margin at 0. Any value >= 8 proves the image reaches y=2399.
+        val bottomShown = shot.getPixel(540, 2399)
+        assertTrue(
+            "the image must reach the bottom row behind the navigation bar (source 31, shown ${red(bottomShown)})",
+            red(bottomShown) >= 8
+        )
     }
 
     // ---- 2. wide image ---------------------------------------------------------------------------
@@ -250,8 +269,11 @@ class ImagePreviewRound7Test {
         val area = bounds("preview_image_area")
         val image = bounds("preview_image")
         near("header bottom", 260f, header.bottom, 1f)
-        near("area top", 260f, area.top, 1f)
-        near("area bottom", 2240f, area.bottom, 1f)
+        // ROUND 10: the image area is the whole window; the wide image still fits inside it unchanged.
+        near("area left", 0f, area.left, 1f)
+        near("area top", 0f, area.top, 1f)
+        near("area width", 1080f, area.width, 1f)
+        near("area bottom", 2400f, area.bottom, 1f)
 
         // 3000x1000 contains to 1080 x 360 at full width, centred at y=1200.
         near("wide left", 0f, image.left, 1f)
@@ -262,7 +284,6 @@ class ImagePreviewRound7Test {
         near("wide bottom", 1380f, image.bottom, 1f)
         near("wide centre x", 540f, image.center.x, 1f)
         near("wide centre y", 1200f, image.center.y, 1f)
-        assertTrue("the wide image must not overlap the header", image.top >= header.bottom - 0.5f)
 
         val shot = capture("preview_overlay", screenFile("image-preview-wide.png"))
         assertTrue(
@@ -288,40 +309,56 @@ class ImagePreviewRound7Test {
         approx("wide bottom band", shot.getPixel(540, 1320), 40, 80, 255)
     }
 
-    // ---- 3. zoom stays clipped inside y 260..2240 and never under the header ---------------------
+    // ---- 3. zoom/pan stay inside the full window -------------------------------------------------
 
     @Test
-    fun pinchAndDoubleTapZoomStayInsideTheImageAreaAndNeverUnderTheHeader() {
+    fun pinchDoubleTapAndPanStayInsideTheFullWindow() {
         render(imageItem(brightTall(), "bright-tall.png"))
 
-        // Fitted: magenta in the image area, none in the header band or below the image.
+        // Fitted: the magenta image fills the whole window. Round 10's top/bottom shadings darken y<380 and
+        // y>2120, so the unshaded middle (400..2100) must be magenta edge to edge.
         val fit = capture("preview_overlay", cacheFile("fit"))
-        assertEquals("no image pixels in the header at fit", 0, countMagenta(fit, 0, 260))
-        assertEquals("no image pixels below the area at fit", 0, countMagenta(fit, 2240, 2400))
-        assertTrue("the fitted image must show magenta (${countMagenta(fit, 300, 2200)} px)", countMagenta(fit, 300, 2200) > 100_000)
+        assertTrue("the fitted image must fill the window (${countMagenta(fit, 400, 2100)} px)", countMagenta(fit, 400, 2100) > 1_000_000)
+        for ((x, y) in listOf(5 to 400, 1075 to 400, 5 to 2100, 1075 to 2100)) {
+            assertTrue("the fitted image must reach the window edge at ($x,$y)", isMagenta(fit.getPixel(x, y)))
+        }
 
         val areaNode = compose.onNodeWithTag("preview_image_area", useUnmergedTree = true)
 
-        // Double-tap -> 2x, centred inside the area; the clip keeps it out of the header and nav bar.
+        // Double-tap -> 2x, still clipped to the full window.
         areaNode.performTouchInput { doubleClick(center) }
         compose.waitForIdle()
         near("double-tap zooms to 2x", 2f, zoom(), 0.02f)
         val zoomed = capture("preview_overlay", cacheFile("double-tap-zoom"))
-        assertEquals("no image pixels in the header at 2x", 0, countMagenta(zoomed, 0, 260))
-        assertEquals("no image pixels below the area at 2x", 0, countMagenta(zoomed, 2240, 2400))
-        assertTrue("the zoomed image must fill the area (${countMagenta(zoomed, 300, 2200)} px)", countMagenta(zoomed, 300, 2200) > 1_000_000)
+        assertTrue("the zoomed image must fill the window (${countMagenta(zoomed, 400, 2100)} px)", countMagenta(zoomed, 400, 2100) > 1_000_000)
+        for ((x, y) in listOf(5 to 400, 1075 to 400, 5 to 2100, 1075 to 2100)) {
+            assertTrue("the zoomed image must reach the window edge at ($x,$y)", isMagenta(zoomed.getPixel(x, y)))
+        }
         val imageWhileZoomed = bounds("preview_image")
         assertTrue(
-            "the image node must stay inside y 260..2240 while zoomed (was ${imageWhileZoomed.top}..${imageWhileZoomed.bottom})",
-            imageWhileZoomed.top >= 259.5f && imageWhileZoomed.bottom <= 2240.5f
+            "the image node must stay the full-window box while zoomed (was ${imageWhileZoomed.top}..${imageWhileZoomed.bottom})",
+            imageWhileZoomed.top >= -0.5f && imageWhileZoomed.bottom <= 2400.5f
         )
+
+        // Pan far while zoomed: the image centre is clamped inside the window, so the unshaded middle
+        // stays covered and no black hole appears at the edges.
+        areaNode.performTouchInput {
+            swipe(start = Offset(180f, 1200f), end = Offset(980f, 1200f), durationMillis = 200)
+        }
+        compose.waitForIdle()
+        near("panning keeps the zoom", 2f, zoom(), 0.05f)
+        val panned = capture("preview_overlay", cacheFile("pan-zoom"))
+        assertTrue("pan must keep the window covered (${countMagenta(panned, 400, 2100)} px)", countMagenta(panned, 400, 2100) > 1_000_000)
+        for ((x, y) in listOf(5 to 400, 1075 to 400, 5 to 2100, 1075 to 2100)) {
+            assertTrue("after panning the image must still cover ($x,$y)", isMagenta(panned.getPixel(x, y)))
+        }
 
         // Double-tap again -> fitted (1x).
         areaNode.performTouchInput { doubleClick(center) }
         compose.waitForIdle()
         near("a second double-tap returns to the fitted size", 1f, zoom(), 0.02f)
 
-        // Pinch out from the centre -> zoom in; still clipped to the area.
+        // Pinch out from the centre -> zoom in; still clipped to the full window.
         areaNode.performTouchInput {
             pinch(
                 start0 = Offset(440f, 990f),
@@ -335,9 +372,10 @@ class ImagePreviewRound7Test {
         val pinched = zoom()
         assertTrue("pinch must zoom in (zoom $pinched)", pinched > 1.5f)
         val pinchedShot = capture("preview_overlay", cacheFile("pinch-zoom"))
-        assertEquals("no image pixels in the header while pinch-zoomed", 0, countMagenta(pinchedShot, 0, 260))
-        assertEquals("no image pixels below the area while pinch-zoomed", 0, countMagenta(pinchedShot, 2240, 2400))
-        assertTrue("the pinch-zoomed image must still fill the area", countMagenta(pinchedShot, 300, 2200) > 1_000_000)
+        assertTrue("the pinch-zoomed image must still fill the window", countMagenta(pinchedShot, 400, 2100) > 1_000_000)
+        for ((x, y) in listOf(5 to 400, 1075 to 400, 5 to 2100, 1075 to 2100)) {
+            assertTrue("after pinching the image must still cover ($x,$y)", isMagenta(pinchedShot.getPixel(x, y)))
+        }
 
         // And a double-tap while zoomed returns to fitted.
         areaNode.performTouchInput { doubleClick(center) }
@@ -390,12 +428,15 @@ class ImagePreviewRound7Test {
         )
         assertMatchesGolden("image-preview-header.png", headerShot)
 
-        // The band is opaque black apart from the white name and the two white icon glyphs.
+        // The header background is black apart from the white name and the two white icon glyphs (for the
+        // wide fixture the image is at y 1020..1380, so the 0..260 header is over the black backdrop; the
+        // round-10 shading is black over black). RGB black: the node capture may isolate the transparent
+        // header with alpha 0.
         for ((x, y) in listOf(10 to 10, 540 to 30, 540 to 250, 10 to 200, 1070 to 200, 764 to 250)) {
             val c = headerShot.getPixel(x, y)
             assertTrue(
-                "header background ($x,$y) must be opaque black, was a=${alpha(c)} r=${red(c)} g=${green(c)} b=${blue(c)}",
-                isOpaqueBlack(c)
+                "header background ($x,$y) must be black, was a=${alpha(c)} r=${red(c)} g=${green(c)} b=${blue(c)}",
+                isBlackRgb(c)
             )
         }
 
@@ -406,7 +447,7 @@ class ImagePreviewRound7Test {
         // THIN OUTLINE, NO FILL: the middle of the pencil is empty black, and ink coverage is low.
         assertTrue(
             "the pencil centre (832,165) must be empty (no fill), was r=${red(headerShot.getPixel(832, 165))} g=${green(headerShot.getPixel(832, 165))} b=${blue(headerShot.getPixel(832, 165))}",
-            isOpaqueBlack(headerShot.getPixel(832, 165))
+            isBlackRgb(headerShot.getPixel(832, 165))
         )
         assertTrue("the pencil must be an outline, not a fill (ink $pencilInk of 2500 px)", pencilInk < 1000)
         // A horizontal cut through the centre hits two thin strokes (left and right outline), each <= 8 px.
