@@ -330,8 +330,15 @@ private fun ImagePreview(
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            // ROUND 9 ITEM 1: THE ONE ALPHA MUST WRAP THE BLACK TOO. In Compose the modifiers apply from
+            // the outside in, so the old order (.background then .graphicsLayer) painted the opaque black
+            // OUTSIDE the fading layer: on open it appeared full strength on frame one; on close it stayed
+            // while only the image/header faded, then vanished in one frame. The graphicsLayer now comes
+            // FIRST and the black, image and header are all inside it, so they fade as one layer: 0 -> 1
+            // linear over 100 ms on open, 1 -> 0 linear over 130 ms on close. The chat behind is visible
+            // through the whole layer during both fades.
             .graphicsLayer { alpha = currentAlpha }
+            .background(Color.Black)
             .semantics {
                 this[PreviewAlphaKey] = currentAlpha
                 this[PreviewFillArgbKey] = android.graphics.Color.BLACK
