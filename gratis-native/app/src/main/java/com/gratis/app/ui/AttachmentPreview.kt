@@ -65,6 +65,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -138,6 +139,12 @@ internal val PreviewNameWeightKey = SemanticsPropertyKey<Int>("PreviewNameWeight
 
 /** ROUND 7: the current zoom (1 = fitted) on the clipped image area, published for the gesture tests. */
 internal val PreviewZoomKey = SemanticsPropertyKey<Float>("PreviewZoom")
+
+/** ROUND 10 ITEM 3: the image-preview chrome (name, pencil, X, shadings, Coming soon) is hidden. */
+internal val PreviewChromeHiddenKey = SemanticsPropertyKey<Boolean>("PreviewChromeHidden")
+
+/** ROUND 10 ITEM 3: the 200 ms chrome fade's current alpha (1 shown .. 0 hidden). */
+internal val PreviewChromeAlphaKey = SemanticsPropertyKey<Float>("PreviewChromeAlpha")
 
 /** ROUND 10 geometry, in the owner's 1080 x 2400 px: the image fits the FULL window. */
 private const val IMAGE_PREVIEW_SCREEN_WIDTH_PX = 1080f
@@ -229,6 +236,10 @@ internal class ImagePreviewHostState {
     var onDismiss: () -> Unit = {}
     var onOpened: () -> Unit = {}
     var onCloseStart: () -> Unit = {}
+    // ROUND 10 ITEM 3: true while the preview's chrome (and the Android status bar) is hidden by a tap.
+    // MainActivity reads this during composition and hides/shows the status bar; it is false on open and
+    // false again on close (the status bar is always restored).
+    var chromeHidden by mutableStateOf(false)
 }
 
 internal val LocalImagePreviewHost = staticCompositionLocalOf<ImagePreviewHostState?> { null }
@@ -240,10 +251,12 @@ internal fun ImagePreviewHostOverlay(host: ImagePreviewHostState) {
             item = item,
             onDismiss = {
                 host.item = null
+                host.chromeHidden = false
                 host.onDismiss()
             },
             onOpened = { host.onOpened() },
             onCloseStart = { host.onCloseStart() },
+            onChromeHiddenChange = { host.chromeHidden = it },
         )
     }
 }
@@ -256,10 +269,13 @@ internal fun AttachmentPreviewOverlay(
     // the page behind still, then settle it while the black is opaque. Video/file previews ignore these.
     onOpened: () -> Unit = {},
     onCloseStart: () -> Unit = {},
+    // ROUND 10 ITEM 3: reports the image preview's chrome state so the host/activity can hide and
+    // restore the Android status bar. Video/file previews ignore it.
+    onChromeHiddenChange: (Boolean) -> Unit = {},
 ) {
     if (item.kind == ComposerAttachmentKind.IMAGE) {
         // ROUND 8: inline in the activity window, edge to edge, no Dialog and no window animation.
-        ImagePreview(item, onDismiss, onOpened, onCloseStart)
+        ImagePreview(item, onDismiss, onOpened, onCloseStart, onChromeHiddenChange)
     } else {
         // VIDEO / FILE: locked round-5 behaviour and window. Only the image preview moved out of a Dialog.
         Dialog(
@@ -287,6 +303,7 @@ private fun ImagePreview(
     onDismiss: () -> Unit,
     onOpened: () -> Unit,
     onCloseStart: () -> Unit,
+    onChromeHiddenChange: (Boolean) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     // ROUND 6: ONE alpha for the WHOLE image preview (black, image, header, icons). It is linear so the
@@ -296,6 +313,24 @@ private fun ImagePreview(
     var showComingSoon by remember { mutableStateOf(false) }
     var zoom by remember { mutableStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
+    // ROUND 10 ITEM 3: TAP TO HIDE/SHOW. The preview always opens with its chrome shown (`hidden` false).
+    // One tap anywhere on the preview toggles this one state; the name/pencil/X/shadings/"Coming soon"
+    // fade together with a linear 200 ms `controlsAlpha`, and MainActivity hides/shows the Android status
+    // bar from the same state. The image itself is NOT in this fade and never moves.
+    var hidden by remember(item.id) { mutableStateOf(false) }
+    val controlsAlpha = remember(item.id) { Animatable(1f) }
+    LaunchedEffect(item.id, hidden) {
+        controlsAlpha.animateTo(if (hidden) 0f else 1f, tween(200, easing = LinearEasing))
+    }
+    val currentChromeAlpha = controlsAlpha.value
+    val controlsVisible = !hidden || currentChromeAlpha > 0.001f
+    val currentOnChromeHiddenChange by rememberUpdatedState(onChromeHiddenChange)
+    fun toggleChrome() {
+        val next = !hidden
+        hidden = next
+        if (next) showComingSoon = false
+        currentOnChromeHiddenChange(next)
+    }
     val bitmap = remember(item.id, item.bitmap, item.bytes) {
         item.bitmap ?: item.bytes?.let { bmp ->
             runCatching { BitmapFactory.decodeByteArray(bmp, 0, bmp.size)?.asImageBitmap() }.getOrNull()
@@ -306,6 +341,10 @@ private fun ImagePreview(
     fun close() {
         if (closing) return
         closing = true
+        // ROUND 10 ITEM 3: closing while hidden (X, or the Back handler) must restore the Android status
+        // bar. Report the chrome visible before the fade; MainActivity's SideEffect shows the bar. The
+        // chrome does not flash back in during the 130 ms close fade.
+        if (hidden) currentOnChromeHiddenChange(false)
         // The page behind must already be in its final place before this fade starts.
         onCloseStart()
         scope.launch {
@@ -337,8 +376,54 @@ private fun ImagePreview(
             .semantics {
                 this[PreviewAlphaKey] = currentAlpha
                 this[PreviewFillArgbKey] = android.graphics.Color.BLACK
+                this[PreviewChromeHiddenKey] = hidden
+                this[PreviewChromeAlphaKey] = currentChromeAlpha
             }
             .testTag("preview_overlay")
+            // ROUND 10 ITEM 3: THE ROOT HANDLES ONE TAP ANYWHERE, double-tap zoom and pinch/pan. The root
+            // covers the whole window and is the topmost layer in the activity, so no tap ever reaches the
+            // chat behind. Header buttons are children and consume their own clicks, so they do not toggle
+            // the chrome. `hidden` is a key so the tap handler always reads the current state.
+            .pointerInput(item.id, fit, hidden) {
+                if (fit == null) return@pointerInput
+                detectTransformGestures { _, panChange, zoomChange, _ ->
+                    val next = (zoom * zoomChange).coerceIn(1f, 4f)
+                    zoom = next
+                    if (next <= 1f) {
+                        pan = Offset.Zero
+                    } else {
+                        val fitCentreX = 540f
+                        val fitCentreY = fit.topPx + fit.heightPx / 2f
+                        val wantedX = fitCentreX + pan.x + panChange.x
+                        val wantedY = fitCentreY + pan.y + panChange.y
+                        val clampedX = clampedImageCentre(
+                            wantedX,
+                            fit.widthPx * next,
+                            0f,
+                            IMAGE_PREVIEW_SCREEN_WIDTH_PX,
+                        )
+                        val clampedY = clampedImageCentre(
+                            wantedY,
+                            fit.heightPx * next,
+                            0f,
+                            IMAGE_PREVIEW_SCREEN_HEIGHT_PX,
+                        )
+                        pan = Offset(clampedX - fitCentreX, clampedY - fitCentreY)
+                    }
+                }
+            }
+            .pointerInput(item.id, fit, hidden) {
+                detectTapGestures(
+                    onTap = { toggleChrome() },
+                    onDoubleTap = {
+                        if (fit != null) {
+                            // Second double-tap returns to the fitted size.
+                            zoom = if (zoom > 1.01f) 1f else 2f
+                            pan = Offset.Zero
+                        }
+                    },
+                )
+            }
     ) {
         // ---- LAYER 2: THE IMAGE AREA IS THE FULL WINDOW x 0..1080, y 0..2400 ----------------------
         // ROUND 10 ITEM 1: the image fits the whole window and is drawn behind the status and navigation
@@ -348,44 +433,6 @@ private fun ImagePreview(
             modifier = Modifier
                 .fillMaxSize()
                 .clipToBounds()
-                .pointerInput(item.id, fit) {
-                    val f = fit ?: return@pointerInput
-                    detectTransformGestures { _, panChange, zoomChange, _ ->
-                        val next = (zoom * zoomChange).coerceIn(1f, 4f)
-                        zoom = next
-                        if (next <= 1f) {
-                            pan = Offset.Zero
-                        } else {
-                            val fitCentreX = 540f
-                            val fitCentreY = f.topPx + f.heightPx / 2f
-                            val wantedX = fitCentreX + pan.x + panChange.x
-                            val wantedY = fitCentreY + pan.y + panChange.y
-                            val clampedX = clampedImageCentre(
-                                wantedX,
-                                f.widthPx * next,
-                                0f,
-                                IMAGE_PREVIEW_SCREEN_WIDTH_PX,
-                            )
-                            val clampedY = clampedImageCentre(
-                                wantedY,
-                                f.heightPx * next,
-                                0f,
-                                IMAGE_PREVIEW_SCREEN_HEIGHT_PX,
-                            )
-                            pan = Offset(clampedX - fitCentreX, clampedY - fitCentreY)
-                        }
-                    }
-                }
-                .pointerInput(item.id, fit) {
-                    if (fit == null) return@pointerInput
-                    detectTapGestures(
-                        onDoubleTap = {
-                            // Second double-tap returns to the fitted size.
-                            zoom = if (zoom > 1.01f) 1f else 2f
-                            pan = Offset.Zero
-                        }
-                    )
-                }
                 .semantics { this[PreviewZoomKey] = zoom }
                 .testTag("preview_image_area")
         ) {
@@ -420,6 +467,11 @@ private fun ImagePreview(
             }
         }
 
+        // ROUND 10 ITEM 3: the chrome layer holds BOTH shadings, the header and "Coming soon", so one
+        // 200 ms alpha fades them all together. The layer is removed once fully hidden, so hidden buttons
+        // are not even in the tree and cannot take a tap.
+        if (controlsVisible) {
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = currentChromeAlpha }) {
         // ---- LAYER 2b: THE DARK SHADINGS, OVER THE IMAGE AND UNDER THE HEADER --------------------
         // ROUND 10 ITEM 2: top black 70 % from y 0 to 200, fading to 0 % at y 380; bottom 0 % at y 2120,
         // rising to black 58 % at y 2350 and holding 58 % to y 2400. The header below is painted after
@@ -475,6 +527,7 @@ private fun ImagePreview(
                 centerX = 832f,
                 centerY = 165f,
                 glyphPx = 50f,
+                enabled = !hidden,
                 onClick = { showComingSoon = true },
                 drawGlyph = { tint, px -> drawPencilVector(tint, px) },
             )
@@ -486,6 +539,7 @@ private fun ImagePreview(
                 centerX = 976f,
                 centerY = 165f,
                 glyphPx = 46f,
+                enabled = !hidden,
                 onClick = { close() },
                 drawGlyph = { tint, px -> drawXVector(tint, px) },
             )
@@ -503,6 +557,8 @@ private fun ImagePreview(
             ) {
                 Text("Coming soon", color = PreviewInk, fontFamily = InterTight, fontSize = 14.sp, maxLines = 1)
             }
+        }
+        }
         }
     }
 }
@@ -1078,13 +1134,15 @@ private fun ImageHeaderIconButton(
     centerY: Float,
     glyphPx: Float,
     onClick: () -> Unit,
+    // ROUND 10 ITEM 3: hidden buttons take no taps (the chrome fade disables them as soon as it starts).
+    enabled: Boolean = true,
     drawGlyph: DrawScope.(Color, Float) -> Unit,
 ) {
     Box(
         Modifier
             .offset(x = previewDp(centerX - 65f), y = previewDp(centerY - 65f))
             .size(previewDp(130f))
-            .gratisTap(onClick = onClick)
+            .gratisTap(enabled = enabled, onClick = onClick)
             .semantics { contentDescription = description }
             .testTag(tag),
         contentAlignment = Alignment.Center,

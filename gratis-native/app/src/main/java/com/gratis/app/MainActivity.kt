@@ -25,6 +25,7 @@ import com.gratis.app.ui.GratisApp
 import com.gratis.app.ui.ImagePreviewHostOverlay
 import com.gratis.app.ui.ImagePreviewHostState
 import com.gratis.app.ui.LocalImagePreviewHost
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.gratis.app.ui.theme.GratisPalette
 import com.gratis.app.ui.theme.GratisTheme
@@ -53,6 +54,9 @@ class MainActivity : ComponentActivity() {
             // DebugOverlay, the header, the tab bar, the composer and the system-bar areas. No Dialog.
             val imagePreviewHost = remember { ImagePreviewHostState() }
             val imagePreviewOpen = imagePreviewHost.item?.kind == ComposerAttachmentKind.IMAGE
+            // ROUND 10 ITEM 3: read the chrome state during composition so a tap that hides the preview
+            // chrome recomposes MainActivity and the SideEffect below hides / restores the status bar.
+            val imagePreviewChromeHidden = imagePreviewHost.chromeHidden
             GratisTheme(darkTheme = nowDark) {
                 // The system bars follow the selected app theme, including Light/Dark/System.
                 SideEffect {
@@ -80,8 +84,15 @@ class MainActivity : ComponentActivity() {
                             isAppearanceLightStatusBars = false
                             isAppearanceLightNavigationBars = false
                         }
+                        // ROUND 10 ITEM 3: hide the STATUS bar while the preview chrome is hidden, show it
+                        // again when the chrome returns. The navigation bar and its handle are never
+                        // hidden. The preview overlay ignores insets, so the image does not move or resize.
+                        PreviewSystemBars.setStatusBarHidden(this@MainActivity, imagePreviewChromeHidden)
                         return@SideEffect
                     }
+                    // ROUND 10 ITEM 3: outside the image preview the status bar is always shown (this also
+                    // restores it when the preview closes, including Back while the chrome was hidden).
+                    PreviewSystemBars.setStatusBarHidden(this@MainActivity, false)
                     // THE TOP MUST BE ONE COLOUR. Measured from the owner's two recordings: Claude's
                     // status bar and header are BOTH #090909 and only the panel below is lighter; ours
                     // painted the status bar with PageDark (#151515) while the header sat on ShellDark
@@ -121,6 +132,27 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * ROUND 10 ITEM 3: the ONE place that hides/shows the Android status bar for the image preview. The
+ * navigation bar/handle is deliberately never touched. `lastStatusBarHidden` records the last requested
+ * visibility so the JVM tests can prove the hide -> show -> restore sequence; the real call is the
+ * WindowInsetsControllerCompat line below. On-glass visibility still needs the phone.
+ */
+internal object PreviewSystemBars {
+    @Volatile
+    var lastStatusBarHidden: Boolean? = null
+
+    fun setStatusBarHidden(activity: ComponentActivity, hidden: Boolean) {
+        lastStatusBarHidden = hidden
+        val controller = WindowInsetsControllerCompat(activity.window, activity.window.decorView)
+        if (hidden) {
+            controller.hide(WindowInsetsCompat.Type.statusBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.statusBars())
         }
     }
 }

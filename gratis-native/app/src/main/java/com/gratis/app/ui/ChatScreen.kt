@@ -391,6 +391,8 @@ fun ChatScreen(
     fun onPreviewDismissed() {
         previewItem = null
         imagePreviewHost.item = null
+        // ROUND 10 ITEM 3: never leave the chrome hidden for the next preview or the chat.
+        imagePreviewHost.chromeHidden = false
         previewCovered = false
         previewClosing = false
         if (!previewHoldKeyboardAfterDismiss || liveImeNowPx == 0) {
@@ -411,6 +413,8 @@ fun ChatScreen(
             previewCovered = false
             previewClosing = false
             previewHoldKeyboardAfterDismiss = false
+            // ROUND 10 ITEM 3: the preview ALWAYS opens with its chrome (and the status bar) shown.
+            imagePreviewHost.chromeHidden = false
         } else {
             previewFreezeImePx = null
             previewCovered = false
