@@ -89,3 +89,24 @@ duration/first frame of a fake clip because Robolectric has no video decoder.
 Honesty for video bytes is already in the app: `modelDeliveryNote` adds "X cannot read video, so the video
 was not sent." for every model (no provider is video-capable) and the send path writes it as a system note
 in the chat. No model receives video bytes.
+
+## OUTCOMES (measured in CI, 2026-12-25)
+- Item 1: run `51757904282` green (422 tests); new `ImagePreviewRound10FullScreenTest` passes (3/3); the full
+  window now shows the 1080x2400 image behind the header and bars; header golden 0/280800.
+- Item 2: run `51759619232` green (423 tests); new `ImagePreviewRound10ShadeTest` passes (1/1): top 70 % ->
+  0 % at 380 and bottom 0 % at 2120 -> 58 % at 2350 match the owner's curve pixel for pixel (±6), and the X
+  glyph stays pure white above the shading.
+- Item 3: run `51762178861` green (426 tests); new `ImagePreviewRound10ChromeTest` (2/2) and
+  `ImagePreviewRound10MainActivityTest` (1/1) pass: one tap hides the chrome + status bar with a 200 ms
+  fade, the next tap shows them; the image bounds and a mid pixel do not change; hidden buttons take no taps;
+  taps on the composer's + position do not reach the chat; Back while hidden restores the status bar and
+  closes; reopening opens shown.
+- Item 4: `VideoPickerRound10Test` (4/4) passes in the final run. Three test-only rounds were needed
+  (`51763448816` compile: internal type exposed -> public `PickedVideoInfo`; `51765167953` / `51769245438` /
+  `51771370082`: test harness expectations for the real androidx contract and Robolectric FileProvider cache;
+  see the commit message for the exact list). The app fixes themselves were unchanged after the first push
+  except the display-name fallback in `addPickedUris` (picked URIs with no provider display name now use the
+  URI's own file name).
+- FINAL run `51774303055` (commit `2603b59`): 430 total, 429 passed, 0 failed, 1 pre-existing skip;
+  `R7-GOLDEN image-preview-header.png: 1080x260, differing px=0/280800, maxDiff=0`; APK 11,659,258 bytes.
+- Code commits: `69d6903` (item 1), `db1d476` (item 2), `28c945e` (item 3), `2603b59` (item 4); docs follow.

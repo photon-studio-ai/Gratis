@@ -2431,3 +2431,124 @@ fix in `ROUND9_CAUSE_LOG.md`. One docs commit follows this ledger entry. Everyth
   captures (32x32 ±2, 4 px, 33 px digits ±2, 50x50 pencil); device Skia may differ within tolerance.
 - The golden is a Robolectric capture from this same code, not a phone screenshot.
 - Video and file previews keep their Dialog and were deliberately not changed.
+
+## ROUND 10 (owner, 2026-12-25): FULL-SCREEN PREVIEW, SHADING, TAP TO HIDE, VIDEOS IN PHOTOS
+
+Four items, four code commits (`69d6903`, `db1d476`, `28c945e`, `2603b59`), each cause written before its fix
+in `ROUND10_CAUSE_LOG.md`. One docs commit follows this entry. Everything else is locked.
+
+### ITEM 1 — IMAGE PREVIEW FULL SCREEN (commit `69d6903`)
+- Cause: `fittedImage()` used the round-7 area y 260..2240 (`min(1080/w, 1980/h)`, top clamped 260..2240), the
+  image Box was 1980 px tall at offset 260, and the header was an opaque black band 0..260: a 1080x2400
+  screenshot fitted to 891x1980 with black margins, never behind the bars. MainActivity also painted the
+  preview's status/navigation bars opaque black.
+- Fix: contain-fit the FULL window x 0..1080, y 0..2400 centred (540,1200): `min(1080/w, 2400/h)`. A
+  1080x2400 screenshot becomes 1080x2400 at (0,0); wide 3000x1000 stays 1080x360 at y 1020..1380; 3:2 stays
+  1080x720 at y 840..1560; nothing cropped or stretched; black backdrop around images that do not fill the
+  window. The image Box is the full window (clip to window); zoom/pan clamp 0..2400. The header's solid black
+  band is removed and the header (0..260; name x=88/centre 165; pencil 50 px at 832,165 with the round-9
+  eraser band; X 46 px at 976,165; weight 400; 16.128 sp) is drawn OVER the image. Preview system bars are
+  now transparent with light icons and no contrast scrim; the navigation handle is kept; normal bars restore
+  on close.
+- Tests: new `ImagePreviewRound10FullScreenTest` (3): 1080x2400 fills the window and the top cyan / green
+  bottom show behind the status/nav-bar areas; 600x400 and 3000x1000 are contained, centred, ratio kept, black
+  backdrop outside. Round-7 tall/wide/zoom tests rewritten to the full-window spec (image 0,0,1080,2400,
+  1:1 source pixels in the unshaded middle, bright source pixel at (864,64) behind the header area, source
+  bottom row visible at y=2399; zoom/pan keep the window covered edge to edge). Round-8 cover tests now use a
+  1080x2400 five-hue fixture and prove the image covers the old tab-bar band (old dock icon centres at
+  y=2298 show the orange image, never a grey tab icon) and the bottom row. Header background checks are RGB
+  black (node capture of the transparent header); header golden stays 0/280800.
+- Run `51757904282` SUCCESS: 422 total, 421 pass, 0 fail, 1 skip.
+
+### ITEM 2 — DARK SHADING (commit `db1d476`)
+- Cause: no shading existed (the old opaque header band was removed by item 1); white header text over a
+  bright full-screen picture and no bottom scrim.
+- Fix: a full-window shading layer over the image and under the header: top black 70 % y 0..200, linear fade
+  to 0 % at 380, 0 % below; bottom 0 % at 2120, linear rise to 58 % at 2350, 58 % to 2400. Solid rects for
+  the constant parts and vertical gradients for the ramps; #000000.
+- Test: new `ImagePreviewRound10ShadeTest` on a pure-white 1080x2400 image: reads pixels at x=30/540/1060
+  against the owner's curve computed independently in the test (top 0..199 ~77, 250 ~126, 290 ~166, 330
+  ~205, 370 ~245, 380+ 255; middle 500..2100 = 255; bottom 2120 ~255, 2180 ~216, 2235 ~181, 2298 ~146, 2345
+  ~110, 2350..2399 ~107), and proves the X centre (976,165) stays 255 while the same row at x=1060 is ~77.
+- Run `51759619232` SUCCESS: 423 total, 422 pass, 0 fail, 1 skip.
+
+### ITEM 3 — TAP TO HIDE AND SHOW (commit `28c945e`)
+- Cause: no chrome visibility state, no tap handler on the preview root, no status-bar control; the only
+  handlers were double-tap zoom on the image area and the header buttons.
+- Fix: one `hidden` state (opens false = everything shown), one 200 ms linear `controlsAlpha` for the name,
+  pencil, X, both shadings and "Coming soon" (one chrome layer, removed at 0; header buttons disabled during
+  the hide fade); one root tap handler covering the whole window (double-tap zoom and pinch/pan moved to the
+  root), so a tap anywhere toggles and never reaches the chat; header buttons consume their own clicks. The
+  image is not in the fade, so it never moves/resizes. `ImagePreviewHostState.chromeHidden` drives
+  `PreviewSystemBars` in MainActivity: `WindowInsetsControllerCompat.hide(statusBars())` / `show(statusBars())`;
+  navigation bar/handle never hidden; reset on open and on dismiss, and the close path (X or Back, even while
+  hidden) reports visible before its 130 ms fade; the normal branch also calls show(). The overlay ignores
+  insets, so bar visibility cannot move the image.
+- Tests: new `ImagePreviewRound10ChromeTest` (2) — overlay on a band image, held clock: opens shown; one tap
+  hides with a measured ~200 ms fade and removes header/name/pencil/X; top/bottom become unshaded while the
+  image bounds and mid pixel do not change; tapping the hidden X position SHOWS (does not close); Back while
+  hidden reports restored and closes. New `ImagePreviewRound10MainActivityTest` (1) — the REAL MainActivity
+  with a seeded chat + 1080x2400 image attachment: tap hides chrome + status bar, image unmoved; hidden X
+  shows; tapping the composer's + position toggles the chrome and does not open the add-menu, focus the
+  composer or open message actions; Back while hidden restores the status bar and closes; reopening opens
+  shown; X close leaves the bar shown.
+- Run `51762178861` SUCCESS: 426 total, 425 pass, 0 fail, 1 skip.
+
+### ITEM 4 — VIDEOS CAN BE ADDED (commit `2603b59`)
+- Cause: Photos used `ActivityResultContracts.GetContent()` with `"image/" + "*"` — single-item, image-only.
+- Fix: `PickMultipleVisualMedia(10)` + `PickVisualMediaRequest(ImageAndVideo)`; each returned URI classified
+  by mime/extension; placeholder tile then IO read (image: bytes + bitmap; video: bytes + duration + first
+  frame via MediaMetadataRetriever); one `readVideoInfo` helper shared with Record video; video tiles get the
+  frame, duration chip (e.g. 0:25), remove button and open the existing video preview with play/pause;
+  `videoInfoOverride` is a test seam for the JVM (no decoder); picked URIs with no provider display name use
+  the URI's own file name. Video bytes honesty: no provider is video-capable, so every model gets the chat
+  note "<model> cannot read video, so the video was not sent."
+- Test: new `VideoPickerRound10Test` (4): picker intent is ACTION_PICK_IMAGES with no single-kind filter and
+  EXTRA_PICK_IMAGES_MAX=10 (or the ACTION_OPEN_DOCUMENT fallback with both kinds + multiple); a dispatched
+  result (PNG + fake MP4) attaches both with the video's 25 s / "0:25" / frame / bytes, tile + chip + remove
+  button, tile tap opens `preview_video_page`, play and pause toggle `PreviewPlayingKey`, X keeps the tile,
+  remove drops the video and keeps the image; Record video launches ACTION_VIDEO_CAPTURE with a FileProvider
+  output URI and attaches the clip with duration/frame/chip/remove; sending a picked video with no text keeps
+  empty message text and "New chat", carries the video with its duration, and writes exactly "Note from
+  Gratis: Gratis 1 cannot read video, so the video was not sent."
+- Test-only CI rounds: `51763448816` (compile: public ChatScreen exposed internal PickedVideoInfo -> public
+  data class), `51765167953` (contract-intent expectation + FileProvider static cache), `51769245438` (record
+  output file derived from EXTRA_OUTPUT), `51771370082` (picked fixtures switched to file URIs + fallback
+  display name). All app behaviour after the first push unchanged except the display-name fallback.
+- Run `51774303055` FINAL SUCCESS: 430 total, 429 pass, 0 fail, 1 pre-existing skip; golden 0/280800.
+
+### APK, SCREENSHOTS, SIGNING (honest)
+- **APK:** `final-apk/gratis-composer-v1.14.apk`, 11,659,258 bytes, SHA-256
+  `d6f427a497d82cf6a62b481f9dec10a53f2721f98ccd2bdc032ee49aae519e05`, from run `51774303055`, code commit
+  `2603b59`.
+- **Screenshots:** `final-apk/image-preview-full-round10.png` (1080x2400: the real 1080x2400 fixture filling
+  the window under the header and the two shadings), `image-preview-wide-round10.png` (wide image contained
+  and centred at y=1200 over black, header over it), `image-preview-top-level-round10.png` (synthetic
+  full-window fixture), `image-preview-header-round10.png` (identical to the golden), and
+  `chat-finished-dark-round10.png`.
+- **Signing:** still **NOT the same key**. Final log: `NO release keystore secret
+  (GRATIS_RELEASE_KEYSTORE_BASE64): the release APK will be signed with the CI debug key` and `release
+  keystore staged: no (debug key fallback)`; the four `GRATIS_RELEASE_*` secrets are absent and the token
+  cannot set them. This run's signer: Android Debug, SHA-256 `2c4944380a83e97f5f605a06aab515211a270316134c2715c1e095d844673407`.
+  Each run differs; uninstall the old app first.
+
+### VIDEO BYTES: WHICH MODELS REALLY RECEIVE THEM? (answer)
+**None.** No request path carries video bytes: `ProviderMessage` has only text plus ONE image field
+(`ProviderClient.kt:26-34`), the history builder only reads an image from `attachmentPath` for image-capable
+providers (`ChatScreen.kt:871-878`), videos are stored in the private attachment store and shown in the chat
+but never added to a provider request. `modelImageCapable` covers images only; there is no video-capable
+provider or model. So the app says it honestly, for every selected model (Gratis 1, Gemini, OpenRouter,
+NVIDIA): a system note in the chat "Note from Gratis: <model> cannot read video, so the video was not sent."
+(`modelDeliveryNote`, `ChatScreen.kt:179-199`; called on every send with attachments at `ChatScreen.kt:850`).
+Images remain as in round 9: first image of each user message, only Gemini and OpenRouter; files: never.
+
+### WHAT IS NOT VERIFIED ON GLASS (honest)
+- Status bar actually disappearing/reappearing on the phone and the gesture navigation handle staying: the JVM
+  tests prove the preview state and record the WindowInsetsControllerCompat request (`PreviewSystemBars`),
+  not the system's visual result; MIUI's bar behaviour needs the phone.
+- Real system photo picker showing videos and multi-select, real MediaMetadataRetriever reading a camera /
+  gallery video, and actual VideoView playback/audio on device: the tests use a fake clip + override metadata
+  and toggle play/pause via the VideoView path (Robolectric has no decoder). The picker intent is verified
+  against androidx.activity's real contract behaviour.
+- Real 200 ms fade feel and tap-to-hide on glass; shading look on bright photos on the device.
+- The header golden is a Robolectric capture from this same code, not a phone screenshot.
