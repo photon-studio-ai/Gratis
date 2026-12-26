@@ -87,18 +87,11 @@ internal object AttachmentMotion {
     const val DURATION_CHIP_W_PX = 86f
     const val DURATION_CHIP_H_PX = 52f
     const val DURATION_CHIP_INSET_PX = 22f
-    // ROUND 5 ITEM 2: the tiles' start centre is the + disc: 77 px from the box's left and 77.5 px above
-    // its bottom.
-    const val PLUS_CENTRE_X_PX = 77f
-    const val PLUS_CENTRE_FROM_BOTTOM_PX = 77.5f
-
-    // ADD (round 5): kept by round 11 item 1 (the bug fixes below do not change the add fly); round 11
-    // item 2 replaces this fly with "appear directly in the slot".
+    // ROUND 11 ITEM 2 (owner, 2026-12-25): THE ADD. New thumbnails no longer fly in from below/over the
+    // greeting. A new tile is laid out DIRECTLY in its own slot and only moves with the composer card as
+    // the card grows upward over 150 ms. `addBoxSpec` is the card's own growth; there is no per-tile
+    // entrance scale or translation any more.
     const val ADD_BOX_MS = 150
-    const val ENTER_LAND_MS = 99
-    const val X_FADE_START_MS = 100
-    const val X_FADE_END_MS = 180
-    val ENTER_SCALES = floatArrayOf(0.65f, 0.90f, 0.99f, 1.0f)
 
     // ROUND 11 ITEM 1 (owner, 2026-12-25): REMOVE. The owner's table, shared by the composables and the
     // timed tests so both read the SAME numbers:
@@ -133,38 +126,6 @@ internal object AttachmentMotion {
         val fractions = floatArrayOf(0.70f, 0.92f, 0.99f, 1f, 1f, 1f, 1f, 1f, 1f)
         for (i in frames.indices) if (ms <= frames[i]) return fractions[i]
         return 1f
-    }
-
-    /** Thumbnail size during the add fly: 65 % at 0 ms, then 90 / 99 / 100 % at 33 ms steps. */
-    fun enterScaleAt(ms: Int): Float {
-        if (ms <= 0) return 0.65f
-        if (ms < 33) return 0.65f + (0.90f - 0.65f) * ms / 33f
-        if (ms < 66) return 0.90f + (0.99f - 0.90f) * (ms - 33) / 33f
-        if (ms < 99) return 0.99f + (1f - 0.99f) * (ms - 66) / 33f
-        return 1f
-    }
-
-    /** The remove X's opacity after landing: 0 until 100 ms after the tile starts, 1 at 180 ms. */
-    fun xAlphaAt(ms: Int): Float =
-        ((ms - X_FADE_START_MS).toFloat() / (X_FADE_END_MS - X_FADE_START_MS)).coerceIn(0f, 1f)
-
-    fun enterScaleSpec(delayMs: Int): KeyframesSpec<Float> = keyframes {
-        durationMillis = delayMs + ENTER_LAND_MS
-        0.65f at 0
-        if (delayMs > 0) {
-            0.65f at delayMs
-        }
-        0.90f at delayMs + 33
-        0.99f at delayMs + 66
-        1.0f at delayMs + ENTER_LAND_MS
-    }
-
-    /** The X's opacity: 0 until the thumbnail has landed, then 1 over 80 ms. */
-    fun xFadeSpec(delayMs: Int): KeyframesSpec<Float> = keyframes {
-        durationMillis = delayMs + X_FADE_END_MS
-        0f at 0
-        0f at delayMs + X_FADE_START_MS
-        1f at delayMs + X_FADE_END_MS
     }
 
     /** ROUND 11 ITEM 1: the removed thumbnail's scale, 1 -> 0 over 130 ms about its X button centre. */

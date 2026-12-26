@@ -253,6 +253,7 @@ fun ChatScreen(
     attachmentStateOverride: MutableState<List<ComposerAttachment>>? = null,
     // ROUND 10 ITEM 4: test seam for a picked/recorded video's duration + first frame. Null in the app
     // means the real MediaMetadataRetriever; the JVM tests state the metadata (Robolectric has no decoder).
+    // ROUND 11 ITEM 2: the seam is called twice per video (duration phase, frame phase); it is a pure lookup.
     videoInfoOverride: ((Uri) -> PickedVideoInfo?)? = null,
 ) {
         // G1: the greeting block is moved ONLY by translationY, computed from the card's current top
@@ -315,7 +316,6 @@ fun ChatScreen(
     // box read the same lift in the same frame.
     val attachmentState = attachmentStateOverride ?: remember { mutableStateOf(initialAttachments) }
     val attachments = attachmentState.value
-    val settledAttachmentIds = remember { attachmentState.value.map { it.id }.toSet() }
     val attachmentLift = remember {
         Animatable(if (attachmentState.value.isNotEmpty()) AttachmentMotion.EXTRA_HEIGHT_PX else 0f)
     }
@@ -549,6 +549,9 @@ fun ChatScreen(
     }
     // ROUND 10 ITEM 4: ONE metadata reader for a picked video uri and a recorded video file. The probe
     // seam (tests only) returns the duration/frame; otherwise MediaMetadataRetriever reads them.
+    // ROUND 11 ITEM 2: the duration is read FIRST in readVideoDurationMs below, so the loading tile can
+    // already show its duration chip while the first frame is still being decoded. The seam is called
+    // twice per video (once for the duration phase, once for the frame phase); it is a pure lookup.
     fun readVideoInfo(uri: Uri, file: File?): PickedVideoInfo? {
         videoInfoOverride?.let { return it(uri) }
         return runCatching {
@@ -566,6 +569,27 @@ fun ChatScreen(
                     0L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC
                 )
                 PickedVideoInfo(duration, frame)
+            } finally {
+                retriever.release()
+            }
+        }.getOrNull()
+    }
+
+    // ROUND 11 ITEM 2: the video's duration alone (a fast metadata read; no frame decode), so a loading
+    // tile can show its duration chip while its first frame is still being prepared.
+    fun readVideoDurationMs(uri: Uri, file: File?): Long? {
+        videoInfoOverride?.let { return it(uri)?.durationMs }
+        return runCatching {
+            val retriever = android.media.MediaMetadataRetriever()
+            try {
+                if (file != null) {
+                    retriever.setDataSource(file.absolutePath)
+                } else {
+                    retriever.setDataSource(context, uri)
+                }
+                retriever.extractMetadata(
+                    android.media.MediaMetadataRetriever.METADATA_KEY_DURATION
+                )?.toLongOrNull()
             } finally {
                 retriever.release()
             }
@@ -592,30 +616,53 @@ fun ChatScreen(
                     )
                 )
                 attachmentScope.launch {
-                    val loaded = withContext(Dispatchers.IO) {
-                        runCatching {
-                            val bytes = file.readBytes()
-                            val info = readVideoInfo(Uri.fromFile(file), file)
-                            Triple(bytes, info?.frame, info?.durationMs)
-                        }
-                    }
-                    file.delete()
-                    val result = loaded.getOrNull()
-                    if (result == null) {
-                        attachmentState.value = attachmentState.value.filterNot { it.id == id }
-                        error = "Could not read that video."
-                    } else {
-                        val (bytes, frame, duration) = result
+                    val uri = Uri.fromFile(file)
+                    // ROUND 11 ITEM 2: three phases so the loading tile can show whatever is READY:
+                    //   1) the duration (fast) -> the duration chip appears;
+                    //   2) the first frame -> shown with the thin ring spinner still turning;
+                    //   3) the bytes -> done, spinner goes.
+                    val duration = withContext(Dispatchers.IO) { readVideoDurationMs(uri, file) }
+                    if (duration != null) {
                         attachmentState.value = attachmentState.value.map { item ->
                             if (item.id != id) item else item.copy(
-                                bytes = bytes,
-                                bitmap = frame?.asImageBitmap(),
                                 durationMs = duration,
-                                durationLabel = duration?.let { AttachmentMotion.formatDuration(it) },
-                                videoLoading = false,
+                                durationLabel = AttachmentMotion.formatDuration(duration),
                             )
                         }
-                        error = ""
+                    }
+                    val info = withContext(Dispatchers.IO) { readVideoInfo(uri, file) }
+                    val frame = info?.frame
+                    if (attachmentState.value.any { it.id == id } && (frame != null || info?.durationMs != null)) {
+                        attachmentState.value = attachmentState.value.map { item ->
+                            if (item.id != id) item else item.copy(
+                                bitmap = frame?.asImageBitmap() ?: item.bitmap,
+                                durationMs = item.durationMs ?: info?.durationMs,
+                                durationLabel = item.durationLabel
+                                    ?: info?.durationMs?.let { AttachmentMotion.formatDuration(it) },
+                            )
+                        }
+                    }
+                    val loaded = withContext(Dispatchers.IO) { runCatching { file.readBytes() } }
+                    file.delete()
+                    if (attachmentState.value.none { it.id == id }) {
+                        // The owner removed the loading tile: nothing to update and no error to show.
+                    } else {
+                        val bytes = loaded.getOrNull()
+                        if (bytes == null) {
+                            attachmentState.value = attachmentState.value.filterNot { it.id == id }
+                            error = "Could not read that video."
+                        } else {
+                            attachmentState.value = attachmentState.value.map { item ->
+                                if (item.id != id) item else item.copy(
+                                    bytes = bytes,
+                                    durationMs = item.durationMs ?: info?.durationMs,
+                                    durationLabel = item.durationLabel
+                                        ?: info?.durationMs?.let { AttachmentMotion.formatDuration(it) },
+                                    videoLoading = false,
+                                )
+                            }
+                            error = ""
+                        }
                     }
                 }
             } catch (e: Exception) {
@@ -714,30 +761,56 @@ fun ChatScreen(
                     )
                 )
                 attachmentScope.launch {
-                    val loaded = withContext(Dispatchers.IO) {
-                        runCatching {
-                            val bytes = readUriBytes(uri, ChatAttachmentStore.MAX_ATTACHMENT_BYTES)
-                                ?: throw IllegalArgumentException("Could not open that video.")
-                            val info = readVideoInfo(uri, null)
-                            Triple(bytes, info?.frame, info?.durationMs)
-                        }
-                    }
-                    val result = loaded.getOrNull()
-                    if (result == null) {
-                        attachmentState.value = attachmentState.value.filterNot { it.id == id }
-                        error = loaded.exceptionOrNull()?.message?.takeIf { it.isNotBlank() } ?: "Could not read that video."
-                    } else {
-                        val (bytes, frame, duration) = result
+                    // ROUND 11 ITEM 2: three phases so the loading tile can show whatever is READY:
+                    //   1) the duration (fast) -> the duration chip appears;
+                    //   2) the first frame -> shown with the thin ring spinner still turning;
+                    //   3) the bytes -> done, spinner goes.
+                    val duration = withContext(Dispatchers.IO) { readVideoDurationMs(uri, null) }
+                    if (duration != null) {
                         attachmentState.value = attachmentState.value.map { item ->
                             if (item.id != id) item else item.copy(
-                                bytes = bytes,
-                                bitmap = frame?.asImageBitmap(),
                                 durationMs = duration,
-                                durationLabel = duration?.let { AttachmentMotion.formatDuration(it) },
-                                videoLoading = false,
+                                durationLabel = AttachmentMotion.formatDuration(duration),
                             )
                         }
-                        error = ""
+                    }
+                    val info = withContext(Dispatchers.IO) { readVideoInfo(uri, null) }
+                    val frame = info?.frame
+                    if (attachmentState.value.any { it.id == id } && (frame != null || info?.durationMs != null)) {
+                        attachmentState.value = attachmentState.value.map { item ->
+                            if (item.id != id) item else item.copy(
+                                bitmap = frame?.asImageBitmap() ?: item.bitmap,
+                                durationMs = item.durationMs ?: info?.durationMs,
+                                durationLabel = item.durationLabel
+                                    ?: info?.durationMs?.let { AttachmentMotion.formatDuration(it) },
+                            )
+                        }
+                    }
+                    val loaded = withContext(Dispatchers.IO) {
+                        runCatching {
+                            readUriBytes(uri, ChatAttachmentStore.MAX_ATTACHMENT_BYTES)
+                                ?: throw IllegalArgumentException("Could not open that video.")
+                        }
+                    }
+                    if (attachmentState.value.none { it.id == id }) {
+                        // The owner removed the loading tile: nothing to update and no error to show.
+                    } else {
+                        val bytes = loaded.getOrNull()
+                        if (bytes == null) {
+                            attachmentState.value = attachmentState.value.filterNot { it.id == id }
+                            error = loaded.exceptionOrNull()?.message?.takeIf { it.isNotBlank() } ?: "Could not read that video."
+                        } else {
+                            attachmentState.value = attachmentState.value.map { item ->
+                                if (item.id != id) item else item.copy(
+                                    bytes = bytes,
+                                    durationMs = item.durationMs ?: info?.durationMs,
+                                    durationLabel = item.durationLabel
+                                        ?: info?.durationMs?.let { AttachmentMotion.formatDuration(it) },
+                                    videoLoading = false,
+                                )
+                            }
+                            error = ""
+                        }
                     }
                 }
             } else {
@@ -1631,7 +1704,6 @@ fun ChatScreen(
             imeOverridePx = previewFreezeImePx ?: imeOverridePx,
             // ROUND 4: the attachment row and its one lift value.
             attachments = attachments,
-            settledAttachmentIds = settledAttachmentIds,
             attachmentLiftPx = attachmentLift.value,
             attachmentRemoval = attachmentRemoval,
             onAddClick = {

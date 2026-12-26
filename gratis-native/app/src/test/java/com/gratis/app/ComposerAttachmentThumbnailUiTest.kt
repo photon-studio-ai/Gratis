@@ -221,55 +221,80 @@ class ComposerAttachmentThumbnailUiTest {
     }
 
     @Test
-    fun aVideoShowsThe86x52Chip22InAndAWhiteRingSpinnerUntilReady() {
+    fun aLoadingVideoShowsItsFirstFrameAndDurationChipWithAThinRingSpinner() {
+        // ROUND 11 ITEM 2 (owner, 2026-12-25): while a video loads it must show its first frame (when
+        // ready), its duration chip (when known) and a THIN ring spinner in the centre — never a grey
+        // tile with a play triangle.
         clearStore()
+        compose.mainClock.autoAdvance = false
+        // 1) Loading, nothing ready yet: thin ring spinner, NO chip, NO play triangle, NO grey card.
         pending.value = listOf(video("v", ready = false))
         setScreen()
         compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(32)
+        compose.waitForIdle()
+        val tile0 = boundsPx("attachment_tile_v")
+        val spinner0 = boundsPx("attachment_video_spinner_v")
+        assertNear("spinner centre x", tile0.center.x, spinner0.center.x, 2f)
+        assertNear("spinner centre y", tile0.center.y, spinner0.center.y, 2f)
+        assertNear("the spinner is the owner's 72 px ring", 72f, spinner0.width, 2f)
+        compose.onNodeWithTag("attachment_duration_v", useUnmergedTree = true).assertDoesNotExist()
+        val bmp0 = capture()
+        val cx0 = tile0.center.x.toInt()
+        val cy0 = tile0.center.y.toInt()
+        // The old placeholder drew a play triangle centred on the tile: its fill (AttachmentInk at 55 %
+        // over #2A2A2A) was grey ~151. Now the only white ink is the thin ring at radius 32..36, so
+        // points 6..8 px from the centre must be the dark tile (#2A2A2A = 42).
+        for ((dx, dy) in listOf(-8 to 0, -6 to 8, -6 to -8, 0 to 8)) {
+            val c = rgb(bmp0, cx0 + dx, cy0 + dy)
+            assertTrue("no play triangle at ($dx,$dy): expected dark tile, got $c", c.first < 90 && c.second < 90 && c.third < 90)
+        }
 
+        // 2) Frame + duration ready while the video is STILL loading: show BOTH, with the spinner on top.
+        compose.runOnUiThread {
+            pending.value = listOf(video("v", ready = true).copy(videoLoading = true))
+        }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(32)
+        compose.waitForIdle()
         val tile = boundsPx("attachment_tile_v")
-        // Spinner: a white ring in the centre, drawn while the video is being prepared.
         val spinner = boundsPx("attachment_video_spinner_v")
         assertNear("spinner centre x", tile.center.x, spinner.center.x, 2f)
         assertNear("spinner centre y", tile.center.y, spinner.center.y, 2f)
-        assertTrue("the spinner is a ring, not the whole tile (${spinner.width} px)", spinner.width in 40f..120f)
-        compose.onNodeWithTag("attachment_duration_v", useUnmergedTree = true).assertDoesNotExist()
-
-        // Ready: the chip appears at the owner's bounds.
-        compose.runOnUiThread {
-            pending.value = pending.value.map {
-                if (it.id != "v") it else it.copy(
-                    bitmap = solid(0xFF00FFFF.toInt()), durationLabel = "0:25", videoLoading = false,
-                )
-            }
-        }
-        compose.waitForIdle()
-        compose.mainClock.advanceTimeBy(64)
-        compose.waitForIdle()
-        compose.onNodeWithTag("attachment_video_spinner_v", useUnmergedTree = true).assertDoesNotExist()
         val chip = boundsPx("attachment_duration_v")
         assertNear("chip width", 86f, chip.width, 2f)
         assertNear("chip height", 52f, chip.height, 2f)
         assertNear("chip left inset (22)", 22f, chip.left - tile.left, 2f)
         assertNear("chip bottom inset (22)", 22f, tile.bottom - chip.bottom, 2f)
         compose.onNodeWithText("0:25", useUnmergedTree = true).assertIsDisplayed()
-
-        // The chip is dark: sample four interior points (clear of the rounded corners and of the
-        // "0:25" text) and require most of them to be clearly darker than the cyan video frame.
         val bmp = capture()
-        // Sample just inside the chip's left/right edges (clear of the rounded corners and of the
-        // "0:25" glyphs, which sit in the middle): the chip fill is #CC111111 over the cyan frame.
-        val points = listOf(
-            (chip.left + 6f).toInt() to (chip.top + 16f).toInt(),
-            (chip.left + 6f).toInt() to chip.center.y.toInt(),
-            (chip.left + 6f).toInt() to (chip.bottom - 16f).toInt(),
-            (chip.right - 6f).toInt() to chip.center.y.toInt(),
-        )
-        val dark = points.count { (x, y) ->
-            val c = rgb(bmp, x, y)
-            c.first < 150 && c.second < 180 && c.third < 190
+        // The first frame (cyan) is drawn while loading: sample a point clear of spinner, chip and X.
+        val frame = rgb(bmp, (tile.left + 40f).toInt(), (tile.top + 80f).toInt())
+        assertTrue("the video's first frame must show while loading, got $frame", frame.first < 80 && frame.second > 200 && frame.third > 200)
+        // The ring is THIN: a horizontal cut through the spinner centre crosses ~5 px of white ink (the
+        // old spinner stroke was ~8 px).
+        val rowY = tile.center.y.toInt()
+        val runs = mutableListOf<Int>()
+        var run = 0
+        for (x in (tile.center.x - 45).toInt()..(tile.center.x + 45).toInt()) {
+            val c = rgb(bmp, x, rowY)
+            if (c.first > 200 && c.second > 200 && c.third > 200) run++ else if (run > 0) { runs += run; run = 0 }
         }
-        assertTrue("the chip must be dark at its interior ($dark of 4 points; first ${rgb(bmp, points[0].first, points[0].second)})", dark >= 3)
+        if (run > 0) runs += run
+        assertTrue("the spinner must cross the centre row (runs=$runs)", runs.isNotEmpty())
+        assertTrue("the ring must be THIN (runs=$runs)", runs.all { it in 3..7 })
+        assertTrue("the spinner must stay a ring, not a filled disc (runs=$runs)", runs.size <= 2)
+
+        // Ready: the spinner goes, the frame and the chip stay.
+        compose.runOnUiThread {
+            pending.value = pending.value.map { if (it.id != "v") it else it.copy(videoLoading = false) }
+        }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(32)
+        compose.waitForIdle()
+        compose.onNodeWithTag("attachment_video_spinner_v", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("attachment_duration_v", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("0:25", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test

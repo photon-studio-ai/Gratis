@@ -331,23 +331,24 @@ class ComposerAttachmentUiTest {
     }
 
     @Test
-    fun aVideoShowsASpinnerUntilReadyThenItsDurationChip() {
+    fun aLoadingVideoShowsItsSpinnerAndDurationChipThenDropsTheSpinner() {
+        // ROUND 11 ITEM 2: the duration chip now shows WHILE the video is loading (as soon as the
+        // duration is known), together with the frame if it is ready and the thin ring spinner.
         clearStore()
         compose.mainClock.autoAdvance = false
-        pending.value = listOf(videoAttachment("v", ready = false))
+        pending.value = listOf(videoAttachment("v", ready = true).copy(videoLoading = true))
         ime.value = 0
         setScreen()
         compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(32)
+        compose.waitForIdle()
         compose.onNodeWithTag("attachment_video_spinner_v", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithTag("attachment_duration_v", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("attachment_duration_v", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("0:25", useUnmergedTree = true).assertIsDisplayed()
 
         compose.runOnUiThread {
             pending.value = pending.value.map {
-                if (it.id != "v") it else it.copy(
-                    bitmap = solidImage(0xFF00FFFF.toInt()),
-                    durationLabel = "0:25",
-                    videoLoading = false,
-                )
+                if (it.id != "v") it else it.copy(videoLoading = false)
             }
         }
         compose.waitForIdle()

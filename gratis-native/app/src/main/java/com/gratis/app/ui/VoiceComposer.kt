@@ -1170,7 +1170,6 @@ fun VoiceComposer(
     // ComposerAttachmentStrip.kt. Everything defaults to "no attachments", so every existing call and
     // every locked geometry (closed 155 px, open 287 px, 66 px per line) is unchanged.
     attachments: List<ComposerAttachment> = emptyList(),
-    settledAttachmentIds: Set<String> = emptySet(),
     attachmentLiftPx: Float = 0f,
     attachmentRemoval: AttachmentRemovalEvent? = null,
     onAddClick: () -> Unit = {},
@@ -1761,9 +1760,10 @@ fun VoiceComposer(
     } else {
         Modifier.imePadding()
     }
-    // ROUND 11 ITEM 1: the composer card's CURRENT height, shared by the strip (the add fly's start
-    // point) and the removal ghost (it is pinned to its old screen position while the height shrinks).
-    // The ghost is drawn as a sibling of the Surface, outside the card's clip(shape).
+    // ROUND 11 ITEM 1: the composer card's CURRENT height, read by the removal ghost (it is pinned to
+    // its old screen position while the height shrinks). The ghost is drawn as a sibling of the Surface,
+    // outside the card's clip(shape). Round 11 item 2 removed the add fly, so the strip no longer needs
+    // this value.
     val composerBoxHeightNowPx = with(density) {
         composerLayoutHeightPx(openHeightDp.toPx(), visualOpen.coerceIn(0f, 1.05f), attachmentLiftPx)
     }
@@ -1839,8 +1839,6 @@ fun VoiceComposer(
                     if (attachments.isNotEmpty() || attachmentRemoval != null || attachmentLiftPx > 0.5f) {
                         ComposerAttachmentStrip(
                             attachments = attachments,
-                            settledIds = settledAttachmentIds,
-                            boxHeightPx = composerBoxHeightNowPx,
                             removal = attachmentRemoval,
                             onRemove = onRemoveAttachment,
                             onPreview = onPreviewAttachment,
