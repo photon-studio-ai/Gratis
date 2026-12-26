@@ -82,6 +82,15 @@ class ChatAttachmentStore(context: Context) {
         return file.readBytes()
     }
 
+    // ROUND 11 ITEM 3: the private file for a stored attachment, so the chat row can read a sent video's
+    // first frame with MediaMetadataRetriever. Null when the path is blank, outside the private root, or
+    // no longer a file; nothing here exposes the path outside the app process.
+    fun fileFor(relativePath: String?): File? {
+        if (relativePath.isNullOrBlank()) return null
+        val file = runCatching { resolve(relativePath) }.getOrNull() ?: return null
+        return if (file.isFile) file else null
+    }
+
     fun readBase64(relativePath: String?): String? =
         read(relativePath)?.let { Base64.encodeToString(it, Base64.NO_WRAP) }
 

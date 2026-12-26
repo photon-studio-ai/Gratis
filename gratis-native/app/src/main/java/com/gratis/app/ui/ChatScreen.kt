@@ -63,6 +63,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
@@ -594,6 +595,14 @@ fun ChatScreen(
                 retriever.release()
             }
         }.getOrNull()
+    }
+
+    // ROUND 11 ITEM 3: how a SENT video's first frame is read for the message row. The JVM tests state
+    // the frame through videoInfoOverride (Robolectric has no decoder); the app reads the stored private
+    // file with MediaMetadataRetriever through readVideoInfo. The row calls this on the IO dispatcher.
+    val sentVideoFrameLoader: (com.gratis.app.data.ChatMessageAttachment) -> ImageBitmap? = { attachment ->
+        val file = attachmentStore.fileFor(attachment.path)
+        readVideoInfo(file?.let { Uri.fromFile(it) } ?: Uri.EMPTY, file)?.frame?.asImageBitmap()
     }
 
     val recordVideoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CaptureVideo()) { ok ->
@@ -1608,7 +1617,8 @@ fun ChatScreen(
                                 onChanged()
                             }
                         },
-                        onPreviewAttachment = { attachment -> openPreview(messagePreview(attachment)) }
+                        onPreviewAttachment = { attachment -> openPreview(messagePreview(attachment)) },
+                        videoFrameLoader = sentVideoFrameLoader,
                     )
                 }
                 // Reference 32 puts the offline notice directly under the last message, inside the
@@ -1789,6 +1799,9 @@ private fun MessageAttachmentsRow(
     attachmentStore: ChatAttachmentStore,
     modifier: Modifier = Modifier,
     onPreview: (com.gratis.app.data.ChatMessageAttachment) -> Unit = {},
+    // ROUND 11 ITEM 3: reads a sent video's first frame (the real MediaMetadataRetriever in the app, the
+    // JVM test seam in tests). Called off the main thread below.
+    videoFrameLoader: ((com.gratis.app.data.ChatMessageAttachment) -> ImageBitmap?)? = null,
 ) {
     val tileDp = composerDpFromPx(AttachmentMotion.TILE_PX).dp
     val gapDp = composerDpFromPx(AttachmentMotion.TILE_GAP_PX).dp
@@ -1802,12 +1815,28 @@ private fun MessageAttachmentsRow(
         attachments.forEachIndexed { index, attachment ->
             val isImage = attachment.kind == com.gratis.app.data.ChatMessageAttachment.KIND_IMAGE
             val isVideo = attachment.kind == com.gratis.app.data.ChatMessageAttachment.KIND_VIDEO
-            val bitmap = remember(attachment.path, isImage) {
+            val imageBitmap = remember(attachment.path, isImage) {
                 if (!isImage) null else attachmentStore.readAny(attachment.path, ChatAttachmentStore.MAX_IMAGE_BYTES)
                     ?.let { bytes -> BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }
             }
+            // ROUND 11 ITEM 3: THE SENT VIDEO'S FIRST FRAME. It is read from the stored private file off
+            // the main thread (the JVM tests state it through the seam). While it is read a thin spinner
+            // shows; if it cannot be decoded, our own muted play glyph is drawn — never the old grey
+            // "Video 0:20" card.
+            var videoFrame by remember(attachment.path, isVideo) { mutableStateOf<ImageBitmap?>(null) }
+            var videoFrameLoading by remember(attachment.path, isVideo) { mutableStateOf(isVideo) }
+            LaunchedEffect(attachment.path, isVideo) {
+                if (isVideo) {
+                    videoFrame = withContext(Dispatchers.IO) { videoFrameLoader?.invoke(attachment) }
+                    videoFrameLoading = false
+                }
+            }
+            val bitmap = if (isVideo) videoFrame else imageBitmap
+            val durationLabel = if (isVideo) {
+                attachment.durationMs?.let { AttachmentMotion.formatDuration(it) }
+            } else null
             // ROUND 6: an IMAGE thumbnail shows a short grey press circle for ~60 ms, then the preview
-            // cross-fades in. Video and file previews keep the locked round-5 immediate open.
+            // cross-fades in. Video and file previews open at once.
             var pressCircle by remember(attachment.path) { mutableStateOf(false) }
             val tapScope = rememberCoroutineScope()
             fun previewTap() {
@@ -1828,40 +1857,46 @@ private fun MessageAttachmentsRow(
                     .size(tileDp)
                     .clip(RoundedCornerShape(radiusDp))
                     .background(Color(0xFF2A2A2A))
-                    // ROUND 5 ITEM 4: a sent thumbnail previews on tap, with the shared press state.
+                    // ROUND 5 ITEM 4: a sent thumbnail previews on tap; a video opens the video preview.
                     .gratisTap(onClick = { previewTap() })
                     .testTag("message_attachment_$index"),
                 contentAlignment = Alignment.Center,
             ) {
-                if (bitmap != null) {
-                    Image(
+                when {
+                    bitmap != null -> Image(
                         bitmap = bitmap,
                         contentDescription = attachment.name,
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("message_attachment_frame_$index"),
                     )
-                } else {
-                    Column(
+                    isVideo && videoFrameLoading -> SentVideoSpinner(
+                        Modifier
+                            .size(composerDpFromPx(44f).dp)
+                            .testTag("message_attachment_spinner_$index"),
+                    )
+                    isVideo -> {
+                        // Decode failed: our own muted play glyph only (no text fallback card).
+                        Canvas(Modifier.size(30.dp)) {
+                            val w = size.width
+                            val h = size.height
+                            val path = Path().apply {
+                                moveTo(w * 0.20f, h * 0.10f)
+                                lineTo(w * 0.86f, h * 0.50f)
+                                lineTo(w * 0.20f, h * 0.90f)
+                                close()
+                            }
+                            drawPath(path, Color(0xFFF0F0EE).copy(alpha = 0.85f))
+                        }
+                    }
+                    else -> Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.padding(horizontal = 10.dp),
                     ) {
-                        if (isVideo) {
-                            // Our own play triangle, so a sent video reads as a video without a frame.
-                            Canvas(Modifier.size(30.dp)) {
-                                val w = size.width
-                                val h = size.height
-                                val path = Path().apply {
-                                    moveTo(w * 0.20f, h * 0.10f)
-                                    lineTo(w * 0.86f, h * 0.50f)
-                                    lineTo(w * 0.20f, h * 0.90f)
-                                    close()
-                                }
-                                drawPath(path, Color(0xFFF0F0EE).copy(alpha = 0.85f))
-                            }
-                        }
                         Text(
-                            if (isVideo) "Video" else attachment.name,
+                            attachment.name,
                             color = Color(0xFFF0F0EE),
                             fontFamily = InterTight,
                             fontWeight = FontWeight.Medium,
@@ -1872,17 +1907,43 @@ private fun MessageAttachmentsRow(
                             textAlign = TextAlign.Center,
                             modifier = Modifier.testTag("message_attachment_name_$index"),
                         )
-                        val sub = when {
-                            isVideo -> attachment.durationMs?.let { AttachmentMotion.formatDuration(it) } ?: "Video"
-                            else -> attachment.mimeType.substringAfter('/', attachment.mimeType).uppercase().take(6)
-                        }
                         Text(
-                            sub,
+                            attachment.mimeType.substringAfter('/', attachment.mimeType).uppercase().take(6),
                             color = Color(0xFFA5A5A0),
                             fontFamily = InterTight,
                             fontSize = 11.sp,
                             maxLines = 1,
                             modifier = Modifier.testTag("message_attachment_type_$index"),
+                        )
+                    }
+                }
+                // ROUND 11 ITEM 3: the duration chip bottom-left, the SAME 86 x 52 chip, 16 px corners and
+                // 22 px insets as the composer's video tile.
+                if (isVideo && durationLabel != null) {
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomStart)
+                            .offset(
+                                x = composerDpFromPx(AttachmentMotion.DURATION_CHIP_INSET_PX).dp,
+                                y = composerDpFromPx(-AttachmentMotion.DURATION_CHIP_INSET_PX).dp,
+                            )
+                            .size(
+                                width = composerDpFromPx(AttachmentMotion.DURATION_CHIP_W_PX).dp,
+                                height = composerDpFromPx(AttachmentMotion.DURATION_CHIP_H_PX).dp,
+                            )
+                            .clip(RoundedCornerShape(composerDpFromPx(16f).dp))
+                            .background(Color(0xCC111111))
+                            .testTag("message_attachment_duration_$index"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            durationLabel,
+                            color = Color(0xFFF0F0EE),
+                            fontFamily = InterTight,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            modifier = Modifier.testTag("message_attachment_duration_text_$index"),
                         )
                     }
                 }
@@ -1898,6 +1959,33 @@ private fun MessageAttachmentsRow(
                 }
             }
         }
+    }
+}
+
+/**
+ * ROUND 11 ITEM 3: a thin white ring spinner while a sent video's first frame is being read off the
+ * main thread. Same ring language as the composer's loading spinner.
+ */
+@Composable
+private fun SentVideoSpinner(modifier: Modifier = Modifier) {
+    val infinite = rememberInfiniteTransition(label = "sent video spinner")
+    val angle by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
+        label = "sent video spinner angle",
+    )
+    Canvas(modifier) {
+        val stroke = size.minDimension * 0.10f
+        drawArc(
+            color = Color.White,
+            startAngle = angle,
+            sweepAngle = 250f,
+            useCenter = false,
+            topLeft = Offset(stroke / 2f, stroke / 2f),
+            size = Size(size.width - stroke, size.height - stroke),
+            style = Stroke(width = stroke, cap = StrokeCap.Round),
+        )
     }
 }
 
@@ -1965,6 +2053,8 @@ private fun MessageBubble(
     onRetry: () -> Unit,
     onFeedback: (String) -> Unit,
     onPreviewAttachment: (com.gratis.app.data.ChatMessageAttachment) -> Unit = {},
+    // ROUND 11 ITEM 3: reads a sent video's first frame (real decoder in the app; the JVM test seam).
+    videoFrameLoader: ((com.gratis.app.data.ChatMessageAttachment) -> ImageBitmap?)? = null,
 ) {
     val user = message.role == "user"
     var actionsExpanded by remember(message.id) { mutableStateOf(false) }
@@ -1986,6 +2076,7 @@ private fun MessageBubble(
                   attachmentStore = attachmentStore,
                   onPreview = onPreviewAttachment,
                   modifier = Modifier.widthIn(max = 360.dp),
+                  videoFrameLoader = videoFrameLoader,
               )
           }
       }
