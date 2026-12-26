@@ -1,18 +1,23 @@
 // ROUND 4: THE ATTACHMENT ROW IN THE CHAT BOX, AND ITS ADD / REMOVE MOTION.
 //
-// Geometry is the owner's screen px (1080 x 2400): a 214 px square tile, 40 px corners, 20 px from the
-// box's left edge, 24 px from the box's top, 28 px between tiles, 44 px remove circle centred 40 px in
-// from the tile's top-right corner, and a sideways-scrolling row. Colours are limited to the sheet's
-// own neutral family (#1F1F1F / #2A2A2A) with a light grey remove circle and a dark X.
+// Geometry is the owner's screen px (1080 x 2400): a 264 px square tile, 44 px corners, 21 px from the
+// box's left edge, 22 px from its top, 33 px between tiles, a 66 px remove circle whose centre is 50 px in
+// from the tile's top-right corner, and a sideways-scrolling row. Colours are limited to the sheet's own
+// neutral family (#1F1F1F / #2A2A2A) with a light grey remove circle and a dark X.
 //
-// MOTION (tables in AttachmentMotion, read by the composables AND the timed tests):
-//   ADD: a new tile starts at 65 % near the + and flies up-right to its slot: 65/90/99/100 % at 33 ms
-//   steps; a second new tile starts one frame later; the box grows upward over ~150 ms; the X fades in
-//   after landing.
-//   REMOVE (not last): the tile is removed at once; its X shrinks to a dot and fades; the tiles after it
-//   slide left 40/62/74/90/100 % at 33 ms steps (165 ms); the box height does not change.
-//   REMOVE (last): the last tile shrinks to nothing toward its top-left in 100 ms; its X shrinks to a
-//   dot over 200 ms; ChatScreen shrinks the box (and the greeting follows) 7..100 % at 33 ms steps.
+// ROUND 11 ITEM 1 (owner, 2026-12-25): REMOVE MOTION. The owner's table lives in AttachmentMotion:
+//   0..130 ms    the removed thumbnail shrinks to 0, pivot = centre of its X button;
+//   130..230 ms  its X button shrinks to 0;
+//   170..380 ms  thumbnails to the right slide LEFT into place, horizontal only;
+//   last item:   the SAME shrink, while the composer height animates down over 300 ms; the shrinking
+//                thumbnail and its X are pinned to their old screen position so nothing is carried
+//                downward through the text or the buttons.
+// The shrink/X ghost is drawn by ComposerAttachmentRemovalGhost OUTSIDE the composer's clipping card
+// (VoiceComposer places it as a sibling of the card), and every tile is KEYED BY ATTACHMENT ID, so
+// removing one attachment can never re-create (or re-fly) the ones that stay.
+//
+// ADD (round 5, still here in item 1): a new tile flies from the + up to its slot; round 11 item 2
+// replaces that with "appear directly in the slot".
 package com.gratis.app.ui
 
 import androidx.compose.animation.core.Animatable
@@ -42,6 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -62,6 +68,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -83,10 +90,15 @@ private val AttachmentRemoveInk = Color(0xFF1F1F1F)
 private val AttachmentAccent = Color(0xFFDB6B4A)
 
 /**
- * The row itself: 214 px tall, sideways-scrolling, placed by VoiceComposer 20 px from the box's left and
- * 24 px from its top. [settledIds] are the attachments that were already present when the composer first
- * appeared (a restored draft, a test that starts with items): they do not replay the add fly. Everything
- * else flies in once, and a second new tile waits one 33 ms frame after the first.
+ * The row itself: 264 px tall, sideways-scrolling, placed by VoiceComposer 21 px from the box's left and
+ * 22 px from its top. [settledIds] are the attachments that were already present when the composer first
+ * appeared (a restored draft, a test that starts with items): they do not replay the add fly. A second
+ * new tile waits one 33 ms frame after the first (round 5 add; replaced by round 11 item 2).
+ *
+ * ROUND 11 ITEM 1: every tile is wrapped in `key(attachment.id)`, so Compose keeps the same node when
+ * the list changes. The removed thumbnail and its X are NOT drawn here any more: VoiceComposer draws
+ * [ComposerAttachmentRemovalGhost] outside the clipping card so the shrink can stay at its old screen
+ * position while the composer's top edge descends.
  */
 @Composable
 internal fun ComposerAttachmentStrip(
@@ -108,36 +120,24 @@ internal fun ComposerAttachmentStrip(
         AttachmentMotion.TILE_LEFT_PX + slots * AttachmentMotion.TILE_PX +
             (slots - 1) * AttachmentMotion.TILE_GAP_PX + AttachmentMotion.TILE_LEFT_PX
 
-    // Remove motion. One Animatable pair per kind; a new removal token restarts them.
-    val shift = remember { Animatable(1f) }
-    val ghost = remember { Animatable(1f) }
-    val lastContent = remember { Animatable(1f) }
-    val lastX = remember { Animatable(1f) }
+    // ROUND 11 ITEM 1: the remaining thumbnails slide LEFT one slot 170..380 ms after a removal. Until
+    // 170 ms they stay in their OLD slots (shift 0); `shift = 1` is the new slot. The Animatable is
+    // REMEMBERED PER REMOVAL TOKEN, so the very first composition of a removal already has shift = 0:
+    // there is never a frame where the survivors jump to their new slots and then snap back.
     val token = removal?.token ?: -1L
+    val shift = remember(token) {
+        Animatable(if (removal != null && !removal.wasLast) 0f else 1f)
+    }
     LaunchedEffect(token) {
         val ev = removal ?: return@LaunchedEffect
-        // The two animations run CONCURRENTLY, not one after the other: the owner's last-item removal
-        // has the tile shrinking over 100 ms and its X over 200 ms at the same time, and the middle-item
-        // removal has the X fading over 200 ms while the others slide for 165 ms. (Running them in
-        // sequence made the X wait for the slide and finish at ~365 ms - the timed tests caught it.)
-        if (ev.wasLast) {
-            lastContent.snapTo(0f)
-            lastX.snapTo(0f)
-            launch { lastContent.animateTo(1f, AttachmentMotion.lastContentSpec()) }
-            launch { lastX.animateTo(1f, AttachmentMotion.lastXSpec()) }
-        } else {
-            shift.snapTo(0f)
-            ghost.snapTo(0f)
-            launch { shift.animateTo(1f, AttachmentMotion.shiftSpec()) }
-            launch { ghost.animateTo(1f, AttachmentMotion.ghostSpec()) }
-        }
+        if (ev.wasLast) return@LaunchedEffect
+        delay(AttachmentMotion.REMOVE_SHIFT_DELAY_MS.toLong())
+        shift.animateTo(1f, AttachmentMotion.shiftSpec())
     }
 
-    // ROUND 5 ITEM 1: the strip fills the whole card (it is drawn first, under the text row and the
-    // buttons) so a thumbnail flying in from the + is never clipped at the row's own edge: it starts at
-    // the + disc, whose centre is 77.5 px above the card's bottom, and lands at 21 px from the box's
-    // left and 22 px from its top. The scroll viewport is the whole card, so only the card's own edges
-    // clip; the row still scrolls sideways.
+    // The strip fills the whole card so a thumbnail flying in from the + is never clipped at the row's
+    // own edge; the scroll viewport is the whole card, so only the card's own edges clip, and the row
+    // still scrolls sideways.
     val scroll = rememberScrollState()
     Box(
         modifier
@@ -155,95 +155,37 @@ internal fun ComposerAttachmentStrip(
                     .fillMaxSize()
             ) {
                 attachments.forEachIndexed { index, attachment ->
-                    val newOrder = attachments.take(index).count { it.id !in settledIds }
-                    val isNew = attachment.id !in settledIds
-                    val delayMs = if (isNew) newOrder * AttachmentMotion.FRAME_MS else 0
-                    val slotShift = if (removal != null && !removal.wasLast && index >= removal.index) {
-                        AttachmentMotion.SLOT_PITCH_PX * (1f - shift.value)
-                    } else {
-                        0f
-                    }
-                    AttachmentTile(
-                        attachment = attachment,
-                        index = index,
-                        slotLeftPx = AttachmentMotion.TILE_LEFT_PX + AttachmentMotion.slotLeftPx(index),
-                        animateEntrance = isNew,
-                        delayMs = delayMs,
-                        // ROUND 5 ITEM 5: the start is the + disc's centre: 77 px from the box's left,
-                        // and 77.5 px above the box's bottom (the box grows upward, so the + is a
-                        // function of the current box height: centre y = boxHeight - 77.5; the tile's
-                        // layout centre is 22 + 132 = 154; so the offset is boxHeight - 231.5).
-                        startOffsetX = AttachmentMotion.PLUS_CENTRE_X_PX -
-                            (AttachmentMotion.TILE_LEFT_PX + AttachmentMotion.SLOT_PITCH_PX * index +
-                                AttachmentMotion.TILE_PX / 2f),
-                        startOffsetY = boxHeightPx - (AttachmentMotion.TILE_TOP_PX + AttachmentMotion.TILE_PX / 2f) -
-                            AttachmentMotion.PLUS_CENTRE_FROM_BOTTOM_PX,
-                        shiftPx = slotShift,
-                        onRemove = onRemove,
-                        onPreview = onPreview,
-                        dpOf = dpOf,
-                    )
-                }
-
-                // The removed X, shrinking to a dot and fading. For the last item the tile itself is the
-                // ghost (it shrinks toward its top-left) and only the X is drawn here; for a middle item
-                // the tile is already gone and the X it is leaving behind fades in its old slot.
-                if (removal != null && !removal.wasLast) {
-                    val ghostScale = (1f - 0.9f * ghost.value).coerceIn(0.1f, 1f)
-                    Box(
-                        Modifier
-                            .offset(
-                                x = dpOf(ghostCentreX(removal.index) - AttachmentMotion.REMOVE_CIRCLE_PX / 2f),
-                                y = dpOf(ghostCentreY() - AttachmentMotion.REMOVE_CIRCLE_PX / 2f),
-                            )
-                            .size(dpOf(AttachmentMotion.REMOVE_CIRCLE_PX))
-                            .graphicsLayer {
-                                scaleX = ghostScale
-                                scaleY = ghostScale
-                                alpha = (1f - ghost.value).coerceIn(0f, 1f)
-                                transformOrigin = TransformOrigin(0.5f, 0.5f)
-                            }
-                            .testTag("attachment_ghost_x")
-                    ) {
-                        RemoveCircle()
-                    }
-                }
-                if (removal != null && removal.wasLast) {
-                    val contentScale = (1f - lastContent.value).coerceIn(0f, 1f)
-                    Box(
-                        Modifier
-                            .offset(
-                                x = dpOf(AttachmentMotion.TILE_LEFT_PX + removal.index * AttachmentMotion.SLOT_PITCH_PX),
-                                y = dpOf(AttachmentMotion.TILE_TOP_PX),
-                            )
-                            .size(dpOf(AttachmentMotion.TILE_PX))
-                            .graphicsLayer {
-                                scaleX = contentScale
-                                scaleY = contentScale
-                                transformOrigin = TransformOrigin(0f, 0f)
-                                alpha = if (lastContent.value >= 0.999f) 0f else 1f
-                            }
-                            .testTag("attachment_last_shrink")
-                    ) {
-                        AttachmentThumbnail(removal.attachment, dpOf)
-                    }
-                    val xScale = (1f - 0.9f * lastX.value).coerceIn(0.1f, 1f)
-                    Box(
-                        Modifier
-                            .offset(
-                                x = dpOf(ghostCentreX(removal.index) - AttachmentMotion.REMOVE_CIRCLE_PX / 2f),
-                                y = dpOf(ghostCentreY() - AttachmentMotion.REMOVE_CIRCLE_PX / 2f),
-                            )
-                            .size(dpOf(AttachmentMotion.REMOVE_CIRCLE_PX))
-                            .graphicsLayer {
-                                scaleX = xScale
-                                scaleY = xScale
-                                alpha = (1f - lastX.value).coerceIn(0f, 1f)
-                                transformOrigin = TransformOrigin(0.5f, 0.5f)
-                            }
-                            .testTag("attachment_last_x")
-                    ) {
-                        RemoveCircle()
+                    // ROUND 11 ITEM 1: KEYED BY ATTACHMENT ID. The remaining thumbnail keeps its node and
+                    // its animation state when a neighbour is removed, so it can never be re-created and
+                    // re-fly from below.
+                    key(attachment.id) {
+                        val newOrder = attachments.take(index).count { it.id !in settledIds }
+                        val isNew = attachment.id !in settledIds
+                        val delayMs = if (isNew) newOrder * AttachmentMotion.FRAME_MS else 0
+                        val slotShift = if (removal != null && !removal.wasLast && index >= removal.index) {
+                            AttachmentMotion.SLOT_PITCH_PX * (1f - shift.value)
+                        } else {
+                            0f
+                        }
+                        AttachmentTile(
+                            attachment = attachment,
+                            slotLeftPx = AttachmentMotion.TILE_LEFT_PX + AttachmentMotion.slotLeftPx(index),
+                            animateEntrance = isNew,
+                            delayMs = delayMs,
+                            // ROUND 5 ITEM 5: the start is the + disc's centre: 77 px from the box's left,
+                            // and 77.5 px above the box's bottom (the box grows upward, so the + is a
+                            // function of the current box height: centre y = boxHeight - 77.5; the tile's
+                            // layout centre is 22 + 132 = 154; so the offset is boxHeight - 231.5).
+                            startOffsetX = AttachmentMotion.PLUS_CENTRE_X_PX -
+                                (AttachmentMotion.TILE_LEFT_PX + AttachmentMotion.SLOT_PITCH_PX * index +
+                                    AttachmentMotion.TILE_PX / 2f),
+                            startOffsetY = boxHeightPx - (AttachmentMotion.TILE_TOP_PX + AttachmentMotion.TILE_PX / 2f) -
+                                AttachmentMotion.PLUS_CENTRE_FROM_BOTTOM_PX,
+                            shiftPx = slotShift,
+                            onRemove = onRemove,
+                            onPreview = onPreview,
+                            dpOf = dpOf,
+                        )
                     }
                 }
             }
@@ -251,10 +193,97 @@ internal fun ComposerAttachmentStrip(
     }
 }
 
+/**
+ * ROUND 11 ITEM 1: THE REMOVED THUMBNAIL AND ITS X.
+ *
+ * Drawn by VoiceComposer as a sibling of the composer card (not inside the card, which clips its own
+ * content), at the removed tile's old slot:
+ *   0..130 ms    the thumbnail shrinks to 0 with its pivot at the centre of its X button (214, 50 in the
+ *                264 px tile), so the X stays put while the picture collapses into it;
+ *   130..230 ms  then the X button itself shrinks to 0 about its own centre.
+ * The X stays full size while the thumbnail collapses, so the owner's two stages are two separate,
+ * readable beats. For the LAST attachment the composer height animates down at the same time; this ghost
+ * is pinned to its OLD position on screen (translationY = boxHeightNow - heightAtRemovalStart), so the
+ * shrinking tile and X never travel downward through the text row or the buttons.
+ */
+@Composable
+internal fun ComposerAttachmentRemovalGhost(
+    removal: AttachmentRemovalEvent?,
+    boxHeightPx: Float,
+    modifier: Modifier = Modifier,
+) {
+    val ev = removal ?: return
+    val density = LocalDensity.current
+    val pxPerDp = density.density
+    val dpOf: (Float) -> Dp = { px -> (px / pxPerDp).dp }
+
+    // ROUND 11 ITEM 1: all three are REMEMBERED PER REMOVAL TOKEN, so the first composition of a new
+    // removal starts at full size, at scale 1, with the height the card had when the removal began. The
+    // old `snapTo` inside the effect could leave one frame at the previous removal's state.
+    val token = ev.token
+    val tileScale = remember(token) { Animatable(1f) }
+    val xScale = remember(token) { Animatable(1f) }
+    // The card's height on the frame the removal begins. The card's top sits at bottom - boxHeightPx,
+    // so as the height shrinks the root Box's top moves DOWN by (heightAtStart - boxHeightNow);
+    // translating the ghost the other way keeps it fixed on screen.
+    val startHeightPx = remember(token) { boxHeightPx }
+    LaunchedEffect(token) {
+        launch { tileScale.animateTo(0f, AttachmentMotion.removeTileSpec()) }
+        launch {
+            delay(AttachmentMotion.REMOVE_X_DELAY_MS.toLong())
+            xScale.animateTo(0f, AttachmentMotion.removeXSpec())
+        }
+    }
+    val pinY = boxHeightPx - startHeightPx
+    val slotLeft = AttachmentMotion.TILE_LEFT_PX + ev.index * AttachmentMotion.SLOT_PITCH_PX
+    val xCentreX = slotLeft + AttachmentMotion.TILE_PX - AttachmentMotion.REMOVE_CENTRE_INSET_PX
+    val xCentreY = AttachmentMotion.TILE_TOP_PX + AttachmentMotion.REMOVE_CENTRE_INSET_PX
+    val pivotX = (AttachmentMotion.TILE_PX - AttachmentMotion.REMOVE_CENTRE_INSET_PX) / AttachmentMotion.TILE_PX
+    val pivotY = AttachmentMotion.REMOVE_CENTRE_INSET_PX / AttachmentMotion.TILE_PX
+
+    Box(modifier.graphicsLayer { translationY = pinY }) {
+        val ts = tileScale.value
+        Box(
+            Modifier
+                .offset(x = dpOf(slotLeft), y = dpOf(AttachmentMotion.TILE_TOP_PX))
+                .size(dpOf(AttachmentMotion.TILE_PX))
+                .graphicsLayer {
+                    scaleX = ts
+                    scaleY = ts
+                    // Pivot = the centre of the X button, 50 px in from the tile's top and right edges.
+                    transformOrigin = TransformOrigin(pivotX, pivotY)
+                    alpha = if (ts <= 0.001f) 0f else 1f
+                }
+                .semantics { this[AttachmentGhostTileScaleKey] = ts }
+                .testTag("attachment_ghost_tile")
+        ) {
+            AttachmentThumbnail(ev.attachment, dpOf)
+        }
+        val xs = xScale.value
+        Box(
+            Modifier
+                .offset(
+                    x = dpOf(xCentreX - AttachmentMotion.REMOVE_CIRCLE_PX / 2f),
+                    y = dpOf(xCentreY - AttachmentMotion.REMOVE_CIRCLE_PX / 2f),
+                )
+                .size(dpOf(AttachmentMotion.REMOVE_CIRCLE_PX))
+                .graphicsLayer {
+                    scaleX = xs
+                    scaleY = xs
+                    transformOrigin = TransformOrigin(0.5f, 0.5f)
+                    alpha = if (xs <= 0.001f) 0f else 1f
+                }
+                .semantics { this[AttachmentGhostXScaleKey] = xs }
+                .testTag("attachment_ghost_x")
+        ) {
+            RemoveCircle()
+        }
+    }
+}
+
 @Composable
 private fun AttachmentTile(
     attachment: ComposerAttachment,
-    index: Int,
     slotLeftPx: Float,
     animateEntrance: Boolean,
     delayMs: Int,
@@ -265,7 +294,8 @@ private fun AttachmentTile(
     onPreview: (ComposerAttachment) -> Unit,
     dpOf: (Float) -> Dp,
 ) {
-    // The fly-in: scale 0.65 -> 0.90 -> 0.99 -> 1.00 at 33 ms steps. A settled tile is at rest already.
+    // ROUND 5: the fly-in (scale 0.65 -> 0.90 -> 0.99 -> 1.00 at 33 ms steps), kept by round 11 item 1
+    // for genuinely NEW attachments only. A settled tile is at rest already.
     val scale = remember(attachment.id) { Animatable(if (animateEntrance) 0.65f else 1f) }
     val xAlpha = remember(attachment.id) { Animatable(if (animateEntrance) 0f else 1f) }
     // ROUND 6: an IMAGE thumbnail shows a short grey press circle for ~60 ms, then the preview
@@ -285,14 +315,18 @@ private fun AttachmentTile(
             onPreview(attachment)
         }
     }
-    LaunchedEffect(attachment.id, animateEntrance, delayMs) {
+    // ROUND 11 ITEM 1: keyed on the ID ONLY. It used to be keyed on delayMs too, so removing a
+    // neighbour changed this tile's index/delay, restarted the effect and made the remaining tile "drop
+    // out and rise from below" again. The entrance now runs at most ONCE per attachment, when it is
+    // created.
+    LaunchedEffect(attachment.id) {
         if (animateEntrance) {
             scale.snapTo(0.65f)
             xAlpha.snapTo(0f)
             scale.animateTo(1f, AttachmentMotion.enterScaleSpec(delayMs))
         }
     }
-    LaunchedEffect(attachment.id, animateEntrance, delayMs) {
+    LaunchedEffect(attachment.id) {
         if (animateEntrance) {
             xAlpha.animateTo(1f, AttachmentMotion.xFadeSpec(delayMs))
         }
@@ -354,14 +388,6 @@ private fun AttachmentTile(
         }
     }
 }
-
-/** The removed X's old slot centre: 50 px in from the tile's top and right edges. */
-private fun ghostCentreX(index: Int): Float =
-    AttachmentMotion.TILE_LEFT_PX + index * AttachmentMotion.SLOT_PITCH_PX +
-        AttachmentMotion.TILE_PX - AttachmentMotion.REMOVE_CENTRE_INSET_PX
-
-private fun ghostCentreY(): Float =
-    AttachmentMotion.TILE_TOP_PX + AttachmentMotion.REMOVE_CENTRE_INSET_PX
 
 /**
  * ROUND 9 ITEM 4a: the owner's 66 px SOLID #EEEEEE circle with NO grey ring and a dark X whose VISIBLE

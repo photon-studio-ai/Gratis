@@ -8,9 +8,13 @@
 // corner, and 270 px of extra box height.
 package com.gratis.app.ui
 
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.KeyframesSpec
+import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.semantics.SemanticsPropertyKey
 
 enum class ComposerAttachmentKind { IMAGE, VIDEO, FILE }
 
@@ -35,6 +39,14 @@ data class ComposerAttachment(
     // compared member-by-member, so the generated equals is never the thing that decides an animation.
     fun sameItem(other: ComposerAttachment): Boolean = id == other.id && kind == other.kind && name == other.name
 }
+
+/**
+ * ROUND 11 ITEM 1: the remove ghost's current scales, published on its nodes so the timed tests can read
+ * the exact 0..130 ms thumbnail shrink and 130..230 ms X shrink even though the X covers the last few
+ * pixels of the collapsing thumbnail.
+ */
+internal val AttachmentGhostTileScaleKey = SemanticsPropertyKey<Float>("AttachmentGhostTileScale")
+internal val AttachmentGhostXScaleKey = SemanticsPropertyKey<Float>("AttachmentGhostXScale")
 
 /** One remove event, handed to the strip so its ghost/shift animation runs once per tap. */
 data class AttachmentRemovalEvent(
@@ -76,24 +88,32 @@ internal object AttachmentMotion {
     const val DURATION_CHIP_H_PX = 52f
     const val DURATION_CHIP_INSET_PX = 22f
     // ROUND 5 ITEM 2: the tiles' start centre is the + disc: 77 px from the box's left and 77.5 px above
-    // its bottom; the + does not move while the box grows upward, so the start is a function of the box's
-    // current height only (see the strip).
+    // its bottom.
     const val PLUS_CENTRE_X_PX = 77f
     const val PLUS_CENTRE_FROM_BOTTOM_PX = 77.5f
 
+    // ADD (round 5): kept by round 11 item 1 (the bug fixes below do not change the add fly); round 11
+    // item 2 replaces this fly with "appear directly in the slot".
     const val ADD_BOX_MS = 150
     const val ENTER_LAND_MS = 99
     const val X_FADE_START_MS = 100
     const val X_FADE_END_MS = 180
-
     val ENTER_SCALES = floatArrayOf(0.65f, 0.90f, 0.99f, 1.0f)
-    val SHIFT_FRACTIONS = floatArrayOf(0.40f, 0.62f, 0.74f, 0.90f, 1.0f)
-    const val SHIFT_MS = 165
-    val LAST_BOX_FRACTIONS = floatArrayOf(0.07f, 0.27f, 0.41f, 0.63f, 0.79f, 0.90f, 0.96f, 0.99f, 1.0f)
-    const val LAST_BOX_MS = 297
-    const val LAST_CONTENT_MS = 100
-    const val LAST_X_MS = 200
-    const val GHOST_X_MS = 200
+
+    // ROUND 11 ITEM 1 (owner, 2026-12-25): REMOVE. The owner's table, shared by the composables and the
+    // timed tests so both read the SAME numbers:
+    //   0..130 ms    the removed thumbnail shrinks to 0, pivot = centre of its X button;
+    //   130..230 ms  its X button shrinks to 0;
+    //   170..380 ms  thumbnails to the right slide LEFT one slot (horizontal only);
+    //   last item:   the SAME shrink, while the composer height animates down over 300 ms. The shrinking
+    //                thumbnail and its X stay where they were on screen, so nothing is carried DOWN
+    //                through the text or buttons as the composer top descends.
+    const val REMOVE_TILE_MS = 130
+    const val REMOVE_X_DELAY_MS = 130
+    const val REMOVE_X_MS = 100
+    const val REMOVE_SHIFT_DELAY_MS = 170
+    const val REMOVE_SHIFT_MS = 210
+    const val REMOVE_LAST_BOX_MS = 300
 
     /** 0 -> 1 while the box grows; 0 at 0 ms, 100 % by 132 ms, held to 150 ms (about 150 ms). */
     fun addBoxSpec(): KeyframesSpec<Float> = keyframes {
@@ -106,28 +126,13 @@ internal object AttachmentMotion {
         EXTRA_HEIGHT_PX at ADD_BOX_MS
     }
 
-    /** 0 % at 0 ms, then 7, 27, 41, 63, 79, 90, 96, 99, 100 % at 33 ms steps (297 ms). */
+    /** 0 % at 0 ms, then 70, 92, 99, 100 % at 33 ms steps (about 150 ms). */
     fun addBoxFractionAt(ms: Int): Float {
         if (ms <= 0) return 0f
         val frames = intArrayOf(33, 66, 99, 132, 165, 198, 231, 264, 297)
         val fractions = floatArrayOf(0.70f, 0.92f, 0.99f, 1f, 1f, 1f, 1f, 1f, 1f)
         for (i in frames.indices) if (ms <= frames[i]) return fractions[i]
         return 1f
-    }
-
-    /** The box's remaining height as it shrinks: start at 270 px (0 %), 7 % at 33 ms, ..., 0 at 297 ms. */
-    fun lastBoxSpec(): KeyframesSpec<Float> = keyframes {
-        durationMillis = LAST_BOX_MS
-        for (i in LAST_BOX_FRACTIONS.indices) {
-            (EXTRA_HEIGHT_PX * (1f - LAST_BOX_FRACTIONS[i])) at ((i + 1) * FRAME_MS)
-        }
-    }
-
-    /** 0 at 0 ms; 7, 27, ... 100 % of the way at 33 ms steps; 1 from 297 ms on. */
-    fun lastBoxFractionAt(ms: Int): Float {
-        if (ms <= 0) return 0f
-        val idx = (ms / FRAME_MS) - 1
-        return LAST_BOX_FRACTIONS[idx.coerceIn(0, LAST_BOX_FRACTIONS.lastIndex)]
     }
 
     /** Thumbnail size during the add fly: 65 % at 0 ms, then 90 / 99 / 100 % at 33 ms steps. */
@@ -162,42 +167,21 @@ internal object AttachmentMotion {
         1f at delayMs + X_FADE_END_MS
     }
 
-    /** 0 at 0 ms, then 40, 62, 74, 90, 100 % at 33 ms steps (165 ms) for the remaining tiles. */
-    fun shiftSpec(): KeyframesSpec<Float> = keyframes {
-        durationMillis = SHIFT_MS
-        0f at 0
-        for (i in SHIFT_FRACTIONS.indices) {
-            SHIFT_FRACTIONS[i] at ((i + 1) * FRAME_MS)
-        }
-    }
+    /** ROUND 11 ITEM 1: the removed thumbnail's scale, 1 -> 0 over 130 ms about its X button centre. */
+    fun removeTileSpec(): TweenSpec<Float> =
+        tween(durationMillis = REMOVE_TILE_MS, easing = FastOutSlowInEasing)
 
-    /** 0 at 0 ms; 40, 62, 74, 90, 100 % at 33 ms steps; 1 from 165 ms on. */
-    fun shiftFractionAt(ms: Int): Float {
-        if (ms <= 0) return 0f
-        val idx = (ms / FRAME_MS) - 1
-        return SHIFT_FRACTIONS[idx.coerceIn(0, SHIFT_FRACTIONS.lastIndex)]
-    }
+    /** ROUND 11 ITEM 1: its X button's scale, 1 -> 0 over 100 ms starting 130 ms after the removal. */
+    fun removeXSpec(): TweenSpec<Float> =
+        tween(durationMillis = REMOVE_X_MS, easing = FastOutSlowInEasing)
 
-    /** The shrinking X: full circle at 0 ms to a dot (10 %) faded out at 200 ms. */
-    fun ghostSpec(): KeyframesSpec<Float> = keyframes {
-        durationMillis = GHOST_X_MS
-        0f at 0
-        1f at GHOST_X_MS
-    }
+    /** ROUND 11 ITEM 1: 0 -> 1 over 210 ms starting 170 ms after the removal (one slot, horizontal). */
+    fun shiftSpec(): TweenSpec<Float> =
+        tween(durationMillis = REMOVE_SHIFT_MS, easing = FastOutSlowInEasing)
 
-    /** The last thumbnail's own shrink, anchored top-left: 0 ms to 100 ms. */
-    fun lastContentSpec(): KeyframesSpec<Float> = keyframes {
-        durationMillis = LAST_CONTENT_MS
-        0f at 0
-        1f at LAST_CONTENT_MS
-    }
-
-    /** The last X's shrink to a dot: 0 ms to 200 ms. */
-    fun lastXSpec(): KeyframesSpec<Float> = keyframes {
-        durationMillis = LAST_X_MS
-        0f at 0
-        1f at LAST_X_MS
-    }
+    /** ROUND 11 ITEM 1: the composer's height shrinks to its attachment-free height over 300 ms. */
+    fun lastBoxSpec(): TweenSpec<Float> =
+        tween(durationMillis = REMOVE_LAST_BOX_MS, easing = FastOutSlowInEasing)
 
     /** "0:25" from a duration in milliseconds; 25 s -> 0:25, 65 s -> 1:05. */
     fun formatDuration(durationMs: Long): String {

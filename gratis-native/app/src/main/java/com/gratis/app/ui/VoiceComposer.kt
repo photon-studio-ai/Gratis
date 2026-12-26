@@ -1761,6 +1761,12 @@ fun VoiceComposer(
     } else {
         Modifier.imePadding()
     }
+    // ROUND 11 ITEM 1: the composer card's CURRENT height, shared by the strip (the add fly's start
+    // point) and the removal ghost (it is pinned to its old screen position while the height shrinks).
+    // The ghost is drawn as a sibling of the Surface, outside the card's clip(shape).
+    val composerBoxHeightNowPx = with(density) {
+        composerLayoutHeightPx(openHeightDp.toPx(), visualOpen.coerceIn(0f, 1.05f), attachmentLiftPx)
+    }
     Box(modifier = modifier.fillMaxWidth().then(imeTravelModifier)) {
         Surface(
             modifier = Modifier
@@ -1831,20 +1837,10 @@ fun VoiceComposer(
                     // 24 px below its top. It is drawn first so the text and controls keep their own places;
                     // the 270 px block that holds it is the box's own extra height (see the layout above).
                     if (attachments.isNotEmpty() || attachmentRemoval != null || attachmentLiftPx > 0.5f) {
-                        // ROUND 5 ITEM 1/5: the box's CURRENT height, from the same one value as the
-                        // layout above; the strip uses it to start a new thumbnail at the + disc (whose
-                        // centre is 77.5 px above the box's bottom, wherever the box's top is this frame).
-                        val boxHeightNowPx = with(density) {
-                            composerLayoutHeightPx(
-                                openHeightDp.toPx(),
-                                visualOpen.coerceIn(0f, 1.05f),
-                                attachmentLiftPx,
-                            )
-                        }
                         ComposerAttachmentStrip(
                             attachments = attachments,
                             settledIds = settledAttachmentIds,
-                            boxHeightPx = boxHeightNowPx,
+                            boxHeightPx = composerBoxHeightNowPx,
                             removal = attachmentRemoval,
                             onRemove = onRemoveAttachment,
                             onPreview = onPreviewAttachment,
@@ -2315,6 +2311,13 @@ fun VoiceComposer(
                 }
             }
         }
+        // ROUND 11 ITEM 1: the removed thumbnail + its X, drawn OUTSIDE the clipping card so the shrink
+        // stays at its old screen position while the card's top edge descends (last attachment).
+        ComposerAttachmentRemovalGhost(
+            removal = attachmentRemoval,
+            boxHeightPx = composerBoxHeightNowPx,
+            modifier = Modifier.matchParentSize(),
+        )
     }
 }
 
