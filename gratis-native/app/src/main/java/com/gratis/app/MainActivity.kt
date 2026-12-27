@@ -178,7 +178,9 @@ class MainActivity : ComponentActivity() {
                             PreviewDiagBox(
                                 Modifier
                                     .align(Alignment.TopStart)
-                                    .offset(x = 4.dp, y = 112.dp)
+                                    // y = 152 dp: below the video sheet's header on a 2.75 px/dp screen (302 px)
+                                    // AND on the emulator's 2.625 px/dp (398 px), so it never covers the X.
+                                    .offset(x = 4.dp, y = 152.dp)
                             )
                         }
                     }

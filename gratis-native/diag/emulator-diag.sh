@@ -274,9 +274,25 @@ tap_preview_and_observe() { # $1 = flow letter (attached_found must already be y
 
   stop_recording "/sdcard/rec_flow${f}.mp4" "$OUT/flow${f}_rec.mp4" "$f"
 
+  # ROUND 14 step 2 (added after run 52161812411): after the +5 s observation tap the preview's Close (X)
+  # and prove that the one other allowed close works and is LOGGED as X (X_CLICK / CLOSE_REQUEST reason=X /
+  # CLOSE_DONE reason=X) and that the diag box then says state: CLOSED / closed: X.
+  if line=$(python3 "$HELPER" pick "$ui5" --package "$APP_ID" --desc "Close" --quiet 2>/dev/null); then
+    IFS=$'\x1f' read -r x y pkg bounds text desc <<< "$line"
+    adb shell input tap "$x" "$y" >/dev/null 2>&1 || true
+    echo "NOTE tapped the preview's Close (X) at ($x,$y) bounds=$bounds after the +5 s observation; waiting 1.2 s" >> "$actions"
+    sleep 1.2
+    if screencap "$OUT/flow${f}_t_xclose.png"; then echo "NOTE saved flow${f}_t_xclose.png after the X close" >> "$actions"; fi
+    if dump_ui "$OUT/flow${f}_ui_after_xclose.xml"; then echo "NOTE saved flow${f}_ui_after_xclose.xml after the X close" >> "$actions"; fi
+    write_meta "$f" xclose_tapped yes
+  else
+    echo "NOTE no Close (X) node in the +5 s dump; the X was not tapped" >> "$actions"
+    write_meta "$f" xclose_tapped no
+  fi
+
   pid_after=$(app_pid)
   write_meta "$f" pid_after "$pid_after"
-  echo "NOTE pid after the +5 s observation: ${pid_after:-none}" >> "$actions"
+  echo "NOTE pid after the +5 s observation and the X close: ${pid_after:-none}" >> "$actions"
 
   capture_evidence "$f"
   crash_n=$(grep -c . "$OUT/flow${f}_logcat_crash.txt" 2>/dev/null || true)

@@ -746,29 +746,37 @@ fun ChatScreen(
     }
 
     // ROUND 14 (diagnostic build only): `adb shell am start ... --es gratis_diag recorded` attaches the
-    // pushed diag_input.mp4 (getExternalFilesDir, no storage permission) through attachRecordedVideo,
-    // exactly as if the camera had just returned it. The preview is NOT opened here: the test taps the
-    // thumbnail like a person does.
+    // recorded-clip test file through attachRecordedVideo, exactly as if the camera had just returned it.
+    // The clip is the APK's OWN asset (app/src/main/assets/diag_clip.mp4, a 10 s H.264/AAC clip bundled in
+    // this diagnostic build only) copied into filesDir/chat_recordings where the camera writes; a file
+    // pushed to getExternalFilesDir()/diag_input.mp4 is only a fallback because the app could not read a
+    // root-created file in Android/data on the API 33 emulator. The preview is NOT opened here: the test
+    // taps the thumbnail like a person does.
     val diagCommand = VideoPreviewDiag.pendingCommand.value
     LaunchedEffect(diagCommand) {
         val cmd = VideoPreviewDiag.consumeCommand() ?: return@LaunchedEffect
         VideoPreviewDiag.event("DIAG_COMMAND", "executing=$cmd")
         if (cmd == "recorded") {
-            val src = context.getExternalFilesDir(null)?.let { File(it, "diag_input.mp4") }
-            if (src != null && src.isFile && src.length() > 0L) {
-                val dir = File(context.filesDir, "chat_recordings").apply { mkdirs() }
-                val dst = File(dir, "gratis_video_diag_${System.currentTimeMillis()}.mp4")
-                val copied = runCatching {
-                    src.inputStream().use { input -> dst.outputStream().use { output -> input.copyTo(output) } }
-                }.isSuccess
-                if (copied && dst.isFile && dst.length() > 0L) {
-                    VideoPreviewDiag.event("DIAG_COMMAND_ATTACH", "recorded clip at ${dst.name} bytes=${dst.length()}")
-                    attachRecordedVideo(dst)
+            val dir = File(context.filesDir, "chat_recordings").apply { mkdirs() }
+            val dst = File(dir, "gratis_video_diag_${System.currentTimeMillis()}.mp4")
+            var source = "asset diag_clip.mp4"
+            var copied = runCatching {
+                context.assets.open("diag_clip.mp4").use { input -> dst.outputStream().use { output -> input.copyTo(output) } }
+            }.isSuccess && dst.isFile && dst.length() > 0L
+            if (!copied) {
+                val src = context.getExternalFilesDir(null)?.let { File(it, "diag_input.mp4") }
+                if (src != null && src.isFile && src.length() > 0L) {
+                    source = "external files ${src.name}"
+                    copied = runCatching {
+                        src.inputStream().use { input -> dst.outputStream().use { output -> input.copyTo(output) } }
+                    }.isSuccess && dst.isFile && dst.length() > 0L
                 } else {
-                    VideoPreviewDiag.event("DIAG_COMMAND_FAILED", "could not copy diag_input.mp4")
+                    VideoPreviewDiag.event("DIAG_COMMAND_FAILED", "asset diag_clip.mp4 unreadable and diag_input.mp4 missing at ${src?.absolutePath ?: "no external files dir"}")
                 }
-            } else {
-                VideoPreviewDiag.event("DIAG_COMMAND_FAILED", "diag_input.mp4 missing at ${src?.absolutePath ?: "no external files dir"}")
+            }
+            if (copied) {
+                VideoPreviewDiag.event("DIAG_COMMAND_ATTACH", "recorded clip source=$source at ${dst.name} bytes=${dst.length()}")
+                attachRecordedVideo(dst)
             }
         } else {
             VideoPreviewDiag.event("DIAG_COMMAND_FAILED", "unknown command $cmd")

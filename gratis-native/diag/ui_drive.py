@@ -515,6 +515,26 @@ def flow_section(letter, out_dir):
     else:
         L("  (no GratisDiag lines in the captured logcat)")
 
+    # ROUND 14 step 2: the X-close evidence captured after the +5 s observation.
+    xclose_path = os.path.join(out_dir, "flow%s_ui_after_xclose.xml" % letter)
+    if meta.get("xclose_tapped") == "yes" or os.path.exists(xclose_path):
+        xui = analyze_ui5(xclose_path)
+        L("after X close (the driver tapped the preview's Close node after the +5 s observation):")
+        L("  xclose_tapped: %s" % (meta.get("xclose_tapped") or "unknown"))
+        if xui["ok"]:
+            L("  preview_open_after_x: %s" % ("yes" if xui["preview_open"] else "no"))
+            L("  state_closed_seen_after_x: %s" % ("yes" if xui["state_closed"] else "no"))
+            L("  state_open_seen_after_x: %s" % ("yes" if xui["state_open"] else "no"))
+            L("  diag_box_lines_after_x:")
+            for ln in (xui["diag_lines"] or ["(none)"]):
+                L("    " + ln)
+        else:
+            L("  ui_dump_after_x: missing or unreadable (%s)" % (xui["error"] or "missing"))
+        close_lines = [ln for ln in grat if "CLOSE_DONE" in ln or "CLOSE_REQUEST" in ln or "X_CLICK" in ln]
+        L("  close log lines: %d" % len(close_lines))
+        for ln in close_lines[-8:]:
+            L("    " + ln)
+
     crash = [ln for ln in crash_log.splitlines() if ln.strip()]
     L("crash logcat lines: %d" % len(crash))
     if crash:
