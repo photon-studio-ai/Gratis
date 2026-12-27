@@ -11,10 +11,12 @@
 //          caps/joins, no fill, no circle): 50 px at (832,165) and 46 px at (976,165), 130 px targets.
 //          Pinch/double-tap zoom stays clipped inside the image area. Whole preview cross-fades 100 ms
 //          in / 130 ms out; a 60 ms grey press circle precedes the open; the pencil shows "Coming soon".
-//   VIDEO: a page slides up from the bottom in ~200 ms with rounded top corners; header X / name / share;
-//          white ring spinner while loading; centre play/pause circle; "00:00 / 00:25" pill bottom-left;
-//          fullscreen bottom-right; an orange (#DB6B4A) seek bar; "Download" at the bottom. It really
-//          plays (android.widget.VideoView on the saved bytes, in a temp cache file).
+//   VIDEO (ROUND 11 ITEM 4): an in-window, fully opaque sheet from y=126 to y=2400 that slides up and
+//          down in 200 ms; opens PAUSED; the owner's exact px header (X 45 px at 105,231; title 17.6 sp
+//          at y=231; share tray+arrow 50 px at 975,231), video area y 302..2114 contain-fit with black
+//          sides, 175 px play circle at (540,1208), and the time pill / fullscreen / 39 px seek thumb
+//          drawn OVER the video; Download is the 414 x 152 px button at x 333..747, y 2159..2311. It
+//          really plays (android.widget.VideoView on the saved bytes, in a temp cache file).
 //   FILE:  the same page as the video with the text content (or the name and type) and "Download".
 // X or Back closes; video and file slide down in ~100 ms, the image cross-fades out in 130 ms.
 //
@@ -146,6 +148,9 @@ internal val PreviewChromeHiddenKey = SemanticsPropertyKey<Boolean>("PreviewChro
 /** ROUND 10 ITEM 3: the 200 ms chrome fade's current alpha (1 shown .. 0 hidden). */
 internal val PreviewChromeAlphaKey = SemanticsPropertyKey<Float>("PreviewChromeAlpha")
 
+/** ROUND 11 ITEM 4: the video sheet's title / time / Download text size in sp, published for the tests. */
+internal val PreviewTextSizeSpKey = SemanticsPropertyKey<Float>("PreviewTextSizeSp")
+
 /** ROUND 10 geometry, in the owner's 1080 x 2400 px: the image fits the FULL window. */
 private const val IMAGE_PREVIEW_SCREEN_WIDTH_PX = 1080f
 private const val IMAGE_PREVIEW_SCREEN_HEIGHT_PX = 2400f
@@ -276,8 +281,12 @@ internal fun AttachmentPreviewOverlay(
     if (item.kind == ComposerAttachmentKind.IMAGE) {
         // ROUND 8: inline in the activity window, edge to edge, no Dialog and no window animation.
         ImagePreview(item, onDismiss, onOpened, onCloseStart, onChromeHiddenChange)
+    } else if (item.kind == ComposerAttachmentKind.VIDEO) {
+        // ROUND 11 ITEM 4: the video sheet is now an in-window, fully opaque overlay too, so its footer
+        // is never behind a separate Dialog window's frame and the slide has no see-through scrim fade.
+        VideoSheetPreview(item, onDismiss)
     } else {
-        // VIDEO / FILE: locked round-5 behaviour and window. Only the image preview moved out of a Dialog.
+        // FILE: locked round-5 behaviour and window (the only preview still in a Dialog).
         Dialog(
             onDismissRequest = { },
             properties = DialogProperties(
@@ -289,7 +298,7 @@ internal fun AttachmentPreviewOverlay(
         ) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val screenH = if (constraints.maxHeight > 0) constraints.maxHeight.toFloat() else 2400f
-                PagePreview(item, screenH, onDismiss, isVideo = item.kind == ComposerAttachmentKind.VIDEO)
+                PagePreview(item, screenH, onDismiss, isVideo = false)
             }
         }
     }
@@ -599,6 +608,599 @@ private fun PreviewImageShading(modifier: Modifier = Modifier) {
         )
         drawRect(color = bottom58, topLeft = Offset(0f, 2350f), size = Size(w, 50f))
     }
+}
+
+// ---- ROUND 11 ITEM 4: THE VIDEO SHEET -------------------------------------------------------------
+//
+// The owner's measurements on the 1080 x 2400 screen (px):
+//   sheet top y=126; header ends y=302 (176 px tall);
+//   X centre (105, 231), 45 px; title centre y=231, 1.1x the old 16 sp (17.6 sp);
+//   share tray + up arrow, 50 px, centre (975, 231);
+//   video area y 302..2114, contain-fit, black sides;
+//   play/pause circle 175 px, centre (540, 1208) = the centre of the video area;
+//   OVER the video: time pill text left x=78, centre y=1916, 1.3x the old 13 sp (16.9 sp);
+//   fullscreen centre (980, 1916), 50 px; seek thumb 39 px, centre y=2048, track x 30..1041, thumb
+//   starts at x=44; footer y 2114..2400: Download button x 333..747, y 2159..2311 (NOT full width),
+//   download arrow icon + "Download", 1.08x the old 16 sp (17.28 sp).
+// Opens PAUSED (no autoplay); slides up and down in 200 ms; the sheet is fully opaque (no alpha scrim).
+// Every glyph is our own drawing; the full-screen button keeps its four rounded corner brackets.
+private const val VIDEO_SHEET_TOP_PX = 126f
+private const val VIDEO_SCREEN_HEIGHT_PX = 2400f
+private const val VIDEO_HEADER_BOTTOM_PX = 302f
+private const val VIDEO_AREA_BOTTOM_PX = 2114f
+private const val VIDEO_PAGE_TOP_RADIUS_PX = 100f
+private const val VIDEO_X_CENTRE_X_PX = 105f
+private const val VIDEO_X_GLYPH_PX = 45f
+private const val VIDEO_TITLE_CENTRE_Y_PX = 231f
+private const val VIDEO_TITLE_SIZE_SP = 17.6f
+private const val VIDEO_SHARE_CENTRE_X_PX = 975f
+private const val VIDEO_SHARE_GLYPH_PX = 50f
+private const val VIDEO_PLAY_SIZE_PX = 175f
+private const val VIDEO_PLAY_GLYPH_PX = 70f
+private const val VIDEO_TIME_TEXT_LEFT_PX = 78f
+private const val VIDEO_TIME_PILL_LEFT_PX = 54f
+private const val VIDEO_TIME_PILL_HEIGHT_PX = 84f
+private const val VIDEO_TIME_CENTRE_Y_PX = 1916f
+private const val VIDEO_TIME_SIZE_SP = 16.9f
+private const val VIDEO_FULLSCREEN_CENTRE_X_PX = 980f
+private const val VIDEO_FULLSCREEN_CENTRE_Y_PX = 1916f
+private const val VIDEO_FULLSCREEN_GLYPH_PX = 50f
+private const val VIDEO_SEEK_TRACK_LEFT_PX = 30f
+private const val VIDEO_SEEK_TRACK_RIGHT_PX = 1041f
+private const val VIDEO_SEEK_CENTRE_Y_PX = 2048f
+private const val VIDEO_SEEK_THUMB_PX = 39f
+private const val VIDEO_SEEK_THUMB_START_PX = 44f
+private const val VIDEO_SEEK_TOUCH_HEIGHT_PX = 132f
+private const val VIDEO_DOWNLOAD_LEFT_PX = 333f
+private const val VIDEO_DOWNLOAD_TOP_PX = 2159f
+private const val VIDEO_DOWNLOAD_WIDTH_PX = 414f
+private const val VIDEO_DOWNLOAD_HEIGHT_PX = 152f
+private const val VIDEO_DOWNLOAD_TEXT_SP = 17.28f
+private const val VIDEO_DOWNLOAD_ICON_PX = 40f
+
+/**
+ * ROUND 11 ITEM 4: the video preview. A fully opaque sheet from y=126 to y=2400 that slides up on open
+ * (200 ms) and down on close (200 ms, X or Back), in the activity's own window (no Dialog, no scrim
+ * alpha). The player OPENS PAUSED: onPrepared never calls start() unless the owner already tapped play.
+ */
+@Composable
+private fun VideoSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val slide = remember { Animatable(1f) } // 1 = fully below the screen, 0 = at y=126
+    var closing by remember { mutableStateOf(false) }
+    var fullscreen by remember { mutableStateOf(false) }
+
+    // ---- the player (opens paused) ----
+    var prepared by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    var playing by remember { mutableStateOf(false) }
+    var positionMs by remember { mutableStateOf(0L) }
+    var durationMs by remember { mutableStateOf(item.durationMs ?: 0L) }
+    var player by remember { mutableStateOf<VideoView?>(null) }
+    val videoFile = remember(item.id) {
+        item.bytes?.let { bytes ->
+            runCatching {
+                File(context.cacheDir, "preview_${item.id}.mp4").also { it.writeBytes(bytes) }
+            }.getOrNull()
+        }
+    }
+    DisposableEffect(item.id) {
+        onDispose {
+            runCatching { player?.stopPlayback() }
+            if (videoFile != null) runCatching { videoFile.delete() }
+        }
+    }
+    // Poll the real player's position while it plays (the only source of the time label / seek bar).
+    LaunchedEffect(playing) {
+        while (playing) {
+            runCatching { player?.currentPosition?.toLong()?.let { if (it >= 0) positionMs = it } }
+            delay(100)
+        }
+    }
+    fun togglePlay() {
+        if (prepared) {
+            playing = !playing
+            runCatching { if (playing) player?.start() else player?.pause() }
+        } else {
+            // Not ready yet (e.g. a test sandbox with no decoder): the button still reflects a state.
+            playing = !playing
+        }
+    }
+    fun seekTo(ms: Long) {
+        positionMs = ms.coerceIn(0L, if (durationMs > 0) durationMs else Long.MAX_VALUE)
+        runCatching { player?.seekTo(positionMs.toInt()) }
+    }
+
+    // Download: the system "save a copy" picker (no storage permission), then write the bytes.
+    val downloadLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(item.bytes ?: ByteArray(0))
+                }
+            }
+        }
+    }
+    fun download() {
+        if (item.bytes == null) return
+        runCatching { downloadLauncher.launch(item.name.ifBlank { "attachment" }) }
+    }
+    fun share() {
+        val bytes = item.bytes ?: return
+        runCatching {
+            val ext = item.name.substringAfterLast('.', "bin").take(8).ifBlank { "bin" }
+            val file = File(context.cacheDir, "share_${item.id}.$ext")
+            file.writeBytes(bytes)
+            val uri: Uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = item.mimeType.ifBlank { "*" + "/" + "*" }
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(send, "Share"))
+        }
+    }
+
+    fun close() {
+        if (closing) return
+        closing = true
+        scope.launch {
+            slide.animateTo(1f, tween(200, easing = FastOutSlowInEasing))
+            onDismiss()
+        }
+    }
+    BackHandler { close() }
+    LaunchedEffect(Unit) { slide.animateTo(0f, tween(200, easing = FastOutSlowInEasing)) }
+
+    val sheetTopPx = if (fullscreen) 0f else VIDEO_SHEET_TOP_PX
+    val sheetHeightPx = VIDEO_SCREEN_HEIGHT_PX - sheetTopPx
+    val videoTopLocalPx = if (fullscreen) 0f else VIDEO_HEADER_BOTTOM_PX - sheetTopPx
+    val videoBottomLocalPx = VIDEO_AREA_BOTTOM_PX - sheetTopPx
+    val videoHeightPx = videoBottomLocalPx - videoTopLocalPx
+    val timeCentreLocalPx = VIDEO_TIME_CENTRE_Y_PX - sheetTopPx
+    val fullscreenCentreLocalPx = VIDEO_FULLSCREEN_CENTRE_Y_PX - sheetTopPx
+    val downloadTopLocalPx = VIDEO_DOWNLOAD_TOP_PX - sheetTopPx
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            // ROUND 11 ITEM 4: FULLY OPAQUE. The root is solid black and the sheet is solid #181818;
+            // nothing fades its alpha, so the chat never shows through while the sheet slides.
+            .background(Color.Black)
+            // Taps never reach the chat behind (the buttons are children and take their own taps).
+            .pointerInput(Unit) { detectTapGestures { } }
+            .testTag("preview_overlay")
+    ) {
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(previewDp(sheetHeightPx))
+                .offset { IntOffset(0, (slide.value * sheetHeightPx).roundToInt()) }
+                .clip(
+                    if (fullscreen) RoundedCornerShape(0.dp)
+                    else RoundedCornerShape(
+                        topStart = previewDp(VIDEO_PAGE_TOP_RADIUS_PX),
+                        topEnd = previewDp(VIDEO_PAGE_TOP_RADIUS_PX),
+                    )
+                )
+                .background(PreviewPageFill)
+                .testTag("preview_video_page")
+        ) {
+            // ---- HEADER: sheet y 0..176 (screen 126..302) -------------------------------------
+            if (!fullscreen) {
+                VideoSheetHeader(
+                    item = item,
+                    sheetTopPx = sheetTopPx,
+                    onClose = { close() },
+                    onShare = { share() },
+                )
+            }
+
+            // ---- VIDEO AREA: sheet y 176..1988 (screen 302..2114), contain-fit, black sides -----
+            Box(
+                Modifier
+                    .offset(y = previewDp(videoTopLocalPx))
+                    .fillMaxWidth()
+                    .height(previewDp(videoHeightPx))
+                    .background(Color.Black)
+                    .testTag("preview_video_area"),
+                contentAlignment = Alignment.Center,
+            ) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { ctx ->
+                        VideoView(ctx).apply {
+                            setOnPreparedListener { mp ->
+                                prepared = true
+                                failed = false
+                                if (mp.duration > 0) durationMs = mp.duration.toLong()
+                                runCatching { this@apply.seekTo(0) }
+                                // ROUND 11 ITEM 4: OPEN PAUSED - do NOT start here. Only if the owner
+                                // already tapped the play button while the video was preparing do we
+                                // start it. Otherwise the first frame waits with the play button shown.
+                                if (playing) runCatching { start() }
+                            }
+                            setOnCompletionListener {
+                                playing = false
+                                positionMs = if (durationMs > 0) durationMs else positionMs
+                            }
+                            setOnErrorListener { _, _, _ ->
+                                failed = true
+                                prepared = true
+                                playing = false
+                                true
+                            }
+                        }
+                    },
+                    update = { vv ->
+                        player = vv
+                        val file = videoFile
+                        if (file != null && vv.tag != file.absolutePath) {
+                            vv.tag = file.absolutePath
+                            runCatching { vv.setVideoPath(file.absolutePath) }
+                        }
+                    },
+                )
+                if (!prepared && !failed) {
+                    PreviewRingSpinner(Modifier.size(previewDp(96f)).testTag("preview_spinner"))
+                } else if (failed) {
+                    Text(
+                        "This video cannot be played here.",
+                        color = PreviewInk,
+                        fontFamily = InterTight,
+                        fontSize = 14.sp,
+                        modifier = Modifier.testTag("preview_video_error"),
+                    )
+                }
+                // The centre play/pause circle: 175 px, centred on the video area (540, 1208 on the
+                // owner's screen in the open sheet). Paused at open.
+                Box(
+                    modifier = Modifier
+                        .size(previewDp(VIDEO_PLAY_SIZE_PX))
+                        .clip(CircleShape)
+                        .background(Color(0xB3000000))
+                        .pointerInput(playing) { detectTapGestures { togglePlay() } }
+                        .semantics { this[PreviewPlayingKey] = playing }
+                        .testTag("preview_play"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Canvas(Modifier.size(previewDp(VIDEO_PLAY_GLYPH_PX))) {
+                        val w = size.width
+                        if (playing) {
+                            val barW = w * 0.26f
+                            val barH = w * 0.86f
+                            drawRoundRect(
+                                color = PreviewInk,
+                                topLeft = Offset(w * 0.14f, w * 0.07f),
+                                size = Size(barW, barH),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(barW * 0.25f),
+                            )
+                            drawRoundRect(
+                                color = PreviewInk,
+                                topLeft = Offset(w * 0.60f, w * 0.07f),
+                                size = Size(barW, barH),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(barW * 0.25f),
+                            )
+                        } else {
+                            val path = Path().apply {
+                                moveTo(w * 0.22f, w * 0.08f)
+                                lineTo(w * 0.86f, w * 0.50f)
+                                lineTo(w * 0.22f, w * 0.92f)
+                                close()
+                            }
+                            drawPath(path, PreviewInk)
+                        }
+                    }
+                }
+            }
+
+            // ---- TIME PILL: text left x=78, centre y=1916 (OVER the video) ---------------------
+            Box(
+                Modifier
+                    .offset(
+                        x = previewDp(VIDEO_TIME_PILL_LEFT_PX),
+                        y = previewDp(timeCentreLocalPx - VIDEO_TIME_PILL_HEIGHT_PX / 2f),
+                    )
+                    .height(previewDp(VIDEO_TIME_PILL_HEIGHT_PX))
+                    .clip(RoundedCornerShape(50))
+                    .background(PreviewChip)
+                    .padding(horizontal = previewDp(24f))
+                    .testTag("preview_time"),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(
+                    "${formatClock(positionMs)} / ${formatTotal(durationMs, item.durationLabel)}",
+                    color = PreviewInk,
+                    fontFamily = InterTight,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = VIDEO_TIME_SIZE_SP.sp,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .semantics { this[PreviewTextSizeSpKey] = VIDEO_TIME_SIZE_SP }
+                        .testTag("preview_time_text"),
+                )
+            }
+
+            // ---- FULL SCREEN: centre (980, 1916), 50 px (OVER the video) ----------------------
+            ImageHeaderIconButton(
+                tag = "preview_fullscreen",
+                glyphTag = "video_fullscreen_glyph",
+                description = if (fullscreen) "Exit full screen" else "Full screen",
+                centerX = VIDEO_FULLSCREEN_CENTRE_X_PX,
+                centerY = fullscreenCentreLocalPx,
+                glyphPx = VIDEO_FULLSCREEN_GLYPH_PX,
+                onClick = { fullscreen = !fullscreen },
+                drawGlyph = { tint, px -> drawFullscreenVector(tint, px) },
+            )
+
+            // ---- SEEK: track x 30..1041, centre y=2048; thumb 39 px, starts at x=44 ------------
+            VideoSheetSeek(
+                positionMs = positionMs,
+                durationMs = durationMs,
+                sheetTopPx = sheetTopPx,
+                onSeek = { seekTo(it) },
+            )
+
+            // ---- FOOTER Download: x 333..747, y 2159..2311 (NOT full width) --------------------
+            val hasBytes = item.bytes != null
+            Box(
+                Modifier
+                    .offset(
+                        x = previewDp(VIDEO_DOWNLOAD_LEFT_PX),
+                        y = previewDp(downloadTopLocalPx),
+                    )
+                    .size(
+                        width = previewDp(VIDEO_DOWNLOAD_WIDTH_PX),
+                        height = previewDp(VIDEO_DOWNLOAD_HEIGHT_PX),
+                    )
+                    .clip(RoundedCornerShape(50))
+                    .background(if (hasBytes) Color(0xFF2A2A2A) else Color(0xFF222222))
+                    .pointerInput(item.bytes) {
+                        if (hasBytes) detectTapGestures { download() }
+                    }
+                    .testTag("preview_download"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Canvas(
+                        Modifier
+                            .size(previewDp(VIDEO_DOWNLOAD_ICON_PX))
+                            .testTag("preview_download_icon")
+                    ) {
+                        drawDownloadVector(if (hasBytes) PreviewInk else PreviewMuted, VIDEO_DOWNLOAD_ICON_PX)
+                    }
+                    Spacer(Modifier.width(previewDp(16f)))
+                    Text(
+                        "Download",
+                        color = if (hasBytes) PreviewInk else PreviewMuted,
+                        fontFamily = InterTight,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = VIDEO_DOWNLOAD_TEXT_SP.sp,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .semantics { this[PreviewTextSizeSpKey] = VIDEO_DOWNLOAD_TEXT_SP }
+                            .testTag("preview_download_text"),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * ROUND 11 ITEM 4: the video sheet's header (sheet y 0..176; screen 126..302). X 45 px at (105,231),
+ * title 17.6 sp centred at y=231, share 50 px at (975,231). All positions are relative to the sheet's
+ * top-left, so y values are screen y minus the sheet's top (126 when not fullscreen).
+ */
+@Composable
+private fun VideoSheetHeader(
+    item: PreviewAttachment,
+    sheetTopPx: Float,
+    onClose: () -> Unit,
+    onShare: () -> Unit,
+) {
+    val centreY = VIDEO_TITLE_CENTRE_Y_PX - sheetTopPx
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(previewDp(VIDEO_HEADER_BOTTOM_PX - sheetTopPx))
+            .testTag("preview_video_header")
+    ) {
+        // Title centred at x=540, its line centred at screen y=231.
+        Box(
+            Modifier
+                .offset(x = previewDp(180f), y = previewDp(centreY - 45f))
+                .width(previewDp(720f))
+                .height(previewDp(90f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                item.name,
+                color = PreviewInk,
+                fontFamily = InterTight,
+                fontWeight = FontWeight.Medium,
+                fontSize = VIDEO_TITLE_SIZE_SP.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .semantics { this[PreviewTextSizeSpKey] = VIDEO_TITLE_SIZE_SP }
+                    .testTag("preview_name"),
+            )
+        }
+        ImageHeaderIconButton(
+            tag = "preview_close",
+            glyphTag = "preview_close_glyph",
+            description = "Close",
+            centerX = VIDEO_X_CENTRE_X_PX,
+            centerY = centreY,
+            glyphPx = VIDEO_X_GLYPH_PX,
+            onClick = onClose,
+            drawGlyph = { tint, px -> drawXVector(tint, px) },
+        )
+        ImageHeaderIconButton(
+            tag = "preview_share",
+            glyphTag = "preview_share_glyph",
+            description = "Share",
+            centerX = VIDEO_SHARE_CENTRE_X_PX,
+            centerY = centreY,
+            glyphPx = VIDEO_SHARE_GLYPH_PX,
+            onClick = onShare,
+            drawGlyph = { tint, px -> drawShareVector(tint, px) },
+        )
+    }
+}
+
+/**
+ * ROUND 11 ITEM 4: the seek bar drawn OVER the video. Track x 30..1041 at screen y=2048; thumb 39 px,
+ * centre y=2048, its LEFT edge starting at x=44 at 0 % and ending symmetrically (right edge 14 px inside
+ * the track's right end, x=1027) at 100 %.
+ * Tap or drag anywhere in the 132 px tall touch strip (its bottom is the footer top, y=2114).
+ */
+@Composable
+private fun VideoSheetSeek(
+    positionMs: Long,
+    durationMs: Long,
+    sheetTopPx: Float,
+    onSeek: (Long) -> Unit,
+) {
+    val total = if (durationMs > 0) durationMs else 1L
+    val fraction = (positionMs.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+    val trackSpan = VIDEO_SEEK_TRACK_RIGHT_PX - VIDEO_SEEK_TRACK_LEFT_PX
+    // ROUND 11 ITEM 4: "thumb starts at x=44" is the thumb's LEFT edge at 0 % (the track starts at 30,
+    // so the thumb begins 14 px inside it). Symmetric at the far end: the thumb's RIGHT edge is 14 px
+    // inside the track's right end (1041 - 14 = 1027), so its left edge is 988 and its 39 px centre
+    // travels 63.5 .. 1007.5.
+    val thumbLeftStart = VIDEO_SEEK_THUMB_START_PX
+    val thumbLeftEnd = VIDEO_SEEK_TRACK_RIGHT_PX -
+        (VIDEO_SEEK_THUMB_START_PX - VIDEO_SEEK_TRACK_LEFT_PX) - VIDEO_SEEK_THUMB_PX
+    val thumbLeft = thumbLeftStart + fraction * (thumbLeftEnd - thumbLeftStart)
+    val thumbCentre = thumbLeft + VIDEO_SEEK_THUMB_PX / 2f
+    val centreLocal = VIDEO_SEEK_CENTRE_Y_PX - sheetTopPx
+    val touchTopLocal = centreLocal - VIDEO_SEEK_TOUCH_HEIGHT_PX / 2f
+    fun toMs(x: Float): Long {
+        val f = ((x - VIDEO_SEEK_TRACK_LEFT_PX) / trackSpan).coerceIn(0f, 1f)
+        return (f * total).toLong()
+    }
+    Box(
+        Modifier
+            .offset(y = previewDp(touchTopLocal))
+            .fillMaxWidth()
+            .height(previewDp(VIDEO_SEEK_TOUCH_HEIGHT_PX))
+            .pointerInput(durationMs) {
+                detectDragGestures(
+                    onDragStart = { offset -> onSeek(toMs(offset.x)) },
+                    onDrag = { change, _ ->
+                        change.consume()
+                        onSeek(toMs(change.position.x))
+                    },
+                )
+            }
+            .pointerInput(durationMs) {
+                detectTapGestures { offset -> onSeek(toMs(offset.x)) }
+            }
+            .testTag("preview_seek")
+    ) {
+        Canvas(
+            Modifier
+                .offset(
+                    x = previewDp(VIDEO_SEEK_TRACK_LEFT_PX),
+                    y = previewDp(centreLocal - touchTopLocal - 4f),
+                )
+                .width(previewDp(trackSpan))
+                .height(previewDp(8f))
+                .testTag("preview_seek_track")
+        ) {
+            val h = size.height
+            drawRoundRect(
+                color = PreviewTrackRest,
+                topLeft = Offset.Zero,
+                size = Size(size.width, h),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(h / 2f),
+            )
+            val playedPx = (thumbCentre - VIDEO_SEEK_TRACK_LEFT_PX).coerceIn(0f, size.width)
+            if (playedPx > 0f) {
+                drawRoundRect(
+                    color = PreviewOrange,
+                    topLeft = Offset.Zero,
+                    size = Size(playedPx.coerceAtLeast(h), h),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(h / 2f),
+                )
+            }
+        }
+        Box(
+            Modifier
+                .offset(
+                    x = previewDp(thumbLeft),
+                    y = previewDp(centreLocal - touchTopLocal - VIDEO_SEEK_THUMB_PX / 2f),
+                )
+                .size(previewDp(VIDEO_SEEK_THUMB_PX))
+                .clip(CircleShape)
+                .background(PreviewOrange)
+                .testTag("preview_seek_thumb")
+        )
+    }
+}
+
+/**
+ * ROUND 11 ITEM 4: the share glyph - an open tray with an up arrow, visible 50 x 50 px (5 px stroke,
+ * round caps/joins), drawn by us. The centre lines sit 2.5 px in from the 50 px box edge so the visible
+ * ink touches all four edges.
+ */
+private fun DrawScope.drawShareVector(tint: Color, glyphPx: Float) {
+    val s = glyphPx / 50f
+    val stroke = 5f * s
+    val tray = Path().apply {
+        moveTo(2.5f * s, 30f * s)
+        lineTo(2.5f * s, 44f * s)
+        quadraticBezierTo(2.5f * s, 47.5f * s, 6f * s, 47.5f * s)
+        lineTo(44f * s, 47.5f * s)
+        quadraticBezierTo(47.5f * s, 47.5f * s, 47.5f * s, 44f * s)
+        lineTo(47.5f * s, 30f * s)
+    }
+    drawPath(tray, tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    drawLine(tint, Offset(25f * s, 40f * s), Offset(25f * s, 2.5f * s), strokeWidth = stroke, cap = StrokeCap.Round)
+    drawLine(tint, Offset(12.5f * s, 15f * s), Offset(25f * s, 2.5f * s), strokeWidth = stroke, cap = StrokeCap.Round)
+    drawLine(tint, Offset(37.5f * s, 15f * s), Offset(25f * s, 2.5f * s), strokeWidth = stroke, cap = StrokeCap.Round)
+}
+
+/** ROUND 11 ITEM 4: the full-screen glyph - four rounded corner brackets, visible 50 x 50 px. */
+private fun DrawScope.drawFullscreenVector(tint: Color, glyphPx: Float) {
+    val s = glyphPx / 50f
+    val stroke = 5f * s
+    val a = 2.5f * s
+    val b = 47.5f * s
+    val arm = 14f * s
+    drawLine(tint, Offset(a, a), Offset(a + arm, a), strokeWidth = stroke, cap = StrokeCap.Round)
+    drawLine(tint, Offset(a, a), Offset(a, a + arm), strokeWidth = stroke, cap = StrokeCap.Round)
+    drawLine(tint, Offset(b, a), Offset(b - arm, a), strokeWidth = stroke, cap = StrokeCap.Round)
+    drawLine(tint, Offset(b, a), Offset(b, a + arm), strokeWidth = stroke, cap = StrokeCap.Round)
+    drawLine(tint, Offset(a, b), Offset(a + arm, b), strokeWidth = stroke, cap = StrokeCap.Round)
+    drawLine(tint, Offset(a, b), Offset(a, b - arm), strokeWidth = stroke, cap = StrokeCap.Round)
+    drawLine(tint, Offset(b, b), Offset(b - arm, b), strokeWidth = stroke, cap = StrokeCap.Round)
+    drawLine(tint, Offset(b, b), Offset(b, b - arm), strokeWidth = stroke, cap = StrokeCap.Round)
+}
+
+/** ROUND 11 ITEM 4: the Download glyph - a down arrow into a tray, visible 40 x 40 px (4 px stroke). */
+private fun DrawScope.drawDownloadVector(tint: Color, glyphPx: Float) {
+    val s = glyphPx / 40f
+    val stroke = 4f * s
+    val tray = Path().apply {
+        moveTo(2f * s, 22f * s)
+        lineTo(2f * s, 35f * s)
+        quadraticBezierTo(2f * s, 38f * s, 5f * s, 38f * s)
+        lineTo(35f * s, 38f * s)
+        quadraticBezierTo(38f * s, 38f * s, 38f * s, 35f * s)
+        lineTo(38f * s, 22f * s)
+    }
+    drawPath(tray, tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    drawLine(tint, Offset(20f * s, 2f * s), Offset(20f * s, 32f * s), strokeWidth = stroke, cap = StrokeCap.Round)
+    drawLine(tint, Offset(11f * s, 23f * s), Offset(20f * s, 32f * s), strokeWidth = stroke, cap = StrokeCap.Round)
+    drawLine(tint, Offset(29f * s, 23f * s), Offset(20f * s, 32f * s), strokeWidth = stroke, cap = StrokeCap.Round)
 }
 
 // ---- VIDEO / FILE PAGE -----------------------------------------------------------------------------

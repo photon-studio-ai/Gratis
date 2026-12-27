@@ -4,9 +4,10 @@
 // harness removes the overlay when onDismiss fires, exactly as ChatScreen does.
 //   IMAGE: full-screen black cross-fade-in 100 ms (whole preview), name top-left, pencil + X top-right,
 //          "Coming soon" from the pencil, pinch/double-tap zoom (round 6; was 200 ms in round 5).
-//   VIDEO: page slides up ~200 ms, header X / name / share, play/pause + time pill ("00:00 / 00:25") +
-//          fullscreen + orange seek + Download; X/Back closes with a ~100 ms slide-down.
-//   FILE:  the same page with the text content (or the name and type) and Download.
+//   VIDEO (ROUND 11 ITEM 4): an in-window, fully opaque sheet from y=126 to y=2400 that slides up and
+//          down in 200 ms, opens PAUSED; header X / name / share; play/pause + time pill
+//          ("00:00 / 00:25") + fullscreen + orange seek over the video; Download at x 333..747.
+//   FILE:  the locked round-5 page with the text content (or the name and type) and Download.
 package com.gratis.app
 
 import android.content.Context
@@ -118,6 +119,10 @@ class AttachmentPreviewTest {
     private fun boundsPx(tag: String) =
         compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
 
+    private fun assertNear(what: String, expected: Float, actual: Float, tolerance: Float) {
+        assertEquals("$what: expected $expected, measured $actual", expected, actual, tolerance)
+    }
+
     @Test
     fun anImagePreviewOpensWithItsChromeShowsComingSoonAndCloses() {
         dismissed = 0
@@ -203,8 +208,9 @@ class AttachmentPreviewTest {
         assertTrue("the time pill must exist", timeTexts.isNotEmpty())
         compose.onNodeWithText("00:00 / 00:25", useUnmergedTree = true).assertExists()
 
-        // Play/pause toggles the button's published state.
+        // ROUND 11 ITEM 4: the video OPENS PAUSED; the play button is what starts it.
         val before = compose.onNodeWithTag("preview_play", useUnmergedTree = true).fetchSemanticsNode().config[PreviewPlayingKey]
+        assertTrue("the video must open paused (no autoplay)", !before)
         compose.onNodeWithTag("preview_play", useUnmergedTree = true).performClick()
         compose.waitForIdle()
         // autoAdvance is off in this test: let the click's state change land on the next frame.
@@ -213,7 +219,7 @@ class AttachmentPreviewTest {
         val after = compose.onNodeWithTag("preview_play", useUnmergedTree = true).fetchSemanticsNode().config[PreviewPlayingKey]
         assertTrue("the play/pause button must toggle (before $before, after $after)", before != after)
 
-        // X closes with the ~100 ms slide-down.
+        // X closes with the 200 ms slide-down.
         compose.onNodeWithTag("preview_close", useUnmergedTree = true).performClick()
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(400)
@@ -223,30 +229,35 @@ class AttachmentPreviewTest {
     }
 
     @Test
-    fun theVideoPageSlidesUpInAbout200MsAndDownInAbout100Ms() {
+    fun theVideoSheetSlidesUpAndDownIn200Ms() {
         dismissed = 0
         compose.mainClock.autoAdvance = false
         render(videoItem())
         compose.waitForIdle()
-        // A bottom-anchored page of height 2340 px (60 px gap at the top): at the start its top is at the
-        // screen bottom (2400); it slides to 60 px over 200 ms.
+        // ROUND 11 ITEM 4: a bottom-anchored sheet of height 2274 px (top y=126): at the start its top
+        // is at the screen bottom (2400); it slides to 126 over 200 ms (no see-through fade).
         val top0 = boundsPx("preview_video_page").top
-        assertTrue("the video page starts at/below the screen bottom (top $top0)", top0 >= 2390f)
+        assertTrue("the video sheet starts at/below the screen bottom (top $top0)", top0 >= 2388f)
         compose.mainClock.advanceTimeBy(96)
         compose.waitForIdle()
         val mid = boundsPx("preview_video_page").top
-        assertTrue("the page is sliding up at ~100 ms (top $mid)", mid > 70f && mid < 2300f)
+        assertTrue("the sheet is sliding up at ~100 ms (top $mid)", mid > 130f && mid < 2300f)
         compose.mainClock.advanceTimeBy(160)
         compose.waitForIdle()
         val end = boundsPx("preview_video_page").top
-        assertTrue("the page settles at 60 px from the top (top $end)", end in 55f..70f)
+        assertNear("the sheet settles at y=126 after 200 ms", 126f, end, 2f)
 
-        // Close: the page slides fully down in ~100 ms and onDismiss fires after it.
+        // Close: the sheet slides fully down in 200 ms and onDismiss fires after it.
         compose.onNodeWithTag("preview_close", useUnmergedTree = true).performClick()
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(160)
         compose.waitForIdle()
-        assertEquals("the video preview must be dismissed after its slide-down", 1, dismissed)
+        assertTrue("at 160 ms the sheet is still sliding down", exists("preview_video_page"))
+        assertEquals("the preview must not be dismissed before its 200 ms slide", 0, dismissed)
+        compose.mainClock.advanceTimeBy(120)
+        compose.waitForIdle()
+        assertEquals("the video preview must be dismissed after its 200 ms slide-down", 1, dismissed)
+        assertTrue("the overlay must be gone", !exists("preview_overlay"))
     }
 
     @Test
