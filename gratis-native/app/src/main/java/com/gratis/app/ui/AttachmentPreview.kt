@@ -778,8 +778,36 @@ private fun VideoSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
             onDismiss()
         }
     }
-    BackHandler { close() }
-    LaunchedEffect(Unit) { slide.animateTo(0f, tween(200, easing = FastOutSlowInEasing)) }
+    // ROUND 13 (owner, 2026-12-27): THE PREVIEW STAYS OPEN UNTIL THE OWNER CLOSES IT.
+    //
+    // THE BUG the owner recorded: tapping a video thumbnail showed the overlay's opaque BLACK window (no
+    // header, no video, no controls) for about 0.3 s and then went back to the chat. Measured from his own
+    // screen recording at 30 fps: 9-10 black frames, the sheet's own header band y=126..302 pure black
+    // instead of the sheet's #181818 - the sheet was still fully translated off-screen (`slide = 1f`) when
+    // the close ran, and it was dismissed without a single tap (see ROUND13_CAUSE_LOG.md).
+    //
+    // The ONLY two close paths are the X button and `BackHandler`. A close that runs while `slide` is
+    // still 1f animates "1f -> 1f" for its full 200 ms and then dismisses - which, with the ~100 ms it took
+    // the first frame to appear, is exactly the ~300 ms the owner measured.
+    //
+    // So back is now CONSUMED (not forwarded, not allowed to finish the activity) while the sheet is still
+    // sliding in or already closing; only a settled, on-screen sheet closes on Back. The X still works at
+    // any time. And the open effect's `finally` lands the sheet if it was cancelled, so the opaque black
+    // window can never be the leftover state.
+    BackHandler {
+        // SWALLOW every back that arrives while the sheet is opening (the 200 ms slide) or closing: a
+        // stray back in those first frames must never close a preview the owner has not seen yet, and must
+        // never fall through to the activity and close the whole app.
+        if (!closing && slide.value <= 0.02f) close()
+    }
+    LaunchedEffect(Unit) {
+        try {
+            slide.animateTo(0f, tween(200, easing = FastOutSlowInEasing))
+        } finally {
+            // A cancelled open must not leave the black window up: land the sheet immediately.
+            if (!closing && slide.value > 0.02f) slide.snapTo(0f)
+        }
+    }
 
     val sheetTopPx = if (fullscreen) 0f else VIDEO_SHEET_TOP_PX
     val sheetHeightPx = VIDEO_SCREEN_HEIGHT_PX - sheetTopPx
@@ -893,8 +921,10 @@ private fun VideoSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
                 if (!prepared && !failed) {
                     PreviewRingSpinner(Modifier.size(previewDp(96f)).testTag("preview_spinner"))
                 } else if (failed) {
+                    // ROUND 13: a video that cannot load NEVER closes the preview. The header, the X, the
+                    // score controls and this line stay until the owner closes it.
                     Text(
-                        if (sourceMissing) "Video no longer available" else "This video cannot be played here.",
+                        if (sourceMissing) "Video no longer available" else "Can't play this video",
                         color = PreviewInk,
                         fontFamily = InterTight,
                         fontSize = 14.sp,
