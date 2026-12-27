@@ -1843,14 +1843,24 @@ fun VoiceComposer(
                     // 24 px below its top. It is drawn first so the text and controls keep their own places;
                     // the 270 px block that holds it is the box's own extra height (see the layout above).
                     if (attachments.isNotEmpty() || attachmentRemoval != null || attachmentLiftPx > 0.5f) {
+                        // ROUND 12 ITEM 3: THE THUMBNAIL ROW IS HARD-CLIPPED TO THE BAND ABOVE THE TEXT
+                        // ROW. The row's bottom is the text row's top inset plus the live attachment
+                        // lift, so it grows UPWARD with the card. Before this, a new tile at cardTop + 22
+                        // painted over the text row, the "+" and "Ask Gratis" while the card was still
+                        // short. Now no tile, spinner or X can ever be drawn outside the row, at any
+                        // frame of the composer height animation.
+                        val stripBandHeightPx = with(density) { COMPOSER_TEXT_TOP_PAD_DP.dp.toPx() } +
+                            attachmentLiftPx.coerceAtLeast(0f)
                         ComposerAttachmentStrip(
                             attachments = attachments,
                             removal = attachmentRemoval,
                             onRemove = onRemoveAttachment,
                             onPreview = onPreviewAttachment,
-                            // The strip fills the card (under the text row and the buttons), so the flight
-                            // from the + is never clipped at the row's edge.
-                            modifier = Modifier.align(Alignment.TopStart),
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .fillMaxWidth()
+                                .height(with(density) { stripBandHeightPx.toDp() })
+                                .clipToBounds(),
                         )
                     }
                     Box(

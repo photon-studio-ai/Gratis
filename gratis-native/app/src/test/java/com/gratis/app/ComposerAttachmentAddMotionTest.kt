@@ -45,6 +45,13 @@ private var addMotionShot = 0
  * card's left, top 22 from the card's top) and has no scale/offset entrance at all. It moves only with
  * the composer card as the card grows upward over 150 ms. Its X is there at once (no fade-in).
  *
+ * ROUND 12 ITEM 3 (owner, 2026-12-27): THE RECORDING. A tile placed at cardTop + 22 while the card was
+ * still short painted over the text row, the "+" and "Ask Gratis". The strip is now HARD-CLIPPED to the band
+ * above the text row (its bottom is the text row's own top). The tile therefore shows as a clipped sliver at
+ * the row's top and is revealed as the row grows upward; its X is clipped with it. The assertions below
+ * read the TEXT ROW's real top from `composer_text_row` and prove that no tile pixel (and no X pixel) ever
+ * appears below it, and none above the card's top.
+ *
  * Everything below is measured from the REAL drawn pixels: magenta = the new photo, cyan = a later photo.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -119,6 +126,10 @@ class ComposerAttachmentAddMotionTest {
 
     private fun boxBounds(): Rect =
         compose.onNodeWithTag("composer_pill", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+
+    /** The text row's real top on screen: the thumbnail row may never paint below this line. */
+    private fun textRowTopPx(): Float =
+        compose.onNodeWithTag("composer_text_row", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
 
     private fun colorBox(bmp: Bitmap, test: (Int, Int, Int) -> Boolean): Rect? {
         var left = Int.MAX_VALUE
@@ -207,6 +218,7 @@ class ComposerAttachmentAddMotionTest {
             val t: Int,
             val boxTop: Float,
             val boxBottom: Float,
+            val bandBottom: Float,
             val magenta: Rect?,
             val xGrey: Boolean,
             val logoTop: Float,
@@ -219,12 +231,17 @@ class ComposerAttachmentAddMotionTest {
             }
             val bmp = capture()
             val box = boxBounds()
+            val bandBottom = textRowTopPx()
             frames += Frame(
                 t = i * 16,
                 boxTop = box.top,
                 boxBottom = box.bottom,
+                bandBottom = bandBottom,
                 magenta = magentaBox(bmp),
-                xGrey = isXGrey(bmp, 279, (box.top + 58f).roundToInt()),
+                // ROUND 12 ITEM 3: sample the X at its CENTRE (cardTop + 22 + 50). While the row is
+                // shorter than that centre the X must not be drawn there; a 5 px sliver of the disc's top
+                // that is still INSIDE the row is fine (it is clipped by the row, not by the text).
+                xGrey = isXGrey(bmp, 279, (box.top + 72f).roundToInt()),
                 logoTop = logoInkTopPx(bmp),
             )
         }
@@ -236,25 +253,64 @@ class ComposerAttachmentAddMotionTest {
         assertNotNull("the new thumbnail must be visible on its first frame", frames[first].magenta)
         val f0 = frames[first]
         val m0 = f0.magenta ?: error("the new thumbnail must be drawn on its first frame")
-        assertNear("first frame: tile left is the owner's 21 px slot inset (65 on screen)", 65f, m0.left, 4f)
-        assertNear("first frame: tile is FULL width (no 65 % fly)", 264f, m0.width, 4f)
+        // ROUND 12 ITEM 3: on the first frame only the top ~22 px of the tile are inside the row, so the
+        // rounded 44 px corners cut the visible width a little (about 253 px): the tile is in its 264 px
+        // slot, not at the old 65 % fly. It reaches the full 264 px width when the row is tall enough.
+        assertTrue(
+            "first frame: tile left is in the owner's 21 px slot (65 on screen; the rounded corner is cut at the row's top): ${m0.left}",
+            m0.left in 64f..78f,
+        )
+        assertTrue(
+            "first frame: tile is in its FULL 264 px slot (the old 65 % fly drew ~172 px): visible width ${m0.width}",
+            m0.width in 245f..266f,
+        )
         assertNear("first frame: tile top is 22 px below the card's top", f0.boxTop + 22f, m0.top, 5f)
-        assertTrue("first frame: the X is already there (no fade-in)", f0.xGrey)
         assertNear("first frame: the card is still at its small rest top", 2013f, f0.boxTop, 3f)
+        // ROUND 12 ITEM 3: the row is only 44.5 px tall on the first frame, so the tile is a clipped
+        // sliver at the row's top - it is NOT drawn over the text row, the "+" or "Ask Gratis".
+        assertNear("first frame: the thumbnail row's bottom is the text row's top", f0.bandBottom, 2057.5f, 2f)
+        assertTrue(
+            "first frame: the tile must be clipped by the thumbnail row (visible bottom ${m0.bottom} <= ${f0.bandBottom})",
+            m0.bottom <= f0.bandBottom + 1f,
+        )
+        assertTrue("first frame: only a sliver of the tile is in the row (height ${m0.height})", m0.height < 60f)
+        assertTrue(
+            "first frame: the X must NOT be drawn below the row (its centre is clipped with the tile)",
+            !f0.xGrey,
+        )
 
         // Every frame: the tile sits in its slot — left constant, full width, top = cardTop + 22 — and
         // the card only grows UPWARD, so the tile only moves up with the composer. A tile that flew in
         // from below would start off-slot (smaller, further right/low) and cross the greeting.
         for (i in first until samples) {
             val m = frames[i].magenta ?: error("the tile must stay visible on frame $i")
-            assertNear("frame $i: tile left must not move horizontally", 65f, m.left, 4f)
-            assertNear("frame $i: tile stays full width", 264f, m.width, 4f)
             assertNear("frame $i: tile top must be cardTop + 22", frames[i].boxTop + 22f, m.top, 5f)
+            if (m.height >= 260f) {
+                // The row is tall enough for the whole tile: its full 264 px slot and its 65 px inset.
+                assertNear("frame $i: tile left must not move horizontally", 65f, m.left, 2f)
+                assertNear("frame $i: tile stays full width", 264f, m.width, 2f)
+            } else {
+                // Clipped by the rounded top of the row: the visible box is narrower than the slot, never
+                // wider, and never starts left of the slot.
+                assertTrue("frame $i: clipped tile must stay in its slot (left ${m.left})", m.left >= 64f && m.left <= 78f)
+                assertTrue("frame $i: clipped tile must not exceed its 264 px slot (width ${m.width})", m.width >= 240f && m.width <= 266f)
+            }
+            // ROUND 12 ITEM 3: the tile is clipped by the THUMBNAIL ROW (the text row's top), never by
+            // the card's bottom: while the card is still short, the area below the row belongs to the
+            // text, the "+" and "Ask Gratis".
             assertEquals(
-                "frame $i: tile bottom must be clipped by the card's bottom while the card is still short",
-                minOf(m.top + 264f, frames[i].boxBottom),
+                "frame $i: tile bottom must be the row's bottom or the tile's own bottom",
+                minOf(m.top + 264f, frames[i].bandBottom),
                 m.bottom,
                 6f,
+            )
+            assertTrue(
+                "frame $i: the tile must never paint below the thumbnail row (tile bottom ${m.bottom}, text row top ${frames[i].bandBottom})",
+                m.bottom <= frames[i].bandBottom + 1f,
+            )
+            assertTrue(
+                "frame $i: the tile must never paint above the card (tile top ${m.top}, card top ${frames[i].boxTop})",
+                m.top >= frames[i].boxTop - 1f,
             )
         }
         for (i in (first + 1) until samples) {
@@ -267,6 +323,11 @@ class ComposerAttachmentAddMotionTest {
         val lastBox = frames.last().magenta ?: error("the tile must still be visible at the end")
         assertNear("the tile must have landed at cardTop + 22 (1618)", 1618f, lastBox.top, 4f)
         assertNear("the tile must be fully visible (264 px) at the end", 264f, lastBox.height, 4f)
+        assertTrue("by the end the X must be fully inside the row", frames.last().xGrey)
+        assertTrue(
+            "the tile must have been clipped (not full height) on at least one early frame",
+            frames.take(6).any { (it.magenta?.height ?: 264f) < 264f },
+        )
 
         val boxDone = frames.indexOfFirst { it.boxTop <= 1596.5f }
         assertTrue("the box must finish growing in ~150 ms (at ${boxDone * 16} ms)", boxDone > 0 && boxDone * 16 in 120..210)
