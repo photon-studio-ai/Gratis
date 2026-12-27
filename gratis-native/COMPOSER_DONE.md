@@ -2783,3 +2783,54 @@ send time, only send bytes if a model really accepts video.
   clip in `chat_recordings`, the remove/add motion feel, and the status/navigation bars.
 - **Memory:** a 12 MB+ photo is decoded sampled, but the preview bitmap for a very large photo is still
   bounded by the 2048 px sampled decode; a 100 MB+ video is never read at all.
+
+## ROUND 13 — 2026-12-27 (owner's order; cause logged BEFORE the fix in `ROUND13_CAUSE_LOG.md`)
+
+Owner's order: change ONLY the video preview. Bug: tapping a video thumbnail in the composer shows a plain
+black screen for about 0.3 s (no header, no video, no controls), then returns to the chat by itself; it
+happened twice in a row with a 0:10 video.
+
+- **The evidence (the owner's own screen recording, measured):**
+  `DCIM/ScreenRecorder/Screenrecorder-2026-12-27-18-51-07-758.mp4` (1080 x 2400, 30 fps). Luma around the
+  event: 13.267 s normal -> 13.300..13.567 s pure 0.0 (9 frames = 300 ms) -> 13.600 s normal again; a
+  second identical run 14.167..14.500 s (333 ms). The full-resolution frame is the whole window BLACK
+  except the status bar and the navigation handle, and the sheet's own header band y=126..302 is BLACK
+  (12.6) instead of the sheet's #181818 (~26). No frame in the recording contains the sheet's header or
+  the X: the sheet was still fully translated off-screen (`slide = Animatable(1f)`) while the overlay was
+  drawn.
+- **Ruled out:** player error (an error only sets `failed`; the text is drawn inside the sheet); URI
+  permission (the sheet never reached drawing the player); a caught crash (the process stays up, the
+  composer keeps its attachments, no crash entry); R8 (`isMinifyEnabled = false`, and the shipped release
+  dex still has `android/widget/VideoView`, `android/media/MediaPlayer`, `setVideoURI`).
+- **Cause:** the only two close paths are the X button and the `BackHandler`. A close running while
+  `slide` is still 1f animates `1f -> 1f` for its full 200 ms and then calls `onDismiss()`; with the
+  ~100 ms for the first frame that is the ~300 ms black, and the return to the chat is abrupt (no
+  slide-down frame in the recording). A back press arriving in the first frames of the preview closed a
+  preview the owner never saw.
+- **Fix (only `AttachmentPreview.kt`):** `BackHandler` stays enabled (disabling it would let the back fall
+  through and close the whole app) and **consumes** every back while the sheet is opening (the 200 ms
+  slide) or closing; only a settled, on-screen sheet closes on Back. The X works at any time. The opening
+  effect's `finally` snaps the sheet to its final position if the animation was cancelled, so the opaque
+  black window can never be the leftover state. A video that cannot load keeps the preview open with its
+  header and says **"Can't play this video"** (a missing original still says the locked "Video no longer
+  available"). The player's error path never dismisses the sheet.
+- **Tests:** new `VideoPreviewRound13Test` (4): (1) a composer-style video: open, advance 3 SECONDS (and
+  another 3 s) — sheet, header, name, X, share, video area, 175 px play circle at (540,1208) and the time
+  row all still there, `dismissed == 0`; then the X closes it exactly once; (2) a back press 32 ms into
+  the open slide is consumed — preview stays open, `dismissed == 0`, activity not finishing; after the
+  slide a back closes it exactly once and the activity stays open; (3) a video whose source is gone stays
+  open after 4 s with its header and says why; (4) the first settled frame shows the sheet's #181818
+  header band with the X drawn, never the black window. Existing round-11 geometry/slide/opacity tests
+  untouched.
+- **Run `52143686187` SUCCESS** on `de6f7c9`: 456 tests, 455 pass, 0 fail, 1 skip; golden
+  `image-preview-header.png` differing px 0/280,800.
+- **APK:** `final-apk/gratis-composer-v1.17.apk`, 11,692,090 bytes, SHA-256
+  `2fc42bb57aec2a7554c6e66c03244d317cc75572abe21fba088135de8c5320ad`, from run `52143686187`, one commit
+  `de6f7c9` on `main`.
+- **Signing:** still NOT the same key — `release keystore staged: no (debug key fallback)`, signer
+  `CN=Android Debug`, SHA-256 `fa3da633…` (a new debug key per run). Uninstall the old app first.
+- **Banned names:** release dex scan: Claude 0, Anthropic 0, Fable 0, Opus 0, Sonnet 0, Haiku 0.
+- **Not on the phone:** a live re-run of the owner's tap-the-thumbnail flow (the phone's logcat buffer has
+  no entries after 14 Dec, so the system source of the stray back cannot be named); real video playback of
+  a 0:10 clip on glass; the on-glass feel of the 200 ms slide. The earlier attempt to reproduce on a
+  virtual display is not available on this phone (vdisplay create refused).
