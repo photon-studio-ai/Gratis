@@ -2552,3 +2552,134 @@ Images remain as in round 9: first image of each user message, only Gemini and O
   against androidx.activity's real contract behaviour.
 - Real 200 ms fade feel and tap-to-hide on glass; shading look on bright photos on the device.
 - The header golden is a Robolectric capture from this same code, not a phone screenshot.
+
+## ROUND 11 — 2026-12-25/27 (owner's order; the cause of each bug is in ROUND11_CAUSE_LOG.md before its fix)
+
+### ITEM 1 — REMOVE ANIMATION (commit `2e8dc5b`)
+- **Cause:** the row was not keyed by attachment id and `AttachmentTile`'s entrance effect was keyed on
+  `delayMs` (derived from the tile's index), so removing one of two changed the survivor's index and
+  RESTARTED its fly-in (`scale` back to 0.65, translation from the + disc) — the "drop out and rise from
+  below". The old remove table also had no separate tile/X stages; and the last-tile ghost was anchored to
+  the card top, so the descending composer carried it down across the text row and buttons (a Material3
+  `Surface` clips its content, so pinning it inside the card would clip it).
+- **Fix:** tiles are wrapped in `key(attachment.id)`; the entrance effect is keyed on the id only, so it
+  runs at most once per attachment. The owner's table is implemented: 0..130 ms the removed thumbnail
+  shrinks to 0 with pivot = the X button centre (214, 50 in the 264 px tile); 130..230 ms its X shrinks to
+  0 (it stays full size while the picture collapses); 170..380 ms the right-hand tiles slide LEFT one
+  slot (210 ms, horizontal only); last item: the same shrink while the composer height animates down over
+  300 ms. The shrink ghost is drawn by `ComposerAttachmentRemovalGhost` as a SIBLING of the card in
+  VoiceComposer (outside the clip) and pinned to its old screen position
+  (`translationY = boxHeightNow - heightAtRemovalStart`), so nothing is carried downward through the
+  text or buttons. The ghost publishes `AttachmentGhostTileScaleKey` / `AttachmentGhostXScaleKey` so the
+  timing is tested exactly (the X covers the last few pixels of the collapsing tile).
+- **Tests** (`ComposerAttachmentRemoveMotionTest`, rewritten, 4): the owner's table exactly; a middle
+  removal (tile scale 1→0 at ~130 ms and a drawn-pixel pivot invariant about (279,1668); X full while
+  the tile shrinks, then 130→230 ms; the survivor stays in its old slot at 362 until 170 ms, slides only
+  left to 65 by ~380 ms, box height unchanged); the last removal (fixed screen pivot while the box top
+  descends 1596→2013 at ~300 ms; tile and X always above the text row and buttons; greeting follows the
+  box; send→voice handover, model pill gone); the keying test (two items added AFTER the screen: removing
+  one leaves the other full 264 px, at its old top on every frame, only moving left after 170 ms, box
+  unchanged).
+- **Run `51877655496` SUCCESS:** 432 total, 431 pass, 0 fail, 1 pre-existing skip.
+
+### ITEM 2 — ADD ANIMATION AND LOADING (commit `cbab478`)
+- **Cause:** every new tile started at 65 % near the + disc and flew up-right over the text row ("Ask
+  Gratis"); the loading video tile drew a grey square with a play triangle, hid the duration chip while
+  loading, and the loader only published duration + frame together at the end (so no chip could show
+  while loading).
+- **Fix:** the add fly is removed — a new tile is laid out directly at its own slot at full size and moves
+  only with the composer card as the card grows upward over its 150 ms growth; the X is visible at once.
+  A loading video shows its first frame as soon as it is ready, its duration chip as soon as the duration
+  is known, and a thin (5 px) ring spinner in the centre, never a grey tile with a play triangle. The
+  loader is three-phase: duration → chip, first frame → shown with the spinner still turning, bytes →
+  done/spinner off. (The duration is read before the bytes; the frame is read before the bytes finish.)
+- **Tests:** `ComposerAttachmentAddMotionTest` rewritten (2): a new tile is at slot 1 (left 65) and full
+  264 px, top = cardTop + 22, on its first drawn frame while the box is still at rest; the box then grows
+  only upward (70/92/99/100 % at 33 ms steps, 1596 at ~150 ms), the greeting follows, the tile only moves
+  with the card and is clipped by the card's bottom while the card is still short; a second tile appears
+  at slot 2 (left 362), full size, with the box unchanged at 572 and no movement; X visible at once.
+  `ComposerAttachmentThumbnailUiTest` + `ComposerAttachmentUiTest`: loading with frame + chip + thin ring
+  (the ring's horizontal cut is measured at 3..7 px, not the old ~8), no play triangle (dark centre
+  points), chip visible WHILE loading, spinner gone when ready.
+- **Run `51879761823` SUCCESS** (workflow_dispatch on branch `round11-item2`): 433 total, 432 pass, 0
+  fail, 1 skip.
+
+### ITEM 3 — SENT VIDEO (commit `369d614`)
+- **Cause:** `MessageAttachmentsRow` decoded a bitmap only for images; a sent video always fell into the
+  text fallback: play triangle + "Video" + duration on a dark square (the "Video 0:20" card).
+- **Fix:** the sent video loads its first frame from the stored private file
+  (`ChatAttachmentStore.fileFor` + `MediaMetadataRetriever`, off the main thread; the JVM test seam
+  supplies a frame), shows it in the SAME 264 × 264 / 44 px-corner tile as a sent image with the 86 × 52
+  duration chip 22 px in from the bottom-left, and tapping it opens the video preview. While the frame is
+  read a thin spinner shows; if decode fails, only our own muted play glyph (no text card).
+- **Tests** (`SentVideoRound11Test`, 1): a seeded user message with an image + a 20 s video: the video
+  tile is 264 × 264; its cyan first frame is drawn; the chip is 86 × 52 at 22 px insets, reads "0:20",
+  and is dark; no "Video" card text; the media's top-row inset is the same for image and video (same
+  rounded corners); tapping opens `preview_video_page`; closing keeps the tile.
+- **Run `51879756819` SUCCESS:** 434 total, 433 pass, 0 fail, 1 pre-existing skip.
+
+### ITEM 4 — VIDEO PREVIEW (commit `512d0a2`)
+- **Cause:** the old round-5 Dialog sheet had top y=60, a 150 px header, a 99 px circle X, a 16 sp title,
+  a three-dot share glyph, a 160 px play circle, controls in a bottom Column below the video, a full-width
+  Download pill, autoplay on prepared, a 100 ms close, and a translucent scrim fade — none of the owner's
+  new measurements.
+- **Fix:** a new in-window, fully opaque sheet (no Dialog, so the footer to y=2400 is never under a
+  separate window's frame): top y=126, header ends y=302; X target centred (105,231) with a 45 px glyph;
+  title centred y=231 at 17.6 sp; share = our own tray + up arrow, 50 px, at (975,231); video area
+  y 302..2114 (contain-fit, black sides); play/pause circle 175 px at (540,1208); opens PAUSED (onPrepared
+  never starts unless play was tapped), no autoplay; time pill text left x=78, centre y=1916, 16.9 sp;
+  fullscreen glyph 50 px at (980,1916); seek track x 30..1041 at centre y=2048, thumb 39 px, its LEFT
+  edge starting at x=44; all three drawn OVER the video; Download is 414 × 152 px at x 333..747,
+  y 2159..2311 with our download-arrow icon + 17.28 sp "Download"; slides up and down in 200 ms, fully
+  opaque (solid black backdrop, no alpha fade); share/download actions kept; fullscreen still expands to
+  the whole screen (header hidden, footer stays at y 2159..2311).
+- **Tests:** `VideoPreviewRound11Test` (4): (1) every measurement above read from the real layout and
+  from drawn pixels (X/share/fullscreen/download ink boxes exactly 45/50/50/40 px; black sides; opaque
+  page, footer and backdrop; paused when opened and still paused after 1 s); (2) the 200 ms slide up and
+  down, derived from sampled frames (the sheet starts at/below 2400, reaches 126, shows intermediate
+  positions, only moves one way; close starts at 126, still visible ~160 ms in, dismissed once after
+  ~200 ms); (3) the sheet and the black backdrop are fully opaque at a mid-slide frame (the chat's
+  #101010 is nowhere through it); (4) time/fullscreen/seek are over the video (centres 1916/1916/2048
+  inside 302..2114); play/pause toggles; seek tap → "00:12 / 00:25" and the thumb moves; tap start →
+  "00:00 / 00:25" and the thumb's left edge is 44; fullscreen toggles (top 0, header hidden, Download
+  still at y=2159) and back. `AttachmentPreviewTest` updated: video opens paused; sheet top 126; 200 ms
+  close. NOTE: the seek thumb's "starts at x=44" is read as its LEFT edge (see the decision recorded in
+  ROUND11_CAUSE_LOG.md); its centre is then 63.5 at 0 %.
+- **Run `52068963220` FINAL SUCCESS:** 438 total, 437 pass, 0 fail, 1 pre-existing skip; golden
+  `image-preview-header.png` differing px 0/280,800 (maxDiff 0).
+
+### APK, SCREENSHOTS, SIGNING (honest)
+- **APK:** `final-apk/gratis-composer-v1.15.apk`, 11,692,034 bytes, SHA-256 9b8b7e0c0f9787c7af4d60fa1e54c396ea2f7f7e99b991ed7138e4c25e8b0880, from run
+  `52068963220`, code commit `512d0a2`.
+- **Screenshots:** `final-apk/video-preview-round11.png` (the new sheet on 1080 × 2400; SHA-256
+  `527d24e3543711972b88bcb2add278010231aec68e2024c224c87de2e58c1a06`; the video area is black in the JVM
+  because Robolectric has no decoder, so the loading ring + play button show there), plus the existing
+  round-10 image preview shots unchanged.
+- **Signing:** still **NOT the same key**. The final log says `NO release keystore secret
+  (GRATIS_RELEASE_KEYSTORE_BASE64): the release APK will be signed with the CI debug key` and `release
+  keystore staged: no (debug key fallback)`; the four `GRATIS_RELEASE_*` secrets are absent and the token
+  cannot set them. Final signer: Android Debug, SHA-256 d5bcc7d29e37e2112a36ec18568e310a8436185ae661b0a985a1fad53dc11ad4. Each run differs; uninstall the old
+  app first.
+
+### WHICH MODELS RECEIVE VIDEO BYTES?
+**None.** Unchanged from round 10: no request path carries video bytes (`ProviderMessage` has text + one
+image field only); videos are stored and shown in the chat but never sent. The chat says so honestly for
+every model: "Note from Gratis: <model> cannot read video, so the video was not sent." Images remain
+first-image-per-message to Gemini/OpenRouter only; files are never sent.
+
+### WHAT DOES NOT WORK / IS NOT VERIFIED ON GLASS (honest)
+- **Signing:** the same fixed key is still not achieved (the four release secrets are missing).
+- **Video preview on the phone:** the JVM has no video decoder, so `VideoView` never shows a real frame
+  here; the real MediaMetadataRetriever/VideoView decode, contain-fit with black sides, audio, play/pause
+  and seek are proven only by state + layout in CI and need the phone. The Robolectric screenshot's video
+  area is black for the same reason.
+- **Share/Download choosers:** the buttons exist and call the system Share chooser / "save a copy" picker;
+  the pickers themselves are not exercised in CI.
+- **Animations on glass:** the remove shrink/X/slide, the ghost pinned above the text/buttons, the add
+  growth and the 200 ms video slide are measured from frames in Robolectric (16 ms steps); their feel on
+  the phone is not verified.
+- **Status bar around the video sheet:** the sheet's top 126 and the normal system bars (not the image
+  preview's transparent bars) are untested on the phone.
+- **Real picker:** the system photo picker showing videos/multi-select and a real Record-video clip are
+  still only verified through the androidx contract + a dispatched result.
+- **The video preview screenshot** is a Robolectric capture, not a phone screenshot.
