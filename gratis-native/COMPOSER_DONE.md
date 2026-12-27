@@ -2834,3 +2834,64 @@ happened twice in a row with a 0:10 video.
   no entries after 14 Dec, so the system source of the stray back cannot be named); real video playback of
   a 0:10 clip on glass; the on-glass feel of the 200 ms slide. The earlier attempt to reproduce on a
   virtual display is not available on this phone (vdisplay create refused).
+
+## ROUND 14 (owner, 2026-12-28) — THE VIDEO PREVIEW STILL BLINKS BLACK AND CLOSES: PROOF BUILD
+- **Order:** "The video preview is STILL broken after your fix: black screen, then back to the chat by
+  itself. Do not guess again. Get proof." Change only the video preview and its diagnostics; RELEASE
+  (minified) build; same signing key; never commit the key.
+- **Re-measured evidence (why round 13's guess was dropped):** in the owner's recording the composer was
+  at rest with the bottom dock visible for a full second before the tap — NO keyboard and no IME
+  transition; after the black the two attachment tiles are STILL in the composer, so ChatScreen's
+  remember state survived: not a crash, not a process kill, not an activity recreate, not a lost state.
+  The sheet never reached the screen (no `#181818` header band in 828 frames). And the recording
+  (18:51 Dhaka = 12:51 UTC) predates the round-13 commit/APK (run 52140586739 at 16:51 UTC).
+- **Proof machine (this release build only, `BuildConfig.DIAG_BUILD=true`):** `VideoPreviewDiag.kt` —
+  every open/close request/close/blocked close/player event/Back/activity lifecycle event goes to
+  `filesDir/diag/video_preview_diag.txt` and logcat tag `GratisDiag` with the caller stack; uncaught Java
+  exception -> `video_preview_crash.txt` (name, message, top 5 stack lines, URI type, build commit)
+  shown on the NEXT launch; an open-flag file detects a process death with no Java exception
+  (`UNEXPECTED_PROCESS_END`); `BuildConfig.BUILD_COMMIT` = GITHUB_SHA (7 chars). `PreviewDiagBox.kt`:
+  on-screen box above the preview (state, closed reason, exc, uri type, player, Copy, More/Less, Clear).
+- **Preview changes:** header and X are composed and on screen FIRST; the VideoView player is created
+  only one frame after the 200 ms open slide (`HEADER_FIRST` then `PLAYER_MOUNT`). A video preview can
+  now be closed ONLY by X or Back: the host refuses any other null write (`BLOCKED_CLOSE` with caller),
+  X/Back set a pending reason, an in-process activity recreate restores the preview
+  (`VideoPreviewKeepAlive`), an activity-level Back callback consumes Back while a preview is open
+  (never finish) and logs `BACK_ACTIVITY`; a Back before the sheet composes can no longer finish the app.
+  Back while opening/closing is still consumed; a setVideoURI exception is recorded; player errors are
+  logged and never close.
+- **Build:** release is now MINIFIED — `isMinifyEnabled = true` (R8; `-keepattributes
+  SourceFile,LineNumberTable`), which is the owner's "RELEASE (minified) build". The APK shrank from
+  11.7 MB to 2.48 MB. Debug build + JVM tests unchanged (DIAG_BUILD=false in debug).
+- **CI emulator (new job `emulator-proof` in native.yml; API 33 google_apis x86_64 pixel_6, release
+  minified APK, adb + uiautomator real UI taps; evidence artifact `gratis-emulator-<run>`):**
+  Run `52161812411` (`c941cf4`): main job green (461/460/0/1; 5 new tests pass); emulator flow A
+  (content:// photo picker) `PREVIEW_STILL_OPEN_AT_5S`; flow B failed only because the app could not read
+  the root-pushed `Android/data/.../diag_input.mp4`.
+  Run **`52163770709` (`a885d15`, after bundling the diag clip as `assets/diag_clip.mp4` and adding the
+  X-close proof step): BOTH JOBS GREEN** — 461 total / 460 pass / 0 fail / 1 skip,
+  `VideoPreviewRound14DiagTest PASS (5)`; emulator flow A and flow B both `PREVIEW_STILL_OPEN_AT_5S`
+  (pid unchanged, 0 crash lines; content://media and content://fileprovider prepared 10023/10031 ms;
+  `HEADER_FIRST` -> player created 426/513 ms later); tapping the X logged `X_CLICK` ->
+  `CLOSE_REQUEST reason=X` -> `CLOSE_DONE reason=X` and the box showed `state: CLOSED / closed: X`.
+  **The emulator did NOT reproduce the owner's self-close** with either URI type; the logcat lines are in
+  ROUND14_CAUSE_LOG.md §CI RESULT.
+- **Tests:** new `VideoPreviewRound14DiagTest` (5): header-first order; a state reset cannot close a
+  video preview while X/Back do (and are logged with the reason); an uncaught exception is persisted and
+  shown on the next launch with name/message/5 stack lines/URI type/build; the Copy button copies all of
+  that; an in-process recreate restores the preview. All earlier tests untouched and green.
+- **APK:** `final-apk/gratis-composer-v1.18.apk`, 2,476,393 bytes, SHA-256
+  `4e989e2c103c49dfbb88bdb0b95971d7c101d09261e9940a5a2b10339318a4d7`, main-job artifact
+  `gratis-native-321`, run `52163770709`, commit `a885d15` (round-14 commits: `c941cf4` + `a885d15`).
+  Release: debuggable=false, R8 minified (`minifyReleaseWithR8` ran). Banned names in the dex
+  (case-sensitive): Claude 0, Anthropic 0, Fable 0, Opus 0, Sonnet 0, Haiku 0; VideoView/MediaPlayer/
+  setVideoURI/GratisDiag/preview_diag_copy present. Signer still `CN=Android Debug` (SHA-256
+  `732c9e1b…`): the four release-key secrets are STILL absent, so the key is new every run — uninstall
+  the old app first. The emulator job's own build of the same commit had the same size and a different
+  debug key (`968e2def…`).
+- **What does not work / not proven:** the owner's phone itself — the emulator did NOT reproduce the
+  black flash + self-close, so the exact OS-level source of a stray Back/click on that MIUI phone cannot
+  be named from here; the box + Copy on v1.18 now names it (`closed: X|BACK|CRASH|blocked STATE_RESET|
+  PLAYER_ERROR|PROCESS_END`). The signing key is still not the same fixed key. Real playback/audio on the
+  owner's glass, and the on-glass feel of the slide, still need his eyes. The bundled `diag_clip.mp4`
+  asset (238 KB) and the debug box are for this diagnostic build only.

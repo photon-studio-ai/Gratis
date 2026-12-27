@@ -101,5 +101,101 @@ launch with name, message, top 5 stack lines, URI type, build commit; the Copy b
 on the clipboard; an in-process recreate restores the preview. All earlier tests untouched.
 
 ## CI RESULT
-(to be filled: run id, workflow verdict, unit totals, the logcat lines that prove the cause or the plain
-statement that the emulator did not reproduce it, artifact contents, APK name/sha256/signer)
+
+**THE EMULATOR DID NOT REPRODUCE THE OWNER'S SELF-CLOSE.** On a clean API 33 google_apis x86_64 emulator
+(pixel_6, 1080x2400), with the RELEASE **minified** APK built from commit `a885d15` (run `52163770709`,
+both jobs green), the real UI taps produced:
+
+* **Flow A — content:// from the system photo picker** (tapped `Add` -> `Photos` -> photo picker item
+  "Video taken on Dec 27, 2026, 8:05:41 PM with duration 00:10" -> `Add (1)` -> the composer's
+  `Attached video` tile at (195,1005)):
+  ```
+  20:09:38.458 OPEN id=cef0d456... kind=VIDEO name=1000000018.mp4 uriType=content detail=content://media/1000000018 persistedRead=true
+  20:09:38.716 HEADER_FIRST header and X are on screen; the video player is created afterwards
+  20:09:39.142 PLAYER_MOUNT creating VideoView for uriType=content content://media/1000000018   (+426 ms after HEADER_FIRST)
+  20:09:39.154 PLAYER_CREATED
+  20:09:39.542 SOURCE_CHECK ... readable=true persistedRead=true
+  20:09:40.157 PLAYER_PREPARED duration=10023 failed=false
+  20:09:43.718 STILL_OPEN_AT_5S closing=false slide=0.00 prepared=true failed=false playing=false mounted=true
+  ```
+  At +5 s the UI dump had the preview still open: `Close`, `Share`, `Full screen`, `00:00 / 00:10`;
+  the box said `state: OPEN / closed: none / uri: content content://media/1000000018 /
+  player: prepared duration=10023ms`. pid before = after = 5251; crash logcat lines = 0.
+  Then the driver tapped the X at (100,329):
+  ```
+  20:09:52.310 X_CLICK the sheet's close X was tapped
+  20:09:52.314 CLOSE_REQUEST reason=X
+  20:09:52.315 CLOSE_START reason=X slide=0.00 playing=false
+  20:09:52.571 CLOSE_ANIM_DONE reason=X
+  20:09:52.576 CLOSE_DONE reason=X
+  ```
+  and the box then showed `state: CLOSED / closed: X`; the preview was gone. `FLOW_A_RESULT:
+  PREVIEW_STILL_OPEN_AT_5S`.
+* **Flow B — recorded clip** (`am start ... --es gratis_diag recorded`; the app copied its own bundled
+  10 s H.264/AAC asset into `filesDir/chat_recordings/gratis_video_diag_*.mp4` through
+  `attachRecordedVideo` — the camera-result path; URI `content://com.gratis.app.native.fileprovider/...`):
+  ```
+  20:10:02.687 DIAG_COMMAND_ATTACH recorded clip source=asset diag_clip.mp4 at gratis_video_diag_1798402202685.mp4 bytes=238041
+  20:10:14.955 OPEN ... name=Video uriType=content detail=content://com.gratis.app.native.fileprovider/gratis_video_diag_1798402202685.mp4 persistedRead=false
+  20:10:15.201 HEADER_FIRST
+  20:10:15.714 PLAYER_MOUNT ...   (+513 ms after HEADER_FIRST)
+  20:10:15.719 PLAYER_CREATED
+  20:10:15.842 SOURCE_CHECK ... readable=true persistedRead=false
+  20:10:16.722 PLAYER_PREPARED duration=10031 failed=false
+  20:10:20.203 STILL_OPEN_AT_5S closing=false slide=0.00 prepared=true failed=false playing=false mounted=true
+  20:10:29.125 X_CLICK -> CLOSE_REQUEST reason=X -> CLOSE_START -> CLOSE_ANIM_DONE -> CLOSE_DONE reason=X
+  ```
+  At +5 s: `state: OPEN`, preview nodes present, pid before = after = 6897, crash lines = 0.
+  `FLOW_B_RESULT: PREVIEW_STILL_OPEN_AT_5S`.
+
+Screenshots of the run (artifact `gratis-emulator-321`, saved in `scratch-r14/`): at +0.2 s the sheet's
+header and X are already on screen with the box saying `player: not created yet` (`flowA_t02.png`); at
++5 s the sheet is fully up with the video frame, the play circle, `00:00 / 00:10`, the seek bar and
+Download (`flowA_t50.png`, `flowB_t50.png`). The full evidence (screenshots +0.2/+0.5/+1.0/+2.0/+3.0/
++5.0 s, screen recordings `flowA_rec.mp4`/`flowB_rec.mp4`, UI dumps, full/crash/filtered logcat,
+summary.txt) is the artifact `gratis-emulator-321` of run `52163770709` (and the same driver on the
+first run `52161812411`).
+
+**What the emulator's result rules OUT for the cause:** on the emulator the preview does NOT close itself
+with either URI type, the player prepares and the header is on screen first (`HEADER_FIRST` -> player
+created 426/513 ms later), so "creating the video player closes the preview" is NOT what happens here;
+there is no Java crash, no native crash, no state reset (a state reset would log `BLOCKED_CLOSE`), and
+no player error. Combined with the re-measured recording (the chat state survived; the sheet never showed
+a frame) the remaining explanation is a close request that is NOT the player and NOT a state reset — on
+the owner's phone the on-screen box will now NAME it: `X_CLICK`/`closed: X`, `BACK_SHEET`/`BACK_ACTIVITY`/
+`closed: BACK`, `blocked: STATE_RESET`, `closed: PLAYER_ERROR`, `closed: CRASH`, or `closed:
+PROCESS_END`. The exact system source of a stray Back/click on that phone cannot be named from here;
+the emulator did not reproduce it and no logcat of the owner's phone moment exists (its logcat buffer is
+stale and the phone is not connected to adb).
+
+**Timeline fact about the round-13 evidence:** the owner's recording (18:51 Dhaka = 12:51 UTC on
+2026-12-27) predates the round-13 commit/APK (run `52140586739` at 16:51 UTC); the round-14 work is the
+first build that can name the cause on the phone itself.
+
+**Run `52163770709` (commit `a885d15`) — BOTH JOBS GREEN:**
+* build-and-test: **tests PASS, 461 total, 460 pass, 0 fail, 1 old skip**;
+  `VideoPreviewRound14DiagTest PASS (5)` (plus the untouched round 13/12/11 video tests);
+  `:app:minifyReleaseWithR8` ran; release APK debuggable attribute absent (false).
+* emulator-proof: flow A and flow B both `PREVIEW_STILL_OPEN_AT_5S`, X close proven and logged, 0 crash
+  lines, pid unchanged; artifact `gratis-emulator-321` (4,348,466 bytes).
+* **APK (deliverable): `final-apk/gratis-composer-v1.18.apk`, 2,476,393 bytes, SHA-256
+  `4e989e2c103c49dfbb88bdb0b95971d7c101d09261e9940a5a2b10339318a4d7`** (main-job artifact
+  `gratis-native-321`). Signer: `CN=Android Debug`, SHA-256 `732c9e1b…` — still the CI debug key because
+  the four release-key secrets are still absent (the key is new every run; uninstall the old app first).
+  The emulator job built its own copy of the same commit (same size 2,476,393, SHA-256 `968e2def…`,
+  different debug key) and installed it there.
+* Banned names in the minified release dex (case-sensitive): Claude 0, Anthropic 0, Fable 0, Opus 0,
+  Sonnet 0, Haiku 0 (the lowercase word "haiku" in OfflineResponder is the offline demo poem, unchanged);
+  `android/widget/VideoView` 1, `android/media/MediaPlayer` 4, `setVideoURI` 1, `GratisDiag` 1,
+  `preview_diag_copy` 1 (the diagnostic code and the player survive R8).
+* First run `52161812411` (commit `c941cf4`): main job green (461/460/0/1, 5 new tests pass), emulator
+  flow A `PREVIEW_STILL_OPEN_AT_5S`, flow B failed only because the app could not read the
+  adb/root-pushed `Android/data/.../diag_input.mp4` (C10 `DIAG_COMMAND_FAILED ... diag_input.mp4
+  missing`); fixed in `a885d15` by bundling the clip as the APK's own `assets/diag_clip.mp4`. That run
+  also proved the process-death detector (`UNEXPECTED_PROCESS_END` after `am force-stop` with the
+  preview open) — which is why the driver now closes the preview with its X before force-stopping.
+
+**What is NOT proven:** the owner's phone itself. The emulator run proves the build works there and
+gives the logcat lines of a working open; it does NOT reproduce his black flash + return. His next run
+with v1.18 writes the answer into the box (Copy) and into `filesDir/diag/video_preview_diag.txt`, and
+the crash file is shown on the next launch.
