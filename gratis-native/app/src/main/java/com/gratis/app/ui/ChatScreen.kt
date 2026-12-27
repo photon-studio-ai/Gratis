@@ -674,68 +674,104 @@ fun ChatScreen(
         }
     }
 
+    // ROUND 14 (owner, 2026-12-28): the recorded-clip handler is ONE local function, `attachRecordedVideo`,
+    // so the camera result AND the diagnostic launch command (`gratis_diag=recorded`) run the exact same
+    // production path. The camera result callback below only checks the file and calls it.
+    fun attachRecordedVideo(file: File) {
+        // ROUND 12 ITEM 1 (owner, 2026-12-27): the recorded clip lives in filesDir/chat_recordings (the
+        // camera wrote it straight there through our FileProvider), is NEVER copied and NEVER read as
+        // bytes, and is attached BY REFERENCE. No 20 MB limit, no "Videos must be 20 MB or smaller."
+        val id = UUID.randomUUID().toString()
+        val clipUri = runCatching {
+            FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
+        }.getOrNull()
+        if (clipUri == null) {
+            fileError = "Could not attach that video."
+            return
+        }
+        addPickedAttachment(
+            ComposerAttachment(
+                id = id,
+                kind = ComposerAttachmentKind.VIDEO,
+                name = "Video",
+                mimeType = "video/mp4",
+                typeLabel = "Video",
+                videoLoading = true,
+                uri = clipUri,
+            )
+        )
+        attachmentScope.launch {
+            // ROUND 11 ITEM 2: duration FIRST (chip), then the first frame; then the tile is done.
+            // ROUND 12 ITEM 1: there is no third "read the bytes" phase any more.
+            val duration = withContext(Dispatchers.IO) { readVideoDurationMs(Uri.fromFile(file), file) }
+            if (duration != null && attachmentState.value.any { it.id == id }) {
+                attachmentState.value = attachmentState.value.map { item ->
+                    if (item.id != id) item else item.copy(
+                        durationMs = duration,
+                        durationLabel = AttachmentMotion.formatDuration(duration),
+                    )
+                }
+            }
+            val info = withContext(Dispatchers.IO) { readVideoInfo(Uri.fromFile(file), file) }
+            val frame = info?.frame
+            val stillThere = attachmentState.value.any { it.id == id }
+            if (stillThere) {
+                attachmentState.value = attachmentState.value.map { item ->
+                    if (item.id != id) item else item.copy(
+                        bitmap = frame?.asImageBitmap() ?: item.bitmap,
+                        durationMs = item.durationMs ?: info?.durationMs,
+                        durationLabel = item.durationLabel
+                            ?: info?.durationMs?.let { AttachmentMotion.formatDuration(it) },
+                        videoLoading = false,
+                    )
+                }
+                // A recorded clip that cannot be read stays attached (never silently dropped) and
+                // the file problem is named.
+                if (duration == null && frame == null) {
+                    fileError = "Could not read that video. It is still attached."
+                }
+            }
+        }
+    }
     val recordVideoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CaptureVideo()) { ok ->
         val file = pendingVideoFile
         pendingVideoFile = null
         fileError = ""
         if (ok && file != null && file.isFile && file.length() > 0L) {
-            // ROUND 12 ITEM 1 (owner, 2026-12-27): the recorded clip lives in filesDir/chat_recordings (the
-            // camera wrote it straight there through our FileProvider), is NEVER copied and NEVER read as
-            // bytes, and is attached BY REFERENCE. No 20 MB limit, no "Videos must be 20 MB or smaller."
-            val id = UUID.randomUUID().toString()
-            val clipUri = runCatching {
-                FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
-            }.getOrNull()
-            if (clipUri == null) {
-                fileError = "Could not attach that video."
-            } else {
-                addPickedAttachment(
-                    ComposerAttachment(
-                        id = id,
-                        kind = ComposerAttachmentKind.VIDEO,
-                        name = "Video",
-                        mimeType = "video/mp4",
-                        typeLabel = "Video",
-                        videoLoading = true,
-                        uri = clipUri,
-                    )
-                )
-                attachmentScope.launch {
-                    // ROUND 11 ITEM 2: duration FIRST (chip), then the first frame; then the tile is done.
-                    // ROUND 12 ITEM 1: there is no third "read the bytes" phase any more.
-                    val duration = withContext(Dispatchers.IO) { readVideoDurationMs(Uri.fromFile(file), file) }
-                    if (duration != null && attachmentState.value.any { it.id == id }) {
-                        attachmentState.value = attachmentState.value.map { item ->
-                            if (item.id != id) item else item.copy(
-                                durationMs = duration,
-                                durationLabel = AttachmentMotion.formatDuration(duration),
-                            )
-                        }
-                    }
-                    val info = withContext(Dispatchers.IO) { readVideoInfo(Uri.fromFile(file), file) }
-                    val frame = info?.frame
-                    val stillThere = attachmentState.value.any { it.id == id }
-                    if (stillThere) {
-                        attachmentState.value = attachmentState.value.map { item ->
-                            if (item.id != id) item else item.copy(
-                                bitmap = frame?.asImageBitmap() ?: item.bitmap,
-                                durationMs = item.durationMs ?: info?.durationMs,
-                                durationLabel = item.durationLabel
-                                    ?: info?.durationMs?.let { AttachmentMotion.formatDuration(it) },
-                                videoLoading = false,
-                            )
-                        }
-                        // A recorded clip that cannot be read stays attached (never silently dropped) and
-                        // the file problem is named.
-                        if (duration == null && frame == null) {
-                            fileError = "Could not read that video. It is still attached."
-                        }
-                    }
-                }
-            }
+            attachRecordedVideo(file)
         } else {
             file?.delete()
             if (ok) fileError = "The recording was not saved."
+        }
+    }
+
+    // ROUND 14 (diagnostic build only): `adb shell am start ... --es gratis_diag recorded` attaches the
+    // pushed diag_input.mp4 (getExternalFilesDir, no storage permission) through attachRecordedVideo,
+    // exactly as if the camera had just returned it. The preview is NOT opened here: the test taps the
+    // thumbnail like a person does.
+    val diagCommand = VideoPreviewDiag.pendingCommand.value
+    LaunchedEffect(diagCommand) {
+        val cmd = VideoPreviewDiag.consumeCommand() ?: return@LaunchedEffect
+        VideoPreviewDiag.event("DIAG_COMMAND", "executing=$cmd")
+        if (cmd == "recorded") {
+            val src = context.getExternalFilesDir(null)?.let { File(it, "diag_input.mp4") }
+            if (src != null && src.isFile && src.length() > 0L) {
+                val dir = File(context.filesDir, "chat_recordings").apply { mkdirs() }
+                val dst = File(dir, "gratis_video_diag_${System.currentTimeMillis()}.mp4")
+                val copied = runCatching {
+                    src.inputStream().use { input -> dst.outputStream().use { output -> input.copyTo(output) } }
+                }.isSuccess
+                if (copied && dst.isFile && dst.length() > 0L) {
+                    VideoPreviewDiag.event("DIAG_COMMAND_ATTACH", "recorded clip at ${dst.name} bytes=${dst.length()}")
+                    attachRecordedVideo(dst)
+                } else {
+                    VideoPreviewDiag.event("DIAG_COMMAND_FAILED", "could not copy diag_input.mp4")
+                }
+            } else {
+                VideoPreviewDiag.event("DIAG_COMMAND_FAILED", "diag_input.mp4 missing at ${src?.absolutePath ?: "no external files dir"}")
+            }
+        } else {
+            VideoPreviewDiag.event("DIAG_COMMAND_FAILED", "unknown command $cmd")
         }
     }
 

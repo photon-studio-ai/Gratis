@@ -14,3 +14,6 @@ app/src/main/res/font/*.ttf
 # project-native.zip or hashes.txt.
 .env.github
 .env*
+
+# ROUND 14: emulator-proof artifacts are CI-only; never committed.
+diag-out/
