@@ -2683,3 +2683,101 @@ first-image-per-message to Gemini/OpenRouter only; files are never sent.
 - **Real picker:** the system photo picker showing videos/multi-select and a real Record-video clip are
   still only verified through the androidx contract + a dispatched result.
 - **The video preview screenshot** is a Robolectric capture, not a phone screenshot.
+
+## ROUND 12 — 2026-12-27 (owner's order; causes logged BEFORE the fixes in `ROUND12_CAUSE_LOG.md`)
+
+Owner's order: change ONLY (1) photos and videos rejected, (2) the wrong provider-key line under file
+errors, (3) the thumbnail drawn over "+" and "Ask Gratis"; one commit per item, green CI, never weaken a
+test, release APK, same signing key, no other product's names. Video rule chosen by the owner: **B** —
+keep the content URI, `takePersistableUriPermission`, never read a whole video into memory, never copy at
+send time, only send bytes if a model really accepts video.
+
+### ITEM 1 — PHOTOS AND VIDEOS ARE REJECTED (commit `6300239`)
+- **The size limit that rejected a normal photo:** `ChatAttachmentStore.MAX_IMAGE_BYTES = 5 MB`, enforced
+  at `ChatScreen.kt:839` (Photos picker image branch — `readUriBytes(uri, MAX_IMAGE_BYTES)`, whose reader
+  throws "That file is too large.") and at `ChatScreen.kt:529` (camera — `file.readBytes()` then "Images
+  must be 5 MB or smaller.").
+- **The line that removed the attachment:** `ChatScreen.kt:809`,
+  `attachmentState.value = attachmentState.value.filterNot { it.id == id }`, in the video branch. It ran
+  *after* the duration and first frame were published, when `readUriBytes(uri, MAX_ATTACHMENT_BYTES)` hit
+  the 20 MB general cap — exactly the owner's "attaches, then disappears once its thumbnail loads". The
+  same removal existed on the Record-video and Files paths.
+- **Fix, photos:** never rejected for size. The original is stream-copied into private staging
+  (`filesDir/chat_attachment_staging`) and kept for the preview; a sampled decode + `PhotoDownscaler`
+  produce the JPEG a model receives (long side ≤ 2048, quality 90, EXIF rotation applied through our own
+  APP1 reader with a platform fallback). Both the picker and camera paths. The Files tile routes photos
+  and videos through the same path.
+- **Fix, videos:** kept BY REFERENCE — content URI + `takePersistableUriPermission` (a refusal is logged
+  and added to the chat note), duration and first frame read from the URI, bytes never read. The sent
+  message keeps the same URI (`ChatMessageAttachment.uri`, `path` empty, size from the URI). Record video
+  writes into `filesDir/chat_recordings` (permanent, `files-path` in `file_paths.xml`), not the cache.
+  Deleted original / lost access → the message stays and the tile says **"Video no longer available"**
+  (tap is a no-op, the preview says the same); never a crash, never a silent removal.
+  `modelVideoCapable()` is false for every provider, so no video bytes are ever sent; the chat note still
+  says so honestly.
+- **Tests:** `PhotoDownscalerTest` (6), `Round12AttachmentsTest` (4 in this commit): a >12 MB photo on the
+  picker and on the camera, an EXIF-rotated photo stored upright, and a 101 MB video by reference —
+  attach, send, force stop + reopen (fresh keyed subtree), preview paused, delete the original, reopen →
+  "Video no longer available", message still there. Run **`52085709916` SUCCESS** (commit `55d21f8`;
+  its tree is identical to `6300239`).
+
+### ITEM 2 — WRONG ERROR MESSAGE (commit `b41f408`)
+- **Cause:** `ChatScreen.kt:1647` drew "Add or check a provider key in Settings." inside the single
+  `if (error.isNotBlank())` block, so it appeared under EVERY error, file errors included, and only a new
+  pick or a successful send cleared that one state.
+- **Fix:** `error` is now only a real provider/key failure (agent `onFailure`), keeping its exact old look
+  and its Try again button; `fileError` is its own line that names the file problem, never draws the key
+  line, and clears on the next pick or when the user types (new `onTextChanged` on VoiceComposer fires on
+  every change that leaves text, not only the first character).
+- **Tests:** `Round12AttachmentsTest` (2 in this commit): a missing photo shows its own file error with no
+  key hint and no Try again, clears on typing and on the next valid pick; a send with no saved key still
+  shows the key line, "No key is saved" and Try again, then clears when the user types. Run
+  **`52085714700` SUCCESS** (commit `eec4516`; its tree is identical to `b41f408`).
+
+### ITEM 3 — ADD ANIMATION, STILL "FLYING IN" (commit `f2cd41a`)
+- **Which build:** the round-11 add fix is in `cbab478` and in `gratis-composer-v1.15.apk` (`7c92839`, run
+  `52068963220`, published 12:38 on 27 Dec). The recording is 13:09 on 27 Dec, so it is of a build that
+  already has it.
+- **Cause:** the strip had no clip of its own. A new tile sits at cardTop + 22 while the card is still
+  287 px high, so the tile, its spinner and its X were drawn INSIDE THE TEXT ROW — over the "+" and "Ask
+  Gratis" — and only moved up as the card grew. Round 11 removed the scale/offset fly but never clipped
+  the row.
+- **Fix:** VoiceComposer hard-clips the strip to the band above the text row (height = the text row's top
+  inset + the live attachment lift), so no tile, spinner or X can be painted below the text row or above
+  the card at any frame; the tile is revealed as the row grows and moves only with the card. The round-11
+  removal ghost is untouched.
+- **Tests:** `ComposerAttachmentAddMotionTest` now reads `composer_text_row`'s real top each frame and
+  bounds the tile by it; new `Round12ThumbnailRowTest` (2) drives the real Photos picker with a held
+  clock and reads drawn pixels on 50 / 40 frames; the scan band is the TEXT ROW's own 66 px (the "Ask
+  Gratis" line), and the baseline is measured at rest, so the "+" disc in the buttons row is never
+  mistaken for a tile. Run **`52100279145` SUCCESS** (commit `319cfc9`).
+- **Earlier reds (all tests, never app code):** `52082625089` a `modelPath` reference (fixed by reading
+  it from the first image attachment), `52083361350` / `52083446106` / `52083449417` an `asAndroidBitmap`
+  missing in the new test, `52084090961` / `52084095496` / `52084099154` / `52085704234` / `52086901860`
+  the row test measuring the "+" disc / the scan reaching the buttons row, and the reopen in the 101 MB
+  test not being a fresh keyed subtree. No app-code failure was ever reported.
+
+### FINAL RUN, APK, SIGNING (honest)
+- **Run `52100275545` SUCCESS** on `319cfc9`: **452 tests, 451 pass, 0 fail, 1 pre-existing skip**; golden
+  `image-preview-header.png` differing px 0/280,800 (maxDiff 0).
+- **APK:** `final-apk/gratis-composer-v1.16.apk`, 11,692,094 bytes, SHA-256
+  `eff1fdbae0fcc88a9af46787b56c13f02f9f02ed3a078286f23bf0959317d292`, from run `52100275545`, code commit
+  `319cfc9`. Built at 11:16–11:23 UTC (17:16–17:23 Dhaka).
+- **Signing:** still **NOT the same key**. Log says `NO release keystore secret
+  (GRATIS_RELEASE_KEYSTORE_BASE64): the release APK will be signed with the CI debug key` and `release
+  keystore staged: no (debug key fallback)`; signer is `CN=Android Debug`, SHA-256 `3941ab12…` (a new
+  debug key per run, as before). Uninstall the old app first.
+- **Banned names:** dex scan of the release APK: Claude 0, Anthropic 0, Fable 0, Opus 0, Sonnet 0,
+  Haiku 0; lowercase `haiku` once (the pre-existing poem genre). "Ask Gratis" 2, "Gratis 1 Medium" 1,
+  "Video no longer available" 1, "Add or check a provider key in Settings." 1, and "Videos must be 20 MB
+  or smaller." 0 (gone). "Images must be 5 MB or smaller." remains only in the legacy
+  `ChatAttachmentStore.save()` (not used by the picker/camera paths).
+
+### WHAT DOES NOT WORK / NOT VERIFIED ON GLASS (honest)
+- **Signing:** still not the same fixed key — the four `GRATIS_RELEASE_*` secrets are absent, so the
+  release APK falls back to the CI debug key, which differs every run. Uninstall the old app first.
+- **Not on the phone:** real `MediaMetadataRetriever`/`VideoView` decode and playback of a 100 MB+ video,
+  a real system photo-picker video grant (`takePersistableUriPermission` refusal), a real Record-video
+  clip in `chat_recordings`, the remove/add motion feel, and the status/navigation bars.
+- **Memory:** a 12 MB+ photo is decoded sampled, but the preview bitmap for a very large photo is still
+  bounded by the 2048 px sampled decode; a 100 MB+ video is never read at all.
