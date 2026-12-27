@@ -1140,6 +1140,10 @@ fun VoiceComposer(
     // ITEM 2: a box that holds text keeps its full height when the keyboard hides, so the caller must know
     // whether it is empty - that is the only thing that decides which of the two closes runs.
     onHasText: (Boolean) -> Unit = {},
+    // ROUND 12 ITEM 2 (owner, 2026-12-27): called on EVERY change that leaves text in the field, so a
+    // file error can clear the moment the user types (the Boolean onHasText only fires on the first
+    // character). Default no-op, so every existing call and test is unchanged.
+    onTextChanged: () -> Unit = {},
     // THE ONE HOISTED STATE, and the only reason it exists: a device test has no keyboard, and the
     // environment may even report one that is not there, so the geometry tests must SAY which side of the
     // keyboard they are measuring. Null - the default everywhere in the app - means the live keyboard
@@ -1200,6 +1204,7 @@ fun VoiceComposer(
     // The has-text callback can change identity between recompositions; the effect below must always call
     // the newest one, or the greeting would be told about the first lambda for ever.
     val currentOnHasText by rememberUpdatedState(onHasText)
+    val currentOnTextChanged by rememberUpdatedState(onTextChanged)
 
     var mode by remember { mutableStateOf(Mode.Idle) }
     var text by remember { mutableStateOf("") }
@@ -1213,6 +1218,7 @@ fun VoiceComposer(
             fieldValue = TextFieldValue(text, selection = TextRange(text.length))
         }
         currentOnHasText(text.isNotEmpty())
+        if (text.isNotEmpty()) currentOnTextChanged()
     }
     // ROUND 9 ITEM 2 (owner, 2026-12-25): CLEAR THE FIELD IN THE SAME FRAME AS "Sending...".
     // `fieldValue` is what BasicTextField draws; the old send only cleared `text`, so the placeholder

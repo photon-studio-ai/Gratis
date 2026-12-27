@@ -363,7 +363,13 @@ fun ChatScreen(
     var request by remember { mutableStateOf<AgentRun?>(null) }
     var approvalMessage by remember { mutableStateOf("") }
     var approvalAction by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
+    // ROUND 12 ITEM 2 (owner, 2026-12-27): TWO ERRORS, NOT ONE.
+    //   `error`       - a provider/key failure from the send path. ONLY this one shows the
+    //                   "Add or check a provider key in Settings." line and the Try again button.
+    //   `fileError`   - a file/pick problem (its own line, naming the file problem). It never shows the
+    //                   provider-key line, and it clears on the next pick or as soon as the user types.
     var error by remember { mutableStateOf("") }
+    var fileError by remember { mutableStateOf("") }
     // ROUND 12 ITEM 1: ids of picked videos whose persistable access Android refused (logged + reported).
     var persistRefusedIds by remember { mutableStateOf(emptySet<String>()) }
     var projectTick by remember { mutableStateOf(0) }
@@ -385,6 +391,10 @@ fun ChatScreen(
     var pendingVideoFile by remember { mutableStateOf<File?>(null) }
     fun addPickedAttachment(attachment: ComposerAttachment) {
         attachmentRemoval = null
+        // ROUND 12 ITEM 2: a new pick clears the previous file error (and a stale provider error from
+        // an earlier failed send, since a new attachment starts a new attempt).
+        fileError = ""
+        error = ""
         attachmentState.value = attachmentState.value + attachment
         // ROUND 5 ITEM 1: the picker has returned - focus the text field and open the keyboard.
         focusRequestToken += 1
@@ -553,7 +563,7 @@ fun ChatScreen(
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val file = pendingCameraFile
         pendingCameraFile = null
-        error = ""
+        fileError = ""
         if (ok && file != null) {
             // ROUND 12 ITEM 1 (owner, 2026-12-27): A CAMERA PHOTO IS NEVER REJECTED AT 5 MB and is never
             // read as one huge byte array. The original is stream-copied into private staging (kept for
@@ -573,7 +583,7 @@ fun ChatScreen(
                 file.delete()
                 val result = prepared.getOrNull()
                 if (result == null) {
-                    error = prepared.exceptionOrNull()?.message?.takeIf { it.isNotBlank() }
+                    fileError = prepared.exceptionOrNull()?.message?.takeIf { it.isNotBlank() }
                         ?: "Could not read that photo."
                 } else {
                     val (staged, preview, jpeg) = result
@@ -590,7 +600,7 @@ fun ChatScreen(
                         )
                     )
                     if (jpeg == null || preview == null) {
-                        error = "That photo could not be prepared. Remove it and take it again."
+                        fileError = "That photo could not be prepared. Remove it and take it again."
                     }
                 }
             }
@@ -667,7 +677,7 @@ fun ChatScreen(
     val recordVideoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CaptureVideo()) { ok ->
         val file = pendingVideoFile
         pendingVideoFile = null
-        error = ""
+        fileError = ""
         if (ok && file != null && file.isFile && file.length() > 0L) {
             // ROUND 12 ITEM 1 (owner, 2026-12-27): the recorded clip lives in filesDir/chat_recordings (the
             // camera wrote it straight there through our FileProvider), is NEVER copied and NEVER read as
@@ -677,7 +687,7 @@ fun ChatScreen(
                 FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
             }.getOrNull()
             if (clipUri == null) {
-                error = "Could not attach that video."
+                fileError = "Could not attach that video."
             } else {
                 addPickedAttachment(
                     ComposerAttachment(
@@ -718,19 +728,19 @@ fun ChatScreen(
                         // A recorded clip that cannot be read stays attached (never silently dropped) and
                         // the file problem is named.
                         if (duration == null && frame == null) {
-                            error = "Could not read that video. It is still attached."
+                            fileError = "Could not read that video. It is still attached."
                         }
                     }
                 }
             }
         } else {
             file?.delete()
-            if (ok) error = "The recording was not saved."
+            if (ok) fileError = "The recording was not saved."
         }
     }
 
     fun launchCamera() {
-        error = ""
+        fileError = ""
         try {
             // The camera's own output is a temporary cache file; it is stream-copied to private staging
             // the moment the camera returns, so the photo's original never depends on the cache.
@@ -739,12 +749,12 @@ fun ChatScreen(
             pendingCameraFile = file
             cameraLauncher.launch(uri)
         } catch (_: Exception) {
-            error = "Could not open the camera."
+            fileError = "Could not open the camera."
         }
     }
 
     fun launchVideo() {
-        error = ""
+        fileError = ""
         try {
             // ROUND 12 ITEM 1 (owner, 2026-12-27): CAMERA RECORDINGS ARE PERMANENT. The clip is written
             // into filesDir/chat_recordings (not the cache), so it survives the cache being cleared and
@@ -755,7 +765,7 @@ fun ChatScreen(
             pendingVideoFile = file
             recordVideoLauncher.launch(uri)
         } catch (_: Exception) {
-            error = "Could not open the video camera."
+            fileError = "Could not open the video camera."
         }
     }
 
@@ -800,7 +810,7 @@ fun ChatScreen(
     //   The old code read the image with a 5 MB cap and the video with a 20 MB cap and REMOVED the video
     //   tile when the read failed; both are gone.
     fun addPickedUris(uris: List<Uri>) {
-        error = ""
+        fileError = ""
         uris.forEach { uri ->
             // ROUND 10 ITEM 4: fall back to the URI's own file name when the provider gives no display
             // name (some pickers/providers return none, and a plain file URI has none), so the extension
@@ -866,7 +876,7 @@ fun ChatScreen(
                         // A video whose metadata cannot be read is STILL ATTACHED (never silently dropped
                         // and never hit by a size cap); the file problem is named.
                         if (duration == null && frame == null) {
-                            error = "Could not read that video. It is still attached."
+                            fileError = "Could not read that video. It is still attached."
                         }
                     }
                 }
@@ -905,7 +915,7 @@ fun ChatScreen(
                     if (result == null) {
                         // Genuinely unreadable (not too large): name the file problem and do not pretend.
                         attachmentState.value = attachmentState.value.filterNot { it.id == id }
-                        error = prepared.exceptionOrNull()?.message?.takeIf { it.isNotBlank() }
+                        fileError = prepared.exceptionOrNull()?.message?.takeIf { it.isNotBlank() }
                             ?: "Could not read that photo."
                     } else {
                         val (staged, preview, jpeg) = result
@@ -916,7 +926,7 @@ fun ChatScreen(
                                 originalFile = staged,
                             )
                         }
-                        error = if (jpeg == null || preview == null) {
+                        fileError = if (jpeg == null || preview == null) {
                             "That photo could not be prepared. Remove it and pick it again."
                         } else ""
                     }
@@ -927,7 +937,7 @@ fun ChatScreen(
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            error = ""
+            fileError = ""
             try {
                 val name = uriDisplayName(uri, uri.lastPathSegment?.substringAfterLast('/')?.take(100) ?: "File")
                 val mime = context.contentResolver.getType(uri)?.lowercase()
@@ -966,7 +976,7 @@ fun ChatScreen(
                     )
                 )
             } catch (e: Exception) {
-                error = e.message ?: "Could not read that file."
+                fileError = e.message ?: "Could not read that file."
             }
         }
     }
@@ -1013,6 +1023,7 @@ fun ChatScreen(
             attachmentScope.launch { attachmentLift.snapTo(0f) }
             streaming = false
             error = ""
+            fileError = ""
             persistRefusedIds = emptySet()
         }
     }
@@ -1070,6 +1081,7 @@ fun ChatScreen(
         }
         draft = ""
         error = ""
+        fileError = ""
         if (existingUser == null) {
             // Save every attachment privately and record it with the message. The repository mirrors the
             // first image into the legacy attachmentPath/MimeType fields, so the provider and the old
@@ -1106,7 +1118,7 @@ fun ChatScreen(
                     val originalSize = runCatching { staged.length() }.getOrDefault(0L)
                     val jpeg = att.bytes ?: runCatching { PhotoDownscaler.downscaleFile(staged)?.jpeg }.getOrNull()
                     if (jpeg == null || jpeg.isEmpty()) {
-                        error = "That photo could not be read. Remove it and pick it again."
+                        fileError = "That photo could not be read. Remove it and pick it again."
                         return
                     }
                     val originalPath = runCatching {
@@ -1115,11 +1127,11 @@ fun ChatScreen(
                             staged.extension.ifBlank { "jpg" },
                         )
                     }.getOrElse {
-                        error = it.message ?: "Could not save the photo."
+                        fileError = it.message ?: "Could not save the photo."
                         return
                     }
                     // The 2048 px model copy is REQUIRED here: the ORIGINAL must never be the thing a
-                    // model receives. If it cannot be saved, the send stops with an error and the
+                    // model receives. If it cannot be saved, the send stops with a file error and the
                     // attachment stays in the composer (nothing is lost and nothing oversized is sent).
                     val modelPath = runCatching {
                         attachmentStore.saveAny(
@@ -1128,7 +1140,7 @@ fun ChatScreen(
                         )
                     }.getOrNull()
                     if (modelPath == null) {
-                        error = "Could not prepare that photo for sending. Try again."
+                        fileError = "Could not prepare that photo for sending. Try again."
                         return
                     }
                     records += com.gratis.app.data.ChatMessageAttachment(
@@ -1145,7 +1157,7 @@ fun ChatScreen(
                 val bytes = att.bytes
                 if (bytes == null || bytes.isEmpty()) {
                     if (att.kind == ComposerAttachmentKind.VIDEO && att.videoLoading && att.uri == null) {
-                        error = "The video is still being prepared. Try again in a moment."
+                        fileError = "The video is still being prepared. Try again in a moment."
                         return
                     }
                     continue
@@ -1156,7 +1168,7 @@ fun ChatScreen(
                         ChatAttachmentStore.MAX_ATTACHMENT_BYTES,
                     )
                 }.getOrElse {
-                    error = it.message ?: "Could not save the attachment."
+                    fileError = it.message ?: "Could not save the attachment."
                     return
                 }
                 records += com.gratis.app.data.ChatMessageAttachment(
@@ -1796,6 +1808,25 @@ fun ChatScreen(
             }
             }
         }
+        // ROUND 12 ITEM 2 (owner, 2026-12-27): A FILE ERROR IS ITS OWN LINE.
+        // It names the file problem, it never shows "Add or check a provider key in Settings.", it has no
+        // Try again button (the message was never sent), and it clears on the next pick or when the user
+        // types (see the onTextChanged callback on VoiceComposer and addPickedUris / the picker callbacks).
+        if (fileError.isNotBlank()) {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text(
+                    fileError,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("file_error"),
+                )
+            }
+        }
+        // The provider/key error keeps its exact old look: the error line, the "Add or check a provider key
+        // in Settings." line and Try again. ONLY this block (a real key or provider failure from the send
+        // path) can draw the provider-key line.
         if (error.isNotBlank()) {
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
@@ -1803,7 +1834,8 @@ fun ChatScreen(
                     Text(
                         "Add or check a provider key in Settings.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.testTag("provider_key_hint"),
                     )
                 }
                 if (messages.any { it.role == "user" }) {
@@ -1847,6 +1879,9 @@ fun ChatScreen(
             onProgress = { cardProgress = it },
             onTextLines = { textLines = it },
             onHasText = { composerHasText = it },
+            // ROUND 12 ITEM 2: typing clears a file error (and a stale provider-key error) at once,
+            // even if the field already had text.
+            onTextChanged = { if (fileError.isNotBlank() || error.isNotBlank()) { fileError = ""; error = "" } },
             // THE KEYBOARD MUST LIFT THE BOX. The app draws edge to edge (targetSdk 35), so the window is
             // not resized when the keyboard opens: without this padding the bar stayed behind it.
             // The bar must sit ABOVE the gesture bar (edge-to-edge) and above the keyboard.
@@ -1911,7 +1946,8 @@ fun ChatScreen(
                 onTakePhoto = { launchCamera() },
                 onPickImage = {
                     // ROUND 10 ITEM 4: the Photos tile opens the system picker for images AND videos,
-                    // multiple selection.
+                    // multiple selection. ROUND 12 ITEM 2: a new pick clears the previous file error.
+                    fileError = ""
                     mediaPicker.launch(
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
                     )

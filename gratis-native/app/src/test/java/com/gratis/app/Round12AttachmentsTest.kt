@@ -539,4 +539,84 @@ class Round12AttachmentsTest {
         assertTrue("an unavailable video must not open the preview", !exists("preview_video_page"))
         assertTrue("the message row must still be there after the tap", exists("message_attachments_row"))
     }
+
+    // ---------------------------------------------------------------------------------------------
+    // ITEM 2a: a FILE error names the file problem, never shows the provider-key line, and clears when
+    // the user types and on the next pick.
+    // ---------------------------------------------------------------------------------------------
+    @Test
+    fun aFileErrorNeverShowsTheProviderKeyLineAndClearsOnTypingAndOnTheNextPick() {
+        clearStore()
+        setScreen()
+        // Pick a photo whose file does not exist: a real file problem, not a size problem.
+        val started = openPhotosPicker()
+        val missing = Uri.fromFile(File(context.cacheDir, "missing-photo.png"))
+        dispatch(started.requestCode, pickedResult(missing))
+        waitUntil("the file error must show") { exists("file_error") }
+        assertTrue(
+            "the file error must name the file problem",
+            compose.onAllNodesWithText("Could not read that photo.", useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty(),
+        )
+        assertTrue(
+            "a file error must NOT show 'Add or check a provider key in Settings.'",
+            compose.onAllNodesWithText("Add or check a provider key in Settings.", useUnmergedTree = true)
+                .fetchSemanticsNodes().isEmpty(),
+        )
+        assertFalse("the provider-key hint must not be drawn under a file error", exists("provider_key_hint"))
+        assertFalse("a file error is not a failed send: no Try again button", exists("retry_failed_send"))
+
+        // Typing clears it.
+        compose.onNodeWithTag("chat_composer").performTextInput("a")
+        compose.waitForIdle()
+        assertFalse("typing must clear the file error", exists("file_error"))
+
+        // A new pick clears it too: first trigger it again, then pick a valid photo.
+        val started2 = openPhotosPicker()
+        dispatch(started2.requestCode, pickedResult(missing))
+        waitUntil("the file error must show again") { exists("file_error") }
+        val started3 = openPhotosPicker()
+        val good = Bitmap.createBitmap(120, 80, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF33AA55.toInt()) }
+        dispatch(started3.requestCode, pickedResult(cacheFile("good.jpg", jpegBytes(good))))
+        waitUntil("the next pick must attach the photo") {
+            pending.value.any { it.kind == ComposerAttachmentKind.IMAGE && it.bitmap != null }
+        }
+        assertFalse("the next pick must clear the old file error", exists("file_error"))
+        assertTrue(
+            "the valid photo must be attached and there must be no stale 'too large' line",
+            compose.onAllNodesWithText("That file is too large.", substring = true, useUnmergedTree = true)
+                .fetchSemanticsNodes().isEmpty(),
+        )
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // ITEM 2b: a REAL key/provider error still shows the provider-key line.
+    // ---------------------------------------------------------------------------------------------
+    @Test
+    fun aRealProviderKeyErrorStillShowsTheProviderKeyLine() {
+        clearStore()
+        // Choose a provider that has no saved key. The send path then fails with "No key is saved for ...".
+        NativePreferences(context).setModel("gemini", "gemini-2.0-flash")
+        setScreen()
+        compose.onNodeWithTag("chat_composer").performTextInput("hello")
+        compose.waitForIdle()
+        compose.onNodeWithTag("send_message", useUnmergedTree = true).performClick()
+        waitUntil("a send with no key must show the provider error") { exists("provider_key_hint") }
+        assertTrue(
+            "a real key error must show 'Add or check a provider key in Settings.'",
+            compose.onAllNodesWithText("Add or check a provider key in Settings.", useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty(),
+        )
+        assertTrue(
+            "the error must say the key is missing",
+            compose.onAllNodesWithText("No key is saved", substring = true, useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty(),
+        )
+        assertFalse("a provider error is not a file error", exists("file_error"))
+        assertTrue("the failed send keeps its Try again button", exists("retry_failed_send"))
+        // Typing a new message clears the old provider error line too.
+        compose.onNodeWithTag("chat_composer").performTextInput("again")
+        compose.waitForIdle()
+        assertFalse("typing clears the stale provider-key line", exists("provider_key_hint"))
+    }
 }
