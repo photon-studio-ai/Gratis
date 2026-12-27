@@ -135,6 +135,7 @@ import com.gratis.app.data.ProjectRepository
 import com.gratis.app.data.NativePreferences
 import com.gratis.app.data.SecureKeyStore
 import com.gratis.app.data.OfflineStream
+import com.gratis.app.data.PhotoDownscaler
 import java.io.File
 import java.util.UUID
 import androidx.core.content.FileProvider
@@ -176,6 +177,20 @@ private const val GREETING_KEYBOARD_REFERENCE_PX = 832
 internal fun modelImageCapable(providerId: String): Boolean =
     providerId == "gemini" || providerId == "openrouter"
 
+/**
+ * ROUND 12 ITEM 1 (owner, 2026-12-27): "Only send bytes if the model really accepts video." No request
+ * builder in Gratis carries a video part: Gemini's inline data path here is images only, and the
+ * OpenAI-style bodies have no video part either (the NVIDIA models are text-only). So this is false for
+ * every provider, and the app NEVER reads a video's bytes to send them. When a provider really accepts
+ * video, this one function is where its id is added and the send path reads the referenced URI as a
+ * stream. The chat note already tells the truth for every model.
+ */
+internal fun modelVideoCapable(providerId: String): Boolean = false
+
+/** The sentence added to the chat note when Android refused to keep a picked video's access. */
+internal const val VIDEO_ACCESS_REFUSED_SENTENCE =
+    "Android did not keep access to this video, so it may not play after the app is closed."
+
 /** The chat note for attachments the selected model will not receive; empty when everything is sent. */
 internal fun modelDeliveryNote(providerId: String, modelId: String, images: Int, videos: Int, files: Int): String {
     if (images <= 0 && videos <= 0 && files <= 0) return ""
@@ -216,6 +231,7 @@ private val VIDEO_MIME_BY_EXT = mapOf(
 private val IMAGE_MIME_BY_EXT = mapOf(
     "png" to "image/png", "webp" to "image/webp", "jpg" to "image/jpeg", "jpeg" to "image/jpeg",
 )
+private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "bmp")
 
 /** ROUND 9 ITEM 3: the one snapshot the chat list's bottom-follow reads (layout, max scroll, content). */
 private data class ChatListSnapshot(
@@ -348,6 +364,8 @@ fun ChatScreen(
     var approvalMessage by remember { mutableStateOf("") }
     var approvalAction by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
     var error by remember { mutableStateOf("") }
+    // ROUND 12 ITEM 1: ids of picked videos whose persistable access Android refused (logged + reported).
+    var persistRefusedIds by remember { mutableStateOf(emptySet<String>()) }
     var projectTick by remember { mutableStateOf(0) }
     // ROUND 4: a project chosen from "Add to chat" before the first message exists is remembered here
     // and assigned to the chat the moment it is created.
@@ -379,6 +397,8 @@ fun ChatScreen(
         val wasLast = current.size == 1
         attachmentRemovalToken += 1
         attachmentRemoval = AttachmentRemovalEvent(attachmentRemovalToken, attachment, index, wasLast)
+        // ROUND 12 ITEM 1: a photo removed before sending leaves no staged original behind.
+        attachment.originalFile?.let { staged -> runCatching { staged.delete() } }
         attachmentState.value = current.filterNot { it.id == attachment.id }
     }
 
@@ -489,10 +509,13 @@ fun ChatScreen(
         durationLabel = attachment.durationLabel,
         typeLabel = attachment.typeLabel,
         textContent = attachment.textContent,
+        uri = attachment.uri,
     )
 
     fun messagePreview(attachment: com.gratis.app.data.ChatMessageAttachment): PreviewAttachment {
-        val bytes = attachmentStore.readAny(attachment.path, ChatAttachmentStore.MAX_ATTACHMENT_BYTES)
+        // ROUND 12 ITEM 1: a sent IMAGE is the kept ORIGINAL (its whole file may be 12 MB+), decoded
+        // SAMPLED off the file, not read into a byte array; a sent VIDEO keeps its URI and is never
+        // copied; a FILE is still read (it is small and its whole text is shown).
         val kind = when (attachment.kind) {
             com.gratis.app.data.ChatMessageAttachment.KIND_IMAGE -> ComposerAttachmentKind.IMAGE
             com.gratis.app.data.ChatMessageAttachment.KIND_VIDEO -> ComposerAttachmentKind.VIDEO
@@ -504,49 +527,76 @@ fun ChatScreen(
         )
         val ext = attachment.name.substringAfterLast('.', "").lowercase()
         val isText = attachment.mimeType.startsWith("text/") || ext in textTypes
+        val bytes = when {
+            kind == ComposerAttachmentKind.FILE -> attachmentStore.readAny(attachment.path, ChatAttachmentStore.MAX_ATTACHMENT_BYTES)
+            kind == ComposerAttachmentKind.VIDEO && attachment.uri.isNullOrBlank() ->
+                attachmentStore.readAny(attachment.path, ChatAttachmentStore.MAX_ATTACHMENT_BYTES)
+            else -> null
+        }
         return PreviewAttachment(
-            id = attachment.path,
+            id = if (attachment.path.isNotBlank()) attachment.path else attachment.uri.orEmpty(),
             kind = kind,
             name = attachment.name,
             mimeType = attachment.mimeType,
             bytes = bytes,
-            bitmap = if (kind == ComposerAttachmentKind.IMAGE && bytes != null) {
-                runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull()
+            bitmap = if (kind == ComposerAttachmentKind.IMAGE) {
+                runCatching { attachmentStore.readBitmap(attachment.path)?.asImageBitmap() }.getOrNull()
             } else null,
             durationMs = attachment.durationMs,
             durationLabel = attachment.durationMs?.let { AttachmentMotion.formatDuration(it) },
             typeLabel = ext.uppercase().take(5).ifBlank { attachment.mimeType.substringAfter('/', "FILE").uppercase().take(5) },
             textContent = if (isText) bytes?.let { String(it, Charsets.UTF_8).take(200_000) } else null,
+            uri = attachment.uri?.let { runCatching { Uri.parse(it) }.getOrNull() },
         )
     }
 
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val file = pendingCameraFile
         pendingCameraFile = null
+        error = ""
         if (ok && file != null) {
-            try {
-                val bytes = file.readBytes()
-                if (bytes.size > ChatAttachmentStore.MAX_IMAGE_BYTES) {
-                    throw IllegalArgumentException("Images must be 5 MB or smaller.")
+            // ROUND 12 ITEM 1 (owner, 2026-12-27): A CAMERA PHOTO IS NEVER REJECTED AT 5 MB and is never
+            // read as one huge byte array. The original is stream-copied into private staging (kept for
+            // the preview), then decoded SAMPLED and downscaled to the 2048 px JPEG that a model receives,
+            // both off the main thread. The old `file.readBytes()` + 5 MB throw is gone.
+            val id = UUID.randomUUID().toString()
+            attachmentScope.launch {
+                val prepared = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val staged = attachmentStore.stageFromFile(file, id, "jpg")
+                            ?: throw IllegalArgumentException("Could not read that photo.")
+                        val preview = attachmentStore.decodeSampled(staged)
+                        val jpeg = PhotoDownscaler.downscaleFile(staged)?.jpeg
+                        Triple(staged, preview, jpeg)
+                    }
                 }
-                val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-                addPickedAttachment(
-                    ComposerAttachment(
-                        id = UUID.randomUUID().toString(),
-                        kind = ComposerAttachmentKind.IMAGE,
-                        name = "Camera photo",
-                        mimeType = "image/jpeg",
-                        bytes = bytes,
-                        bitmap = bitmap,
-                        typeLabel = "Image",
+                file.delete()
+                val result = prepared.getOrNull()
+                if (result == null) {
+                    error = prepared.exceptionOrNull()?.message?.takeIf { it.isNotBlank() }
+                        ?: "Could not read that photo."
+                } else {
+                    val (staged, preview, jpeg) = result
+                    addPickedAttachment(
+                        ComposerAttachment(
+                            id = id,
+                            kind = ComposerAttachmentKind.IMAGE,
+                            name = "Camera photo",
+                            mimeType = "image/jpeg",
+                            bytes = jpeg,
+                            bitmap = preview?.asImageBitmap(),
+                            typeLabel = "Image",
+                            originalFile = staged,
+                        )
                     )
-                )
-                error = ""
-            } catch (e: Exception) {
-                error = e.message ?: "Could not attach that photo."
+                    if (jpeg == null || preview == null) {
+                        error = "That photo could not be prepared. Remove it and take it again."
+                    }
+                }
             }
+        } else {
+            file?.delete()
         }
-        file?.delete()
     }
     // ROUND 10 ITEM 4: ONE metadata reader for a picked video uri and a recorded video file. The probe
     // seam (tests only) returns the duration/frame; otherwise MediaMetadataRetriever reads them.
@@ -601,19 +651,34 @@ fun ChatScreen(
     // the frame through videoInfoOverride (Robolectric has no decoder); the app reads the stored private
     // file with MediaMetadataRetriever through readVideoInfo. The row calls this on the IO dispatcher.
     val sentVideoFrameLoader: (com.gratis.app.data.ChatMessageAttachment) -> ImageBitmap? = { attachment ->
-        val file = attachmentStore.fileFor(attachment.path)
-        readVideoInfo(file?.let { Uri.fromFile(it) } ?: Uri.EMPTY, file)?.frame?.asImageBitmap()
+        // ROUND 12 ITEM 1: a sent video keeps its URI (or, for an old record, its private file); its first
+        // frame is read from that reference. The row checks readability first and shows
+        // "Video no longer available" when the original is gone.
+        val uri = attachment.uri?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        val file = if (attachment.path.isNotBlank()) attachmentStore.fileFor(attachment.path) else null
+        val source = uri ?: file?.let { Uri.fromFile(it) }
+        if (source == null) {
+            null
+        } else {
+            readVideoInfo(source, if (uri == null) file else null)?.frame?.asImageBitmap()
+        }
     }
 
     val recordVideoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CaptureVideo()) { ok ->
         val file = pendingVideoFile
         pendingVideoFile = null
-        if (ok && file != null) {
-            try {
-                if (file.length() > ChatAttachmentStore.MAX_ATTACHMENT_BYTES) {
-                    throw IllegalArgumentException("Videos must be 20 MB or smaller.")
-                }
-                val id = UUID.randomUUID().toString()
+        error = ""
+        if (ok && file != null && file.isFile && file.length() > 0L) {
+            // ROUND 12 ITEM 1 (owner, 2026-12-27): the recorded clip lives in filesDir/chat_recordings (the
+            // camera wrote it straight there through our FileProvider), is NEVER copied and NEVER read as
+            // bytes, and is attached BY REFERENCE. No 20 MB limit, no "Videos must be 20 MB or smaller."
+            val id = UUID.randomUUID().toString()
+            val clipUri = runCatching {
+                FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
+            }.getOrNull()
+            if (clipUri == null) {
+                error = "Could not attach that video."
+            } else {
                 addPickedAttachment(
                     ComposerAttachment(
                         id = id,
@@ -622,16 +687,14 @@ fun ChatScreen(
                         mimeType = "video/mp4",
                         typeLabel = "Video",
                         videoLoading = true,
+                        uri = clipUri,
                     )
                 )
                 attachmentScope.launch {
-                    val uri = Uri.fromFile(file)
-                    // ROUND 11 ITEM 2: three phases so the loading tile can show whatever is READY:
-                    //   1) the duration (fast) -> the duration chip appears;
-                    //   2) the first frame -> shown with the thin ring spinner still turning;
-                    //   3) the bytes -> done, spinner goes.
-                    val duration = withContext(Dispatchers.IO) { readVideoDurationMs(uri, file) }
-                    if (duration != null) {
+                    // ROUND 11 ITEM 2: duration FIRST (chip), then the first frame; then the tile is done.
+                    // ROUND 12 ITEM 1: there is no third "read the bytes" phase any more.
+                    val duration = withContext(Dispatchers.IO) { readVideoDurationMs(Uri.fromFile(file), file) }
+                    if (duration != null && attachmentState.value.any { it.id == id }) {
                         attachmentState.value = attachmentState.value.map { item ->
                             if (item.id != id) item else item.copy(
                                 durationMs = duration,
@@ -639,52 +702,38 @@ fun ChatScreen(
                             )
                         }
                     }
-                    val info = withContext(Dispatchers.IO) { readVideoInfo(uri, file) }
+                    val info = withContext(Dispatchers.IO) { readVideoInfo(Uri.fromFile(file), file) }
                     val frame = info?.frame
-                    if (attachmentState.value.any { it.id == id } && (frame != null || info?.durationMs != null)) {
+                    val stillThere = attachmentState.value.any { it.id == id }
+                    if (stillThere) {
                         attachmentState.value = attachmentState.value.map { item ->
                             if (item.id != id) item else item.copy(
                                 bitmap = frame?.asImageBitmap() ?: item.bitmap,
                                 durationMs = item.durationMs ?: info?.durationMs,
                                 durationLabel = item.durationLabel
                                     ?: info?.durationMs?.let { AttachmentMotion.formatDuration(it) },
+                                videoLoading = false,
                             )
                         }
-                    }
-                    val loaded = withContext(Dispatchers.IO) { runCatching { file.readBytes() } }
-                    file.delete()
-                    if (attachmentState.value.none { it.id == id }) {
-                        // The owner removed the loading tile: nothing to update and no error to show.
-                    } else {
-                        val bytes = loaded.getOrNull()
-                        if (bytes == null) {
-                            attachmentState.value = attachmentState.value.filterNot { it.id == id }
-                            error = "Could not read that video."
-                        } else {
-                            attachmentState.value = attachmentState.value.map { item ->
-                                if (item.id != id) item else item.copy(
-                                    bytes = bytes,
-                                    durationMs = item.durationMs ?: info?.durationMs,
-                                    durationLabel = item.durationLabel
-                                        ?: info?.durationMs?.let { AttachmentMotion.formatDuration(it) },
-                                    videoLoading = false,
-                                )
-                            }
-                            error = ""
+                        // A recorded clip that cannot be read stays attached (never silently dropped) and
+                        // the file problem is named.
+                        if (duration == null && frame == null) {
+                            error = "Could not read that video. It is still attached."
                         }
                     }
                 }
-            } catch (e: Exception) {
-                file.delete()
-                error = e.message ?: "Could not attach that video."
             }
         } else {
             file?.delete()
+            if (ok) error = "The recording was not saved."
         }
     }
 
     fun launchCamera() {
+        error = ""
         try {
+            // The camera's own output is a temporary cache file; it is stream-copied to private staging
+            // the moment the camera returns, so the photo's original never depends on the cache.
             val file = File(context.cacheDir, "gratis_camera_${System.currentTimeMillis()}.jpg")
             val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
             pendingCameraFile = file
@@ -695,8 +744,13 @@ fun ChatScreen(
     }
 
     fun launchVideo() {
+        error = ""
         try {
-            val file = File(context.cacheDir, "gratis_video_${System.currentTimeMillis()}.mp4")
+            // ROUND 12 ITEM 1 (owner, 2026-12-27): CAMERA RECORDINGS ARE PERMANENT. The clip is written
+            // into filesDir/chat_recordings (not the cache), so it survives the cache being cleared and
+            // the sent message keeps playing.
+            val dir = File(context.filesDir, "chat_recordings").apply { mkdirs() }
+            val file = File(dir, "gratis_video_${System.currentTimeMillis()}.mp4")
             val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
             pendingVideoFile = file
             recordVideoLauncher.launch(uri)
@@ -736,13 +790,17 @@ fun ChatScreen(
         }
     }
 
-    // ROUND 10 ITEM 4: the Photos picker now returns IMAGES AND VIDEOS (multiple selection). Each URI is
-    // classified by its mime type (falling back to its extension); a placeholder tile is added at once
-    // (image: still loading; video: spinner), then bytes + bitmap / duration + first frame are read on the
-    // IO dispatcher and the tile is updated. The video then has the duration chip, the remove button and
-    // the existing video preview (play/pause). Record video shares the same ComposerAttachment and
-    // readVideoInfo path.
+    // ROUND 12 ITEM 1 (owner, 2026-12-27): PICKING NEVER REJECTS OR DROPS A NORMAL PHOTO OR VIDEO.
+    //   PHOTO: the ORIGINAL is stream-copied into private staging (kept for the preview, never into a byte
+    //          array); a sampled decode is the preview, and a long-side-2048 JPEG with the photo's
+    //          rotation applied is the copy a model that accepts images receives. No size limit exists.
+    //   VIDEO: kept BY REFERENCE. takePersistableUriPermission is requested (a refusal is logged and noted
+    //          to the owner); the duration and first frame are read straight from the URI; the bytes are
+    //          NEVER read. Whatever happens, the tile stays attached.
+    //   The old code read the image with a 5 MB cap and the video with a 20 MB cap and REMOVED the video
+    //   tile when the read failed; both are gone.
     fun addPickedUris(uris: List<Uri>) {
+        error = ""
         uris.forEach { uri ->
             // ROUND 10 ITEM 4: fall back to the URI's own file name when the provider gives no display
             // name (some pickers/providers return none, and a plain file URI has none), so the extension
@@ -767,15 +825,25 @@ fun ChatScreen(
                         mimeType = mime,
                         typeLabel = "Video",
                         videoLoading = true,
+                        uri = uri,
                     )
                 )
                 attachmentScope.launch {
-                    // ROUND 11 ITEM 2: three phases so the loading tile can show whatever is READY:
-                    //   1) the duration (fast) -> the duration chip appears;
-                    //   2) the first frame -> shown with the thin ring spinner still turning;
-                    //   3) the bytes -> done, spinner goes.
+                    // ROUND 12 ITEM 1: ask Android to keep read access across restarts. A test-only
+                    // file:// URI is not a provider grant (nothing to persist); a content URI that is
+                    // refused is LOGGED and reported to the owner in the chat note when the video is sent,
+                    // and the video still attaches.
+                    if (uri.scheme != "file") {
+                        val kept = withContext(Dispatchers.IO) { attachmentStore.takePersistableRead(uri) }
+                        if (!kept) {
+                            DebugLog.add("VIDEO access", "takePersistableUriPermission refused for $name")
+                            persistRefusedIds = persistRefusedIds + id
+                        }
+                    }
+                    // ROUND 11 ITEM 2: duration FIRST (chip), then the first frame. ROUND 12 ITEM 1: there
+                    // is no byte-reading phase; the tile is done after the frame.
                     val duration = withContext(Dispatchers.IO) { readVideoDurationMs(uri, null) }
-                    if (duration != null) {
+                    if (duration != null && attachmentState.value.any { it.id == id }) {
                         attachmentState.value = attachmentState.value.map { item ->
                             if (item.id != id) item else item.copy(
                                 durationMs = duration,
@@ -785,45 +853,34 @@ fun ChatScreen(
                     }
                     val info = withContext(Dispatchers.IO) { readVideoInfo(uri, null) }
                     val frame = info?.frame
-                    if (attachmentState.value.any { it.id == id } && (frame != null || info?.durationMs != null)) {
+                    if (attachmentState.value.any { it.id == id }) {
                         attachmentState.value = attachmentState.value.map { item ->
                             if (item.id != id) item else item.copy(
                                 bitmap = frame?.asImageBitmap() ?: item.bitmap,
                                 durationMs = item.durationMs ?: info?.durationMs,
                                 durationLabel = item.durationLabel
                                     ?: info?.durationMs?.let { AttachmentMotion.formatDuration(it) },
+                                videoLoading = false,
                             )
                         }
-                    }
-                    val loaded = withContext(Dispatchers.IO) {
-                        runCatching {
-                            readUriBytes(uri, ChatAttachmentStore.MAX_ATTACHMENT_BYTES)
-                                ?: throw IllegalArgumentException("Could not open that video.")
-                        }
-                    }
-                    if (attachmentState.value.none { it.id == id }) {
-                        // The owner removed the loading tile: nothing to update and no error to show.
-                    } else {
-                        val bytes = loaded.getOrNull()
-                        if (bytes == null) {
-                            attachmentState.value = attachmentState.value.filterNot { it.id == id }
-                            error = loaded.exceptionOrNull()?.message?.takeIf { it.isNotBlank() } ?: "Could not read that video."
-                        } else {
-                            attachmentState.value = attachmentState.value.map { item ->
-                                if (item.id != id) item else item.copy(
-                                    bytes = bytes,
-                                    durationMs = item.durationMs ?: info?.durationMs,
-                                    durationLabel = item.durationLabel
-                                        ?: info?.durationMs?.let { AttachmentMotion.formatDuration(it) },
-                                    videoLoading = false,
-                                )
-                            }
-                            error = ""
+                        // A video whose metadata cannot be read is STILL ATTACHED (never silently dropped
+                        // and never hit by a size cap); the file problem is named.
+                        if (duration == null && frame == null) {
+                            error = "Could not read that video. It is still attached."
                         }
                     }
                 }
             } else {
                 val mime = if (rawMime.startsWith("image/")) rawMime else IMAGE_MIME_BY_EXT[ext] ?: "image/jpeg"
+                val photoExt = when {
+                    rawMime.contains("png") -> "png"
+                    rawMime.contains("webp") -> "webp"
+                    rawMime.contains("heic") -> "heic"
+                    rawMime.contains("heif") -> "heif"
+                    rawMime.contains("gif") -> "gif"
+                    ext in setOf("png", "webp", "heic", "heif", "gif") -> ext
+                    else -> "jpg"
+                }
                 addPickedAttachment(
                     ComposerAttachment(
                         id = id,
@@ -834,27 +891,34 @@ fun ChatScreen(
                     )
                 )
                 attachmentScope.launch {
-                    val loaded = withContext(Dispatchers.IO) {
+                    val prepared = withContext(Dispatchers.IO) {
                         runCatching {
-                            val bytes = readUriBytes(uri, ChatAttachmentStore.MAX_IMAGE_BYTES)
-                                ?: throw IllegalArgumentException("Could not open that image.")
-                            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                                ?: throw IllegalArgumentException("Could not read that image.")
-                            Pair(bytes, bitmap)
+                            val staged = attachmentStore.stageFromUri(
+                                context.contentResolver, uri, id, photoExt,
+                            ) ?: throw IllegalArgumentException("Could not read that photo.")
+                            val preview = attachmentStore.decodeSampled(staged)
+                            val jpeg = PhotoDownscaler.downscaleFile(staged)?.jpeg
+                            Triple(staged, preview, jpeg)
                         }
                     }
-                    val result = loaded.getOrNull()
+                    val result = prepared.getOrNull()
                     if (result == null) {
+                        // Genuinely unreadable (not too large): name the file problem and do not pretend.
                         attachmentState.value = attachmentState.value.filterNot { it.id == id }
-                        error = loaded.exceptionOrNull()?.message?.takeIf { it.isNotBlank() } ?: "Could not read that image."
+                        error = prepared.exceptionOrNull()?.message?.takeIf { it.isNotBlank() }
+                            ?: "Could not read that photo."
                     } else {
+                        val (staged, preview, jpeg) = result
                         attachmentState.value = attachmentState.value.map { item ->
                             if (item.id != id) item else item.copy(
-                                bytes = result.first,
-                                bitmap = result.second.asImageBitmap(),
+                                bytes = jpeg,
+                                bitmap = preview?.asImageBitmap(),
+                                originalFile = staged,
                             )
                         }
-                        error = ""
+                        error = if (jpeg == null || preview == null) {
+                            "That photo could not be prepared. Remove it and pick it again."
+                        } else ""
                     }
                 }
             }
@@ -863,15 +927,26 @@ fun ChatScreen(
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
+            error = ""
             try {
-                val bytes = readUriBytes(uri, ChatAttachmentStore.MAX_ATTACHMENT_BYTES)
-                    ?: throw IllegalArgumentException("Could not open that file.")
                 val name = uriDisplayName(uri, uri.lastPathSegment?.substringAfterLast('/')?.take(100) ?: "File")
                 val mime = context.contentResolver.getType(uri)?.lowercase()
                     ?: android.webkit.MimeTypeMap.getSingleton()
                         .getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
                     ?: "application/octet-stream"
-                val ext = name.substringAfterLast('.', "").uppercase().take(5)
+                val extRaw = name.substringAfterLast('.', "").lowercase()
+                // ROUND 12 ITEM 1: the Files tile can also return a PHOTO or a VIDEO (it accepts any type).
+                // A photo/video goes through the SAME no-limit, reference-keeping path as the Photos
+                // picker, so a large video chosen from Files is neither read into memory nor rejected.
+                if (mime.startsWith("video/") || mime.startsWith("image/") ||
+                    extRaw in VIDEO_EXTENSIONS || extRaw in IMAGE_EXTENSIONS
+                ) {
+                    addPickedUris(listOf(uri))
+                    return@rememberLauncherForActivityResult
+                }
+                val bytes = readUriBytes(uri, ChatAttachmentStore.MAX_ATTACHMENT_BYTES)
+                    ?: throw IllegalArgumentException("Could not open that file.")
+                val ext = extRaw.uppercase().take(5)
                 val typeLabel = ext.ifBlank { mime.substringAfter('/', "FILE").uppercase().take(5) }
                 val textTypes = setOf(
                     "txt", "md", "json", "csv", "kt", "kts", "java", "js", "jsx", "ts", "tsx", "html", "htm",
@@ -890,7 +965,6 @@ fun ChatScreen(
                         textContent = textContent,
                     )
                 )
-                error = ""
             } catch (e: Exception) {
                 error = e.message ?: "Could not read that file."
             }
@@ -931,11 +1005,15 @@ fun ChatScreen(
             messages = initialChatId?.let { repository.get(it)?.messages }.orEmpty()
             draft = ""
             attachmentRemoval = null
+            // ROUND 12 ITEM 1: a pending photo's staged original is dropped when the chat changes, so no
+            // orphan copy is left in private storage.
+            attachmentState.value.forEach { att -> att.originalFile?.let { runCatching { it.delete() } } }
             attachmentState.value = emptyList()
             pendingProjectId = null
             attachmentScope.launch { attachmentLift.snapTo(0f) }
             streaming = false
             error = ""
+            persistRefusedIds = emptySet()
         }
     }
 
@@ -998,9 +1076,75 @@ fun ChatScreen(
             // single-image bubble path keep working.
             val records = mutableListOf<com.gratis.app.data.ChatMessageAttachment>()
             for (att in pending) {
+                val kind = when (att.kind) {
+                    ComposerAttachmentKind.IMAGE -> com.gratis.app.data.ChatMessageAttachment.KIND_IMAGE
+                    ComposerAttachmentKind.VIDEO -> com.gratis.app.data.ChatMessageAttachment.KIND_VIDEO
+                    ComposerAttachmentKind.FILE -> com.gratis.app.data.ChatMessageAttachment.KIND_FILE
+                }
+                // ROUND 12 ITEM 1 (owner, 2026-12-27): A VIDEO GOES BY REFERENCE. Nothing is copied, no
+                // byte is read, and the message keeps the SAME URI - so it still plays after the app is
+                // restarted. Only if a provider really accepted video (modelVideoCapable) would its bytes
+                // ever be streamed, and no provider here does.
+                val referenceUri = if (att.kind == ComposerAttachmentKind.VIDEO) att.uri else null
+                if (referenceUri != null) {
+                    records += com.gratis.app.data.ChatMessageAttachment(
+                        path = "",
+                        mimeType = att.mimeType,
+                        kind = kind,
+                        name = att.name,
+                        sizeBytes = runCatching { attachmentStore.uriSizeBytes(referenceUri) }.getOrDefault(0L),
+                        durationMs = att.durationMs,
+                        uri = referenceUri.toString(),
+                    )
+                    continue
+                }
+                // ROUND 12 ITEM 1: A PHOTO KEEPS ITS ORIGINAL FOR THE PREVIEW and sends the 2048 px JPEG
+                // to a model that accepts images. The original moves from staging into the chat folder
+                // (stream move, no byte array); the JPEG is the only copy encoded in memory.
+                if (att.kind == ComposerAttachmentKind.IMAGE && att.originalFile != null) {
+                    val staged = att.originalFile ?: error("the photo's original vanished from the composer")
+                    val originalSize = runCatching { staged.length() }.getOrDefault(0L)
+                    val jpeg = att.bytes ?: runCatching { PhotoDownscaler.downscaleFile(staged)?.jpeg }.getOrNull()
+                    if (jpeg == null || jpeg.isEmpty()) {
+                        error = "That photo could not be read. Remove it and pick it again."
+                        return
+                    }
+                    val originalPath = runCatching {
+                        attachmentStore.importStaged(
+                            staged, id, UUID.randomUUID().toString(),
+                            staged.extension.ifBlank { "jpg" },
+                        )
+                    }.getOrElse {
+                        error = it.message ?: "Could not save the photo."
+                        return
+                    }
+                    // The 2048 px model copy is REQUIRED here: the ORIGINAL must never be the thing a
+                    // model receives. If it cannot be saved, the send stops with an error and the
+                    // attachment stays in the composer (nothing is lost and nothing oversized is sent).
+                    val modelPath = runCatching {
+                        attachmentStore.saveAny(
+                            id, UUID.randomUUID().toString(), jpeg, "image/jpeg", "photo.jpg",
+                            ChatAttachmentStore.MAX_ATTACHMENT_BYTES,
+                        )
+                    }.getOrNull()
+                    if (modelPath == null) {
+                        error = "Could not prepare that photo for sending. Try again."
+                        return
+                    }
+                    records += com.gratis.app.data.ChatMessageAttachment(
+                        path = originalPath,
+                        mimeType = att.mimeType,
+                        kind = kind,
+                        name = att.name,
+                        sizeBytes = originalSize,
+                        durationMs = null,
+                        modelPath = modelPath,
+                    )
+                    continue
+                }
                 val bytes = att.bytes
                 if (bytes == null || bytes.isEmpty()) {
-                    if (att.kind == ComposerAttachmentKind.VIDEO && att.videoLoading) {
+                    if (att.kind == ComposerAttachmentKind.VIDEO && att.videoLoading && att.uri == null) {
                         error = "The video is still being prepared. Try again in a moment."
                         return
                     }
@@ -1014,11 +1158,6 @@ fun ChatScreen(
                 }.getOrElse {
                     error = it.message ?: "Could not save the attachment."
                     return
-                }
-                val kind = when (att.kind) {
-                    ComposerAttachmentKind.IMAGE -> com.gratis.app.data.ChatMessageAttachment.KIND_IMAGE
-                    ComposerAttachmentKind.VIDEO -> com.gratis.app.data.ChatMessageAttachment.KIND_VIDEO
-                    ComposerAttachmentKind.FILE -> com.gratis.app.data.ChatMessageAttachment.KIND_FILE
                 }
                 records += com.gratis.app.data.ChatMessageAttachment(
                     path = saved,
@@ -1035,16 +1174,26 @@ fun ChatScreen(
             // drop the attachment height at once (no shrink animation on send).
             attachmentRemoval = null
             attachmentState.value = emptyList()
+            persistRefusedIds = emptySet()
             attachmentScope.launch { attachmentLift.snapTo(0f) }
             // ROUND 5 ITEM 3: say in the chat exactly which attached bytes the selected model will
             // really receive. A system message (not the model's words) lists what is NOT sent.
-            val note = modelDeliveryNote(
+            var note = modelDeliveryNote(
                 providerId = preferences.selectedProvider(),
                 modelId = preferences.selectedModel(),
                 images = records.count { it.kind == com.gratis.app.data.ChatMessageAttachment.KIND_IMAGE },
                 videos = records.count { it.kind == com.gratis.app.data.ChatMessageAttachment.KIND_VIDEO },
                 files = records.count { it.kind == com.gratis.app.data.ChatMessageAttachment.KIND_FILE },
             )
+            // ROUND 12 ITEM 1: if Android refused to keep a picked video's access, say so in the chat
+            // (the refusal is also written to the debug log at pick time). Nothing is hidden.
+            val refused = pending.count { it.id in persistRefusedIds && it.kind == ComposerAttachmentKind.VIDEO }
+            if (refused > 0) {
+                note = when {
+                    note.isBlank() -> "Note from Gratis: $VIDEO_ACCESS_REFUSED_SENTENCE"
+                    else -> "$note $VIDEO_ACCESS_REFUSED_SENTENCE"
+                }
+            }
             if (note.isNotBlank()) {
                 repository.addMessage(id, "system", note)
             }
@@ -1070,7 +1219,15 @@ fun ChatScreen(
                 ProviderMessage(
                     role = message.role,
                     content = message.text,
-                    imageBase64 = if (imageCapable) attachmentStore.readBase64(message.attachmentPath) else null,
+                    // ROUND 12 ITEM 1: the model gets the downscaled JPEG (the first image attachment's
+                    // modelPath); the stored original is for the preview only. Old records without a
+                    // modelPath - and tests that state bytes in the legacy field - keep the old behaviour.
+                    imageBase64 = if (imageCapable) {
+                        val modelPath = message.attachments
+                            .firstOrNull { it.kind == com.gratis.app.data.ChatMessageAttachment.KIND_IMAGE }
+                            ?.modelPath
+                        attachmentStore.readBase64(modelPath ?: message.attachmentPath)
+                    } else null,
                     imageMimeType = if (imageCapable) message.attachmentMimeType else null
                 )
             })
@@ -1815,24 +1972,41 @@ private fun MessageAttachmentsRow(
         attachments.forEachIndexed { index, attachment ->
             val isImage = attachment.kind == com.gratis.app.data.ChatMessageAttachment.KIND_IMAGE
             val isVideo = attachment.kind == com.gratis.app.data.ChatMessageAttachment.KIND_VIDEO
+            // ROUND 12 ITEM 1: a sent image is the kept ORIGINAL (which may be 12 MB+). It is decoded
+            // SAMPLED from its private file, so the old 5 MB read cap cannot hide a normal photo.
             val imageBitmap = remember(attachment.path, isImage) {
-                if (!isImage) null else attachmentStore.readAny(attachment.path, ChatAttachmentStore.MAX_IMAGE_BYTES)
-                    ?.let { bytes -> BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }
+                if (!isImage) null else attachmentStore.readBitmap(attachment.path)?.asImageBitmap()
             }
-            // ROUND 11 ITEM 3: THE SENT VIDEO'S FIRST FRAME. It is read from the stored private file off
-            // the main thread (the JVM tests state it through the seam). While it is read a thin spinner
-            // shows; if it cannot be decoded, our own muted play glyph is drawn — never the old grey
-            // "Video 0:20" card.
-            var videoFrame by remember(attachment.path, isVideo) { mutableStateOf<ImageBitmap?>(null) }
-            var videoFrameLoading by remember(attachment.path, isVideo) { mutableStateOf(isVideo) }
-            LaunchedEffect(attachment.path, isVideo) {
+            // ROUND 11 ITEM 3: THE SENT VIDEO'S FIRST FRAME. It is read off the main thread (the JVM
+            // tests state it through the seam). While it is read a thin spinner shows; if it cannot be
+            // decoded, our own muted play glyph is drawn — never the old grey "Video 0:20" card.
+            // ROUND 12 ITEM 1: the video is kept BY REFERENCE. If its original is deleted or the access
+            // grant is gone, the message STAYS and the tile says "Video no longer available"; never a
+            // crash and never a silent removal.
+            var videoFrame by remember(attachment.uri, attachment.path, isVideo) { mutableStateOf<ImageBitmap?>(null) }
+            var videoFrameLoading by remember(attachment.uri, attachment.path, isVideo) { mutableStateOf(isVideo) }
+            var videoUnavailable by remember(attachment.uri, attachment.path, isVideo) { mutableStateOf(false) }
+            LaunchedEffect(attachment.uri, attachment.path, isVideo) {
                 if (isVideo) {
-                    videoFrame = withContext(Dispatchers.IO) { videoFrameLoader?.invoke(attachment) }
-                    videoFrameLoading = false
+                    val readable = withContext(Dispatchers.IO) {
+                        val ref = attachment.uri?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                        when {
+                            ref != null -> attachmentStore.uriAccessible(ref)
+                            attachment.path.isNotBlank() -> attachmentStore.fileFor(attachment.path) != null
+                            else -> false
+                        }
+                    }
+                    if (!readable) {
+                        videoUnavailable = true
+                        videoFrameLoading = false
+                    } else {
+                        videoFrame = withContext(Dispatchers.IO) { videoFrameLoader?.invoke(attachment) }
+                        videoFrameLoading = false
+                    }
                 }
             }
             val bitmap = if (isVideo) videoFrame else imageBitmap
-            val durationLabel = if (isVideo) {
+            val durationLabel = if (isVideo && !videoUnavailable) {
                 attachment.durationMs?.let { AttachmentMotion.formatDuration(it) }
             } else null
             // ROUND 6: an IMAGE thumbnail shows a short grey press circle for ~60 ms, then the preview
@@ -1841,6 +2015,9 @@ private fun MessageAttachmentsRow(
             val tapScope = rememberCoroutineScope()
             fun previewTap() {
                 if (pressCircle) return
+                // A video that is no longer available stays a message; tapping it does nothing (the tile
+                // itself says why). It never opens an empty preview and never removes the message.
+                if (isVideo && videoUnavailable) return
                 if (isImage) {
                     pressCircle = true
                     tapScope.launch {
@@ -1863,6 +2040,21 @@ private fun MessageAttachmentsRow(
                 contentAlignment = Alignment.Center,
             ) {
                 when {
+                    // ROUND 12 ITEM 1: the original is gone or its access was lost - keep the message and
+                    // say exactly that, in the same tile.
+                    isVideo && videoUnavailable -> Text(
+                        "Video no longer available",
+                        color = Color(0xFFA5A5A0),
+                        fontFamily = InterTight,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 13.sp,
+                        lineHeight = 16.sp,
+                        textAlign = TextAlign.Center,
+                        maxLines = 3,
+                        modifier = Modifier
+                            .padding(horizontal = 12.dp)
+                            .testTag("message_attachment_unavailable_$index"),
+                    )
                     bitmap != null -> Image(
                         bitmap = bitmap,
                         contentDescription = attachment.name,
@@ -1919,7 +2111,7 @@ private fun MessageAttachmentsRow(
                 }
                 // ROUND 11 ITEM 3: the duration chip bottom-left, the SAME 86 x 52 chip, 16 px corners and
                 // 22 px insets as the composer's video tile.
-                if (isVideo && durationLabel != null) {
+                if (isVideo && durationLabel != null && !videoUnavailable) {
                     Box(
                         Modifier
                             .align(Alignment.BottomStart)

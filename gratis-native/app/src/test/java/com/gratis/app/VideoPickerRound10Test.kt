@@ -47,6 +47,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.After
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -77,7 +78,10 @@ class VideoPickerRound10Test {
             "gratis_native_projects",
         ).forEach { name -> context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit() }
         File(context.filesDir, "chat_attachments").deleteRecursively()
-        context.cacheDir.listFiles { f -> f.name.startsWith("gratis_video_") }?.forEach { it.delete() }
+        // ROUND 12 ITEM 1: camera recordings now live in filesDir/chat_recordings (permanent), and a
+        // picked photo's original in filesDir/chat_attachment_staging.
+        File(context.filesDir, "chat_recordings").deleteRecursively()
+        File(context.filesDir, "chat_attachment_staging").deleteRecursively()
         pending.value = emptyList()
     }
 
@@ -259,10 +263,17 @@ class VideoPickerRound10Test {
         val videoUri = cacheFile("picked.mp4", ByteArray(2048) { 7 })
         dispatch(started.requestCode, pickedResult(imageUri, videoUri))
 
+        // ROUND 12 ITEM 1: the VIDEO is attached BY REFERENCE (uri, no bytes); the PHOTO keeps its
+        // original in staging and a downscaled JPEG in bytes.
         waitUntil("the picked image and video must both attach and finish loading") {
             pending.value.size == 2 &&
-                pending.value.any { it.kind == ComposerAttachmentKind.IMAGE && it.bytes != null && it.bitmap != null } &&
-                pending.value.any { it.kind == ComposerAttachmentKind.VIDEO && !it.videoLoading && it.bytes != null }
+                pending.value.any {
+                    it.kind == ComposerAttachmentKind.IMAGE && it.bytes != null && it.bitmap != null &&
+                        it.originalFile != null
+                } &&
+                pending.value.any {
+                    it.kind == ComposerAttachmentKind.VIDEO && !it.videoLoading && it.uri != null
+                }
         }
         val image = imageAttachment()
         val video = videoAttachment()
@@ -276,7 +287,9 @@ class VideoPickerRound10Test {
         assertEquals("picked video mime", "video/mp4", video.mimeType)
         assertEquals("picked video duration", 25_000L, video.durationMs)
         assertEquals("picked video duration label", "0:25", video.durationLabel)
-        assertNotNull("picked video bytes", video.bytes)
+        // ROUND 12 ITEM 1: a video is never read into bytes; it keeps its URI.
+        assertNull("a picked video must not be read into a byte array", video.bytes)
+        assertNotNull("a picked video must keep its content URI", video.uri)
         assertNotNull("picked video first frame", video.bitmap)
         assertTrue("picked video is no longer loading", !video.videoLoading)
 
@@ -360,8 +373,14 @@ class VideoPickerRound10Test {
             outputUri.authority
         )
         val clipName = outputUri.lastPathSegment ?: error("the output URI has no file name: $outputUri")
-        assertTrue("the recorded clip must be a cache mp4 (was $clipName)", clipName.startsWith("gratis_video_") && clipName.endsWith(".mp4"))
-        val clip = File(context.cacheDir, clipName)
+        assertTrue("the recorded clip must be an mp4 (was $clipName)", clipName.startsWith("gratis_video_") && clipName.endsWith(".mp4"))
+        // ROUND 12 ITEM 1: the clip lives in filesDir/chat_recordings (PERMANENT), never in the cache.
+        val clip = File(File(context.filesDir, "chat_recordings"), clipName)
+        assertTrue(
+            "the recorded clip must be written to permanent private storage, not the cache (was ${clip.absolutePath})",
+            clip.absolutePath.startsWith(File(context.filesDir, "chat_recordings").absolutePath)
+        )
+        assertTrue("the recording folder must be created", clip.parentFile?.isDirectory == true)
         clip.writeBytes(ByteArray(4096) { 5 })
         dispatch(started.requestCode, Intent())
 
@@ -374,7 +393,9 @@ class VideoPickerRound10Test {
         assertEquals("recorded video mime", "video/mp4", video.mimeType)
         assertEquals("recorded video duration", 25_000L, video.durationMs)
         assertEquals("recorded video duration label", "0:25", video.durationLabel)
-        assertNotNull("recorded video bytes", video.bytes)
+        // ROUND 12 ITEM 1: the recorded clip is attached by reference and never read into bytes.
+        assertNull("a recorded video must not be read into a byte array", video.bytes)
+        assertNotNull("a recorded video must keep its content URI", video.uri)
         assertNotNull("recorded video first frame", video.bitmap)
         waitUntil("the recorded video tile and duration chip must show") {
             exists("attachment_tile_${video.id}") && exists("attachment_duration_${video.id}")
@@ -393,10 +414,10 @@ class VideoPickerRound10Test {
         dispatch(started.requestCode, pickedResult(videoUri))
         waitUntil("the picked video must attach and load") {
             pending.value.size == 1 && pending.value[0].kind == ComposerAttachmentKind.VIDEO &&
-                !pending.value[0].videoLoading && pending.value[0].bytes != null
+                !pending.value[0].videoLoading && pending.value[0].uri != null
         }
         val video = videoAttachment()
-        assertNotNull("the video must be ready before sending", video.bytes)
+        assertNotNull("the video must keep its URI before sending", video.uri)
 
         // Send with no typed text: the message is the attachment only (no invented prompt).
         compose.onNodeWithTag("send_message", useUnmergedTree = true).performClick()
@@ -410,6 +431,9 @@ class VideoPickerRound10Test {
         assertEquals("the user message carries the video", 1, user.attachments.size)
         assertEquals("the carried attachment is a video", com.gratis.app.data.ChatMessageAttachment.KIND_VIDEO, user.attachments[0].kind)
         assertEquals("the attachment keeps its duration", 25_000L, user.attachments[0].durationMs)
+        // ROUND 12 ITEM 1: the sent message keeps the SAME URI and no path - nothing was copied.
+        assertEquals("the sent message keeps the video's URI", video.uri.toString(), user.attachments[0].uri)
+        assertEquals("a referenced video has no copied file path", "", user.attachments[0].path)
         val note = chat.messages.first { it.role == "system" }
         assertEquals(
             "the chat must say honestly that no model receives the video bytes",
