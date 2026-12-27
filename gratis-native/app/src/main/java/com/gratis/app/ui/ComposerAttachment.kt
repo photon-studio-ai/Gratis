@@ -15,6 +15,7 @@ import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.semantics.SemanticsPropertyKey
+import java.io.File
 
 enum class ComposerAttachmentKind { IMAGE, VIDEO, FILE }
 
@@ -34,6 +35,14 @@ data class ComposerAttachment(
     val textContent: String? = null,
     /** True while a video's frame/duration are still being read: the tile shows a white spinning arc. */
     val videoLoading: Boolean = false,
+    // ROUND 12 ITEM 1 (owner, 2026-12-27): a video is kept by REFERENCE, never as bytes. `uri` is the
+    // picker's content URI (persisted when Android allows it) or the app's own FileProvider URI for a
+    // recorded clip; the thumbnail, the duration and playback read straight from it.
+    val uri: android.net.Uri? = null,
+    // ROUND 12 ITEM 1: a picked photo's ORIGINAL, stream-copied into private staging (not into memory).
+    // It is kept for the preview and moved into the chat folder at send; `bytes` holds the downscaled
+    // JPEG (long side <= 2048, rotation applied) that a model that accepts images receives.
+    val originalFile: File? = null,
 ) {
     // ByteArray in a data class uses identity equality; the list is always replaced wholesale, never
     // compared member-by-member, so the generated equals is never the thing that decides an animation.

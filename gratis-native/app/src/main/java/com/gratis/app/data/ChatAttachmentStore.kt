@@ -4,15 +4,26 @@
 // no storage permission or shared/external path is used. No UI geometry applies.
 package com.gratis.app.data
 
+import android.content.ContentResolver
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.util.Base64
 import java.io.ByteArrayOutputStream
 import java.io.File
 
 class ChatAttachmentStore(context: Context) {
-    private val root = File(context.applicationContext.filesDir, "chat_attachments").canonicalFile
+    private val appContext = context.applicationContext
+    private val root = File(appContext.filesDir, "chat_attachments").canonicalFile
+
+    // ROUND 12 ITEM 1: the ORIGINAL of a picked photo sits here until the message is sent. It is a stream
+    // copy (never a byte array in memory), it is moved into the chat's own folder at send, and a photo
+    // removed before sending leaves nothing behind.
+    private val stagingRoot = File(appContext.filesDir, "chat_attachment_staging").canonicalFile
 
     fun save(chatId: String, messageId: String, bytes: ByteArray, mimeType: String): String {
         require(bytes.isNotEmpty()) { "The selected image is empty." }
@@ -96,9 +107,147 @@ class ChatAttachmentStore(context: Context) {
 
     fun readBitmap(relativePath: String?): Bitmap? {
         if (relativePath.isNullOrBlank()) return null
-        val file = resolve(relativePath)
-        if (!file.isFile || file.length() > MAX_IMAGE_BYTES) return null
-        return BitmapFactory.decodeFile(file.absolutePath)
+        val file = runCatching { resolve(relativePath) }.getOrNull() ?: return null
+        if (!file.isFile) return null
+        // ROUND 12 ITEM 1: a normal camera photo is bigger than the old 5 MB cap, so the old
+        // `file.length() > MAX_IMAGE_BYTES -> null` check silently hid real photos. Decode a SAMPLED
+        // bitmap instead (never the whole file), with its EXIF rotation applied, and never reject by size.
+        return decodeSampled(file)
+    }
+
+    // ---- ROUND 12 ITEM 1: photos without a size limit; videos by reference -------------------------
+
+    /** Decodes a bitmap whose LONG side is at most [maxLongSide], from a file, upright per its EXIF. */
+    fun decodeSampled(file: File, maxLongSide: Int = 2048): Bitmap? {
+        if (!file.isFile || file.length() == 0L) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        runCatching { BitmapFactory.decodeFile(file.absolutePath, bounds) }.getOrNull()
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = PhotoDownscaler.sampleSizeFor(bounds.outWidth, bounds.outHeight, maxLongSide)
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val decoded = runCatching { BitmapFactory.decodeFile(file.absolutePath, options) }.getOrNull()
+            ?: return null
+        return upright(decoded, file)
+    }
+
+    /** Decodes a private stored image (relative path) sampled and upright; null when missing. */
+    fun decodeSampled(relativePath: String?, maxLongSide: Int = 2048): Bitmap? {
+        if (relativePath.isNullOrBlank()) return null
+        val file = runCatching { resolve(relativePath) }.getOrNull() ?: return null
+        return decodeSampled(file, maxLongSide)
+    }
+
+    private fun upright(bitmap: Bitmap, file: File): Bitmap {
+        val degrees = runCatching { PhotoDownscaler.exifRotationOf(file) }.getOrDefault(0)
+        if (degrees % 360 == 0) return bitmap
+        return runCatching {
+            val matrix = Matrix().apply { postRotate(degrees.toFloat()) }
+            Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+        }.getOrDefault(bitmap)
+    }
+
+    /** A free staging file for one pending attachment, named by its id. */
+    fun stagingFile(attachmentId: String, extension: String): File {
+        if (!stagingRoot.isDirectory) stagingRoot.mkdirs()
+        val safeId = attachmentId.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.ifBlank { "item" }
+        val safeExt = extension.filter { it.isLetterOrDigit() }.lowercase().ifBlank { "bin" }
+        return File(stagingRoot, "$safeId.$safeExt")
+    }
+
+    /** Stream-copies a picked photo's bytes into staging (never a whole-file byte array). */
+    fun stageFromUri(resolver: ContentResolver, uri: Uri, attachmentId: String, extension: String): File? {
+        val target = stagingFile(attachmentId, extension)
+        return runCatching {
+            resolver.openInputStream(uri)?.use { input ->
+                target.outputStream().use { output -> input.copyTo(output, 64 * 1024) }
+            } ?: return null
+            if (target.length() > 0L) target else null
+        }.getOrNull()
+    }
+
+    /** Moves the camera's own output file into staging, so the original survives the cache being cleared. */
+    fun stageFromFile(source: File, attachmentId: String, extension: String): File? {
+        if (!source.isFile || source.length() == 0L) return null
+        val target = stagingFile(attachmentId, extension)
+        return runCatching {
+            target.parentFile?.mkdirs()
+            if (source.absolutePath != target.absolutePath) {
+                if (!source.renameTo(target)) source.copyTo(target, overwrite = true)
+                source.delete()
+            }
+            if (target.length() > 0L) target else null
+        }.getOrNull()
+    }
+
+    /** Drops a pending photo's original when the owner removes it before sending. */
+    fun discardStaged(attachmentId: String) {
+        runCatching {
+            stagingRoot.listFiles { f -> f.name.startsWith(attachmentId) }?.forEach { it.delete() }
+        }
+    }
+
+    /** Moves a staged original into the chat's private folder and returns its relative path. */
+    fun importStaged(staged: File, chatId: String, messageId: String, extension: String): String {
+        require(staged.isFile) { "The photo is no longer in private staging." }
+        val ext = extension.filter { it.isLetterOrDigit() }.lowercase().ifBlank { "jpg" }
+        val base = "$chatId/$messageId"
+        var relative = "$base.$ext"
+        var target = resolve(relative)
+        var suffix = 1
+        while (target.exists()) {
+            relative = "$base-$suffix.$ext"
+            target = resolve(relative)
+            suffix += 1
+        }
+        check(target.parentFile?.mkdirs() != false || target.parentFile?.isDirectory == true) {
+            "Could not create the private attachment folder."
+        }
+        runCatching { staged.renameTo(target) }.getOrDefault(false).let { moved ->
+            if (!moved) staged.copyTo(target, overwrite = true)
+        }
+        if (target.exists()) runCatching { staged.delete() }
+        return relative
+    }
+
+    /** True when this app is allowed to read the URI right now (the original still exists). */
+    fun uriAccessible(uri: Uri): Boolean {
+        if (uri.scheme == "file") {
+            return runCatching { File(uri.path ?: "").isFile }.getOrDefault(false)
+        }
+        return runCatching {
+            appContext.contentResolver.openAssetFileDescriptor(uri, "r")?.use { true } ?: false
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Asks Android to keep read access to a picked video across restarts. Returns true when granted.
+     * A test-only `file://` URI is not persistable and returns false; a provider that refuses also returns
+     * false, and the caller logs that (the owner's "log it and report it").
+     */
+    fun takePersistableRead(uri: Uri): Boolean {
+        if (uri.scheme == "file") return false
+        return runCatching {
+            appContext.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            )
+            true
+        }.getOrDefault(false)
+    }
+
+    /** The size in bytes a referenced video reports, without reading a single byte of its content. */
+    fun uriSizeBytes(uri: Uri): Long {
+        if (uri.scheme == "file") return runCatching { File(uri.path ?: "").length() }.getOrDefault(0L)
+        return runCatching {
+            appContext.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val index = c.getColumnIndex(OpenableColumns.SIZE)
+                    if (index >= 0 && !c.isNull(index)) c.getLong(index) else 0L
+                } else 0L
+            } ?: 0L
+        }.getOrDefault(0L)
     }
 
     fun delete(relativePath: String?) {

@@ -126,6 +126,10 @@ data class PreviewAttachment(
     val durationLabel: String? = null,
     val typeLabel: String = "",
     val textContent: String? = null,
+    // ROUND 12 ITEM 1 (owner, 2026-12-27): a video is played straight from its content URI - the picked
+    // URI or the app's own recorded file - never from a copy of its bytes. `bytes` stays for old records
+    // and for tests that state a fixture.
+    val uri: Uri? = null,
 )
 
 /** The image fade's current alpha, published for the timed test (a Dialog is not pixel-capturable here). */
@@ -685,6 +689,10 @@ private fun VideoSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
             }.getOrNull()
         }
     }
+    // ROUND 12 ITEM 1: prefer the reference (no copy, no byte array). The bytes path remains only for old
+    // records and for tests that state a fixture.
+    val sourceUri: Uri? = item.uri ?: videoFile?.let { Uri.fromFile(it) }
+    var sourceMissing by remember(item.id) { mutableStateOf(false) }
     DisposableEffect(item.id) {
         onDispose {
             runCatching { player?.stopPlayback() }
@@ -712,23 +720,41 @@ private fun VideoSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
         runCatching { player?.seekTo(positionMs.toInt()) }
     }
 
-    // Download: the system "save a copy" picker (no storage permission), then write the bytes.
+    // Download: the system "save a copy" picker (no storage permission). ROUND 12 ITEM 1: a referenced
+    // video is STREAMED from its URI to the chosen file; nothing is ever held in memory.
     val downloadLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
         if (uri != null) {
             runCatching {
                 context.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(item.bytes ?: ByteArray(0))
+                    val ref = item.uri
+                    if (ref != null) {
+                        context.contentResolver.openInputStream(ref)?.use { input -> input.copyTo(out) }
+                    } else {
+                        out.write(item.bytes ?: ByteArray(0))
+                    }
                 }
             }
         }
     }
     fun download() {
-        if (item.bytes == null) return
+        if (item.bytes == null && item.uri == null) return
         runCatching { downloadLauncher.launch(item.name.ifBlank { "attachment" }) }
     }
     fun share() {
+        val ref = item.uri
+        if (ref != null) {
+            runCatching {
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = item.mimeType.ifBlank { "*" + "/" + "*" }
+                    putExtra(Intent.EXTRA_STREAM, ref)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(Intent.createChooser(send, "Share"))
+            }
+            return
+        }
         val bytes = item.bytes ?: return
         runCatching {
             val ext = item.name.substringAfterLast('.', "bin").take(8).ifBlank { "bin" }
@@ -838,10 +864,29 @@ private fun VideoSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
                     },
                     update = { vv ->
                         player = vv
-                        val file = videoFile
-                        if (file != null && vv.tag != file.absolutePath) {
-                            vv.tag = file.absolutePath
-                            runCatching { vv.setVideoPath(file.absolutePath) }
+                        // ROUND 12 ITEM 1: read the video FROM ITS REFERENCE (no copy). A missing or
+                        // no-longer-readable original (the owner deleted it, or Android took the grant
+                        // back) is reported as "Video no longer available", never a crash.
+                        val target = sourceUri
+                        val key = target?.toString()
+                        if (key != null && vv.tag != key) {
+                            vv.tag = key
+                            val readable = runCatching {
+                                val ref = target ?: return@runCatching false
+                                if (ref.scheme == "file") {
+                                    File(ref.path ?: "").isFile
+                                } else {
+                                    context.contentResolver.openAssetFileDescriptor(ref, "r")?.use { true } ?: false
+                                }
+                            }.getOrDefault(false)
+                            if (!readable) {
+                                sourceMissing = true
+                                failed = true
+                                prepared = false
+                                playing = false
+                            } else {
+                                runCatching { vv.setVideoURI(target) }
+                            }
                         }
                     },
                 )
@@ -849,7 +894,7 @@ private fun VideoSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
                     PreviewRingSpinner(Modifier.size(previewDp(96f)).testTag("preview_spinner"))
                 } else if (failed) {
                     Text(
-                        "This video cannot be played here.",
+                        if (sourceMissing) "Video no longer available" else "This video cannot be played here.",
                         color = PreviewInk,
                         fontFamily = InterTight,
                         fontSize = 14.sp,
@@ -946,7 +991,8 @@ private fun VideoSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
             )
 
             // ---- FOOTER Download: x 333..747, y 2159..2311 (NOT full width) --------------------
-            val hasBytes = item.bytes != null
+            // ROUND 12 ITEM 1: a referenced video can be downloaded even though its bytes are not held.
+            val hasBytes = item.bytes != null || item.uri != null
             Box(
                 Modifier
                     .offset(
@@ -959,7 +1005,7 @@ private fun VideoSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
                     )
                     .clip(RoundedCornerShape(50))
                     .background(if (hasBytes) Color(0xFF2A2A2A) else Color(0xFF222222))
-                    .pointerInput(item.bytes) {
+                    .pointerInput(item.bytes, item.uri) {
                         if (hasBytes) detectTapGestures { download() }
                     }
                     .testTag("preview_download"),

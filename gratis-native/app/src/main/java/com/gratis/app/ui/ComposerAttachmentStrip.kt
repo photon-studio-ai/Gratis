@@ -417,6 +417,15 @@ private fun AttachmentThumbnail(
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
+                // ROUND 12 ITEM 1: a video whose first frame cannot be decoded is still attached; our own
+                // muted play glyph marks it as a video instead of leaving an empty dark square.
+                if (bitmap == null && !attachment.videoLoading) {
+                    Canvas(
+                        Modifier
+                            .size(dpOf(64f))
+                            .testTag("attachment_video_glyph_${attachment.id}")
+                    ) { drawOwnPlayGlyph(AttachmentMuted) }
+                }
                 if (attachment.videoLoading) {
                     // A thin white ring spinner in the centre, on top of the frame when there is one.
                     VideoSpinner(
@@ -526,6 +535,19 @@ private fun VideoSpinner(modifier: Modifier = Modifier) {
             style = Stroke(width = stroke, cap = StrokeCap.Round),
         )
     }
+}
+
+/** Our own filled play triangle: a video tile with no first frame yet (or none decodable). */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOwnPlayGlyph(color: Color) {
+    val w = size.width
+    val h = size.height
+    val path = Path().apply {
+        moveTo(w * 0.22f, h * 0.10f)
+        lineTo(w * 0.86f, h * 0.50f)
+        lineTo(w * 0.22f, h * 0.90f)
+        close()
+    }
+    drawPath(path, color.copy(alpha = 0.85f))
 }
 
 /** Our own small picture glyph for an image whose bitmap could not be decoded. */

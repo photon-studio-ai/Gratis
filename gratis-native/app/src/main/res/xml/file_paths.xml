@@ -2,4 +2,7 @@
 <!-- ROUND 4: only the private cache directory is shared, and only for the camera's own output URI. -->
 <paths>
     <cache-path name="camera" path="." />
+    <!-- ROUND 12 ITEM 1: camera recordings live permanently in filesDir/chat_recordings, so the camera
+         needs a FileProvider URI there and a sent clip keeps playing after the cache is cleared. -->
+    <files-path name="recordings" path="chat_recordings/" />
 </paths>
