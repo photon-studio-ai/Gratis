@@ -2767,6 +2767,8 @@ send time, only send bytes if a model really accepts video.
   (GRATIS_RELEASE_KEYSTORE_BASE64): the release APK will be signed with the CI debug key` and `release
   keystore staged: no (debug key fallback)`; signer is `CN=Android Debug`, SHA-256 `3941ab12…` (a new
   debug key per run, as before). Uninstall the old app first.
+- **Main run `52101884099` SUCCESS** on `5baa30f` (the merge of the three code commits + this record):
+  **452 tests, 451 pass, 0 fail, 1 skip**, golden 0/280,800, release APK 11,692,094 bytes.
 - **Banned names:** dex scan of the release APK: Claude 0, Anthropic 0, Fable 0, Opus 0, Sonnet 0,
   Haiku 0; lowercase `haiku` once (the pre-existing poem genre). "Ask Gratis" 2, "Gratis 1 Medium" 1,
   "Video no longer available" 1, "Add or check a provider key in Settings." 1, and "Videos must be 20 MB
