@@ -309,10 +309,12 @@ class ComposerAttachmentThumbnailUiTest {
         setScreen()
         compose.onNodeWithTag("attachment_file_name_f", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithTag("attachment_file_type_f", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("notes.txt", useUnmergedTree = true).assertIsDisplayed()
+        // ROUND 16 ITEM C: the file card's name has NO extension ("notes"), the type badge says TXT.
+        compose.onNodeWithText("notes", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("TXT", useUnmergedTree = true).assertIsDisplayed()
         val tile = boundsPx("attachment_tile_f")
         assertNear("file tile width", 264f, tile.width, 2f)
+        assertNear("file tile height", 264f, tile.height, 2f)
     }
 
     @Test

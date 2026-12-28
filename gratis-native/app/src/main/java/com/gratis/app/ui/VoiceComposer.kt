@@ -1177,6 +1177,8 @@ fun VoiceComposer(
     // ComposerAttachmentStrip.kt. Everything defaults to "no attachments", so every existing call and
     // every locked geometry (closed 155 px, open 287 px, 66 px per line) is unchanged.
     attachments: List<ComposerAttachment> = emptyList(),
+    // ROUND 16 ITEM C: the id of a FILE just returned by the picker (its card scales up then its X fades in).
+    enteringFileId: String? = null,
     attachmentLiftPx: Float = 0f,
     attachmentRemoval: AttachmentRemovalEvent? = null,
     onAddClick: () -> Unit = {},
@@ -1859,6 +1861,7 @@ fun VoiceComposer(
                             removal = attachmentRemoval,
                             onRemove = onRemoveAttachment,
                             onPreview = onPreviewAttachment,
+                            enteringFileId = enteringFileId,
                             modifier = Modifier
                                 .align(Alignment.TopStart)
                                 .fillMaxWidth()

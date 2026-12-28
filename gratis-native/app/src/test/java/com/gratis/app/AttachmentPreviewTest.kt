@@ -261,15 +261,29 @@ class AttachmentPreviewTest {
     }
 
     @Test
-    fun aTextFilePreviewShowsTheContentAndAPdfShowsNameAndType() {
+    fun aTextFilePreviewIsASheetAt132WithRenderedMarkdownACodeToggleAndCopy() {
+        // ROUND 16 ITEM C (owner, 2026-12-28): sheet top y=132; X left; name centred on 2 lines; the
+        // code/rendered toggle and copy at right; markdown rendered by default, scrolls, bottom fade.
         dismissed = 0
         render(textFileItem())
         assertTrue("the file page must be shown", exists("preview_file_page"))
+        assertNear("file sheet top y=132", 132f, boundsPx("preview_file_page").top, 2f)
+        compose.onNodeWithTag("preview_file_content_markdown", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("hello from notes", useUnmergedTree = true).assertExists()
+        assertTrue("X must be shown", exists("preview_close"))
+        assertTrue("code toggle must be shown for a text file", exists("preview_toggle_code"))
+        assertTrue("rendered toggle must be shown for a text file", exists("preview_toggle_rendered"))
+        assertTrue("copy must be shown for a text file", exists("preview_copy"))
+        assertTrue("Download must be shown", exists("preview_download"))
+        assertTrue("the bottom fade must be there", exists("preview_file_fade"))
+        // Switch to Code: the raw text is shown in the code view.
+        compose.onNodeWithTag("preview_toggle_code", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
         compose.onNodeWithTag("preview_file_content", useUnmergedTree = true).assertExists()
         compose.onNodeWithText("hello from notes", useUnmergedTree = true).assertExists()
-        assertTrue("Download must be shown", exists("preview_download"))
-        assertTrue("X must be shown", exists("preview_close"))
-        assertTrue("share must be shown", exists("preview_share"))
+        // The name is centred on the header (X at 105, controls at the right).
+        val name = boundsPx("preview_name")
+        assertNear("file name centre x", (180f + 760f) / 2f, name.center.x, 3f)
 
         compose.onNodeWithTag("preview_close", useUnmergedTree = true).performClick()
         compose.waitForIdle()
@@ -280,9 +294,10 @@ class AttachmentPreviewTest {
     }
 
     @Test
-    fun aBinaryFilePreviewShowsNameTypeAndSize() {
+    fun aBinaryFilePreviewShowsNameTypeAndSizeWithoutTheToggle() {
         render(binaryFileItem())
         assertTrue("the file page must be shown", exists("preview_file_page"))
+        assertNear("file sheet top y=132", 132f, boundsPx("preview_file_page").top, 2f)
         compose.onNodeWithTag("preview_file_name", useUnmergedTree = true).assertExists()
         // The name appears twice (header + body), so look for at least one node with that text.
         assertTrue(
@@ -292,6 +307,10 @@ class AttachmentPreviewTest {
         compose.onNodeWithTag("preview_file_type", useUnmergedTree = true).assertExists()
         compose.onNodeWithText("PDF", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("preview_file_content", useUnmergedTree = true).assertDoesNotExist()
+        // ROUND 16 ITEM C: only text files have the code/rendered toggle and copy.
+        assertTrue("a binary file must hide the code toggle", !exists("preview_toggle_code"))
+        assertTrue("a binary file must hide the rendered toggle", !exists("preview_toggle_rendered"))
+        assertTrue("a binary file must hide copy", !exists("preview_copy"))
         assertTrue("Download must be shown", exists("preview_download"))
     }
 

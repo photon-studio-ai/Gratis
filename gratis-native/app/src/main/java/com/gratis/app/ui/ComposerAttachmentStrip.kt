@@ -24,6 +24,7 @@
 package com.gratis.app.ui
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -33,6 +34,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -91,6 +93,9 @@ private val AttachmentMuted = Color(0xFFA5A5A0)
 private val AttachmentRemoveFill = Color(0xFFEEEEEE)
 private val AttachmentRemoveInk = Color(0xFF1F1F1F)
 private val AttachmentAccent = Color(0xFFDB6B4A)
+/** ROUND 16 ITEM C: the file card's 2 px #555 outline and its thin badge outline. */
+private val FileCardBorder = Color(0xFF555555)
+private val FileBadgeBorder = Color(0xFF8A8A8A)
 
 /**
  * The row itself: 264 px tall, sideways-scrolling, placed by VoiceComposer 21 px from the box's left and
@@ -113,6 +118,9 @@ internal fun ComposerAttachmentStrip(
     onPreview: (ComposerAttachment) -> Unit = {},
     modifier: Modifier = Modifier,
     testTag: String = "attachment_strip",
+    // ROUND 16 ITEM C: the id of a FILE just returned by the picker: it scales up from its bottom-left
+    // corner (~170 ms) and then its X fades in. Everything else is laid out exactly as before.
+    enteringFileId: String? = null,
 ) {
     val density = LocalDensity.current
     val pxPerDp = density.density
@@ -167,11 +175,15 @@ internal fun ComposerAttachmentStrip(
                         }
                         AttachmentTile(
                             attachment = attachment,
-                            slotLeftPx = AttachmentMotion.TILE_LEFT_PX + AttachmentMotion.slotLeftPx(index),
+                            slotLeftPx = AttachmentMotion.TILE_LEFT_PX + AttachmentMotion.slotLeftPx(index) +
+                                if (attachment.kind == ComposerAttachmentKind.FILE) {
+                                    AttachmentMotion.FILE_TILE_LEFT_PX - AttachmentMotion.TILE_LEFT_PX
+                                } else 0f,
                             shiftPx = slotShift,
                             onRemove = onRemove,
                             onPreview = onPreview,
                             dpOf = dpOf,
+                            entering = attachment.kind == ComposerAttachmentKind.FILE && attachment.id == enteringFileId,
                         )
                     }
                 }
@@ -276,7 +288,20 @@ private fun AttachmentTile(
     onRemove: (ComposerAttachment) -> Unit,
     onPreview: (ComposerAttachment) -> Unit,
     dpOf: (Float) -> Dp,
+    entering: Boolean = false,
 ) {
+    // ROUND 16 ITEM C: the file card scales up from small at its bottom-left (~170 ms), then its X
+    // fades in. Remembered per id, so every later recomposition keeps the final state.
+    val enterScale = remember(attachment.id) { Animatable(if (entering) AttachmentMotion.FILE_ENTER_FROM_SCALE else 1f) }
+    val xAlpha = remember(attachment.id) { Animatable(if (entering) 0f else 1f) }
+    LaunchedEffect(attachment.id, entering) {
+        if (entering && attachment.kind == ComposerAttachmentKind.FILE) {
+            enterScale.snapTo(AttachmentMotion.FILE_ENTER_FROM_SCALE)
+            xAlpha.snapTo(0f)
+            enterScale.animateTo(1f, tween(AttachmentMotion.FILE_ENTER_MS, easing = FastOutSlowInEasing))
+            xAlpha.animateTo(1f, tween(AttachmentMotion.FILE_X_FADE_MS, easing = FastOutSlowInEasing))
+        }
+    }
     // ROUND 6: an IMAGE thumbnail shows a short grey press circle for ~60 ms, then the preview
     // cross-fades in. Video and file previews keep the locked round-5 immediate open.
     var pressCircle by remember(attachment.id) { mutableStateOf(false) }
@@ -300,7 +325,14 @@ private fun AttachmentTile(
             .size(dpOf(AttachmentMotion.TILE_PX))
             // ROUND 11 ITEM 2: no scale and no start offset. The only tile motion is the horizontal
             // removal slide; the row itself moves only with the composer card.
-            .graphicsLayer { translationX = shiftPx }
+            // ROUND 16 ITEM C: a new FILE card scales up from its bottom-left corner (~170 ms).
+            .graphicsLayer {
+                translationX = shiftPx
+                scaleX = enterScale.value
+                scaleY = enterScale.value
+                transformOrigin = TransformOrigin(0f, 1f)
+            }
+            .semantics { this[AttachmentEnterScaleKey] = enterScale.value }
             // ROUND 5 ITEM 4: tapping the thumbnail (anywhere but the X, which is a child and consumes
             // its own tap) opens the preview; the shared press state gives the tap its visible response.
             .gratisTap(onClick = { previewTap() })
@@ -329,6 +361,9 @@ private fun AttachmentTile(
             Modifier
                 .offset(x = dpOf(circleLeftPx + removeR - 66f), y = dpOf(circleTopPx + removeR - 66f))
                 .size(dpOf(132f))
+                // ROUND 16 ITEM C: the file card's X fades in after the card has landed (~170 ms).
+                .graphicsLayer { alpha = xAlpha.value }
+                .semantics { this[AttachmentRemoveAlphaKey] = xAlpha.value }
                 .clickable { onRemove(attachment) }
                 .testTag("attachment_remove_touch_${attachment.id}"),
             contentAlignment = Alignment.Center,
@@ -384,11 +419,17 @@ private fun AttachmentThumbnail(
     attachment: ComposerAttachment,
     dpOf: (Float) -> Dp,
 ) {
+    val isFile = attachment.kind == ComposerAttachmentKind.FILE
+    val shape = RoundedCornerShape(dpOf(if (isFile) AttachmentMotion.FILE_TILE_RADIUS_PX else AttachmentMotion.TILE_RADIUS_PX))
     Box(
         Modifier
             .size(dpOf(AttachmentMotion.TILE_PX))
-            .clip(RoundedCornerShape(dpOf(AttachmentMotion.TILE_RADIUS_PX)))
-            .background(AttachmentTileFill),
+            .clip(shape)
+            // ROUND 16 ITEM C: the FILE card has NO fill; it is a 2 px #555 outline on the card behind.
+            .background(if (isFile) Color.Transparent else AttachmentTileFill)
+            .then(
+                if (isFile) Modifier.border(dpOf(AttachmentMotion.FILE_BORDER_PX), FileCardBorder, shape) else Modifier
+            ),
         contentAlignment = Alignment.Center,
     ) {
         when (attachment.kind) {
@@ -469,44 +510,49 @@ private fun AttachmentThumbnail(
                 }
             }
             ComposerAttachmentKind.FILE -> {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .padding(vertical = 20.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    androidx.compose.foundation.layout.Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(7.dp),
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                    ) {
-                        // ROUND 5 ITEM 2: the file tile is the same 264 px square with the file's name
-                        // and type (the small document glyph was dropped - the owner asked for name and
-                        // type; the square itself is the file).
-                        Text(
-                            attachment.name,
-                            color = AttachmentInk,
-                            fontFamily = InterTight,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 14.sp,
-                            lineHeight = 17.sp,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.testTag("attachment_file_name_${attachment.id}"),
-                        )
-                        if (attachment.typeLabel.isNotBlank()) {
+                // ROUND 16 ITEM C (owner, 2026-12-28): 264 x 264, 48 px corners, 2 px #555 outline, no
+                // fill; the type badge ("MD", "PDF") in a thin outlined pill at the top-left; the name in
+                // white, 3 lines, WITHOUT its extension.
+                Box(Modifier.fillMaxSize()) {
+                    val type = attachment.typeLabel.ifBlank {
+                        attachment.name.substringAfterLast('.', "").uppercase().take(5)
+                    }
+                    if (type.isNotBlank()) {
+                        Box(
+                            Modifier
+                                .padding(start = dpOf(AttachmentMotion.FILE_BADGE_INSET_PX), top = dpOf(AttachmentMotion.FILE_BADGE_INSET_PX))
+                                .clip(RoundedCornerShape(50))
+                                .border(dpOf(1.5f), FileBadgeBorder, RoundedCornerShape(50))
+                                .padding(horizontal = dpOf(14f), vertical = dpOf(5f))
+                                .testTag("attachment_file_type_${attachment.id}"),
+                            contentAlignment = Alignment.Center,
+                        ) {
                             Text(
-                                attachment.typeLabel,
-                                color = AttachmentMuted,
+                                type,
+                                color = AttachmentInk,
                                 fontFamily = InterTight,
                                 fontSize = 11.sp,
-                                letterSpacing = 1.2.sp,
+                                letterSpacing = 1.0.sp,
                                 maxLines = 1,
-                                modifier = Modifier.testTag("attachment_file_type_${attachment.id}"),
                             )
                         }
                     }
+                    Text(
+                        attachment.name.substringBeforeLast('.'),
+                        color = Color.White,
+                        fontFamily = InterTight,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 15.sp,
+                        lineHeight = 19.sp,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .fillMaxWidth()
+                            .padding(start = dpOf(22f), end = dpOf(22f))
+                            .testTag("attachment_file_name_${attachment.id}"),
+                    )
                 }
             }
         }

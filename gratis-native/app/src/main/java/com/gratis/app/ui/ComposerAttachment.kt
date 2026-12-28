@@ -65,6 +65,10 @@ data class AttachmentRemovalEvent(
     val wasLast: Boolean,
 )
 
+/** ROUND 16 ITEM C (owner, 2026-12-28): the file card's entrance and its X fade, published for tests. */
+internal val AttachmentEnterScaleKey = SemanticsPropertyKey<Float>("AttachmentEnterScale")
+internal val AttachmentRemoveAlphaKey = SemanticsPropertyKey<Float>("AttachmentRemoveAlpha")
+
 /**
  * The owner's motion tables for attachments, in one place so the composables and the timed tests read
  * the SAME numbers.
@@ -101,6 +105,17 @@ internal object AttachmentMotion {
     // the card grows upward over 150 ms. `addBoxSpec` is the card's own growth; there is no per-tile
     // entrance scale or translation any more.
     const val ADD_BOX_MS = 150
+
+    // ROUND 16 ITEM C (owner, 2026-12-28): a FILE card scales up from small at its bottom-left in
+    // ~170 ms, then its X fades in (100 ms). Photo / video adding is unchanged.
+    const val FILE_ENTER_MS = 170
+    const val FILE_ENTER_FROM_SCALE = 0.28f
+    const val FILE_X_FADE_MS = 100
+    /** The file card's own geometry on the owner's screen px. */
+    const val FILE_TILE_LEFT_PX = 22f // 22 px inside the box (x=67 with the box at 44)
+    const val FILE_TILE_RADIUS_PX = 48f
+    const val FILE_BORDER_PX = 2f
+    const val FILE_BADGE_INSET_PX = 20f
 
     // ROUND 11 ITEM 1 (owner, 2026-12-25): REMOVE. The owner's table, shared by the composables and the
     // timed tests so both read the SAME numbers:

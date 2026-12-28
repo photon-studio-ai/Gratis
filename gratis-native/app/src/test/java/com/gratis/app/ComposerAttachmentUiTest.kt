@@ -326,7 +326,8 @@ class ComposerAttachmentUiTest {
         compose.onNodeWithText("0:25", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithTag("attachment_file_name_f", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithTag("attachment_file_type_f", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("notes.txt", useUnmergedTree = true).assertIsDisplayed()
+        // ROUND 16 ITEM C: the file card's name has NO extension.
+        compose.onNodeWithText("notes", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("TXT", useUnmergedTree = true).assertIsDisplayed()
     }
 

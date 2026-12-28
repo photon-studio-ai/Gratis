@@ -39,6 +39,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -93,12 +94,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -371,21 +374,10 @@ internal fun AttachmentPreviewOverlay(
         // chat stays visible above the moving sheet (see VideoSheetPreview's root).
         VideoSheetPreview(item, onDismiss, onCloseReason, onOpened, onCloseStart)
     } else {
-        // FILE: locked round-5 behaviour and window (the only preview still in a Dialog).
-        Dialog(
-            onDismissRequest = { },
-            properties = DialogProperties(
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false,
-                dismissOnClickOutside = false,
-                dismissOnBackPress = false,
-            ),
-        ) {
-            BoxWithConstraints(Modifier.fillMaxSize()) {
-                val screenH = if (constraints.maxHeight > 0) constraints.maxHeight.toFloat() else 2400f
-                PagePreview(item, screenH, onDismiss, isVideo = false)
-            }
-        }
+        // ROUND 16 ITEM C (owner, 2026-12-28): the FILE preview is a sheet that slides up to top y=132:
+        // X left, file name centred on two lines, code/rendered toggle and copy at right, the markdown
+        // rendered (or the code) scrolling with a bottom fade; the toggle only exists for text files.
+        FileSheetPreview(item, onDismiss)
     }
 }
 
@@ -1392,29 +1384,47 @@ private fun DrawScope.drawDownloadVector(tint: Color, glyphPx: Float) {
     drawLine(tint, Offset(29f * s, 23f * s), Offset(20f * s, 32f * s), strokeWidth = stroke, cap = StrokeCap.Round)
 }
 
-// ---- VIDEO / FILE PAGE -----------------------------------------------------------------------------
+// ---- ROUND 16 ITEM C: THE FILE PREVIEW SHEET ------------------------------------------------------
 
+/** ROUND 16 ITEM C: the file preview sheet's top (owner px). */
+private const val FILE_SHEET_TOP_PX = 132f
+private const val FILE_SHEET_H_PX = 2400f - FILE_SHEET_TOP_PX
+private const val FILE_HEADER_H_PX = 190f
+private const val FILE_HEADER_CENTRE_PX = 104f
+private const val FILE_X_INK_PX = 45f
+private const val FILE_TITLE_LEFT_PX = 180f
+private const val FILE_TITLE_RIGHT_PX = 760f
+private const val FILE_TOGGLE_LEFT_PX = 766f
+private const val FILE_TOGGLE_W_PX = 220f
+private const val FILE_TOGGLE_H_PX = 62f
+private const val FILE_COPY_LEFT_PX = 992f
+private const val FILE_COPY_SIZE_PX = 66f
+private const val FILE_FADE_H_PX = 140f
+private const val FILE_FOOTER_H_PX = 150f
+
+/**
+ * ROUND 16 ITEM C (owner, 2026-12-28): the file preview.
+ *   sheet: slides up to top y=132 from the shared GratisSheetHost (Dialog, dim, 132 ms open curve);
+ *   header: X left (45 px ink at 105, 236), file name centred on two lines, "Code | Rendered" toggle and
+ *           a copy button at the right — the toggle and the copy exist only for a TEXT file;
+ *   body:   the text rendered as markdown (Rendered) or as monospace code (Code), scrolling with a
+ *           bottom fade; a binary file shows its name, type and size; Download in the footer.
+ */
 @Composable
-private fun PagePreview(item: PreviewAttachment, screenH: Float, onDismiss: () -> Unit, isVideo: Boolean) {
+private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    // slide: 1 = fully below the screen, 0 = at its place (60 px from the top).
-    val slide = remember { Animatable(1f) }
-    var closing by remember { mutableStateOf(false) }
-    val pageTopPx = 60f
-    val pageHeight = (screenH - pageTopPx).coerceAtLeast(1f)
-    fun close() {
-        if (closing) return
-        closing = true
-        scope.launch {
-            slide.animateTo(1f, tween(100, easing = FastOutSlowInEasing))
-            onDismiss()
+    val clipboard = LocalClipboardManager.current
+    val text: String? = remember(item.id, item.textContent, item.mimeType, item.typeLabel, item.bytes) {
+        item.textContent ?: run {
+            val isText = item.mimeType.startsWith("text/") ||
+                item.typeLabel.uppercase() in FILE_TEXT_TYPES
+            if (!isText) null else item.bytes?.let { bytes ->
+                runCatching { String(bytes, Charsets.UTF_8) }.getOrNull()
+            }
         }
     }
-    BackHandler { close() }
-    LaunchedEffect(Unit) { slide.animateTo(0f, tween(200, easing = FastOutSlowInEasing)) }
-
-    // Download: the system "save a copy" picker (no storage permission), then write the bytes.
+    val isText = text != null
+    var rendered by remember(item.id) { mutableStateOf(true) }
     val downloadLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
@@ -1430,448 +1440,264 @@ private fun PagePreview(item: PreviewAttachment, screenH: Float, onDismiss: () -
         if (item.bytes == null) return
         runCatching { downloadLauncher.launch(item.name.ifBlank { "attachment" }) }
     }
-    fun share() {
-        val bytes = item.bytes ?: return
-        runCatching {
-            val ext = item.name.substringAfterLast('.', "bin").take(8).ifBlank { "bin" }
-            val file = File(context.cacheDir, "share_${item.id}.$ext")
-            file.writeBytes(bytes)
-            val uri: Uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
-            val send = Intent(Intent.ACTION_SEND).apply {
-                type = item.mimeType.ifBlank { "*" + "/" + "*" }
-                putExtra(Intent.EXTRA_STREAM, uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            context.startActivity(Intent.createChooser(send, "Share"))
-        }
-    }
-
-    var fullscreen by remember { mutableStateOf(false) }
-
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.45f * (1f - slide.value)))
-            .testTag("preview_overlay")
-    ) {
-        val top = if (fullscreen) 0f else pageTopPx
-        val height = if (fullscreen) screenH else pageHeight
-        Box(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(previewDp(height))
-                .offset { IntOffset(0, (slide.value * height).roundToInt()) }
-                .clip(
-                    if (fullscreen) RoundedCornerShape(0.dp)
-                    else RoundedCornerShape(topStart = previewDp(100f), topEnd = previewDp(100f))
-                )
-                .background(PreviewPageFill)
-                // The tag is on the SLIDING page, so a test can read its top edge as it moves.
-                .testTag(if (isVideo) "preview_video_page" else "preview_file_page"),
-        ) {
-            Column(Modifier.fillMaxSize()) {
-                if (!fullscreen) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(previewDp(150f))
-                            .padding(horizontal = previewDp(20f)),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        PreviewIconButton(tag = "preview_close", description = "Close", onClick = { close() }) { tint, sz ->
-                            PreviewXGlyph(tint, sz)
-                        }
-                        Text(
-                            item.name,
-                            color = PreviewInk,
-                            fontFamily = InterTight,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 16.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.weight(1f).testTag("preview_name"),
-                        )
-                        PreviewIconButton(tag = "preview_share", description = "Share", onClick = { share() }) { tint, sz ->
-                            // Our own share glyph: three dots joined by two lines.
-                            Canvas(Modifier.size(previewDp(sz))) {
-                                val w = size.width
-                                val stroke = w * 0.10f
-                                val r = w * 0.11f
-                                val left = Offset(w * 0.24f, w * 0.50f)
-                                val topRight = Offset(w * 0.74f, w * 0.24f)
-                                val bottomRight = Offset(w * 0.74f, w * 0.76f)
-                                drawLine(tint, left, topRight, strokeWidth = stroke, cap = StrokeCap.Round)
-                                drawLine(tint, left, bottomRight, strokeWidth = stroke, cap = StrokeCap.Round)
-                                drawCircle(tint, radius = r, center = left)
-                                drawCircle(tint, radius = r, center = topRight)
-                                drawCircle(tint, radius = r, center = bottomRight)
-                            }
-                        }
-                    }
-                }
-                if (isVideo) {
-                    VideoBody(
-                        item = item,
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                        fullscreen = fullscreen,
-                        onFullscreenToggle = { fullscreen = !fullscreen },
-                        onDownload = { download() },
-                    )
-                } else {
-                    FileBody(
-                        item = item,
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                        fullscreen = fullscreen,
-                        onFullscreenToggle = { fullscreen = !fullscreen },
-                        onDownload = { download() },
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun VideoBody(
-    item: PreviewAttachment,
-    modifier: Modifier,
-    fullscreen: Boolean,
-    onFullscreenToggle: () -> Unit,
-    onDownload: () -> Unit,
-) {
-    val context = LocalContext.current
-    var prepared by remember { mutableStateOf(false) }
-    var failed by remember { mutableStateOf(false) }
-    var playing by remember { mutableStateOf(false) }
-    var positionMs by remember { mutableStateOf(0L) }
-    var durationMs by remember { mutableStateOf(item.durationMs ?: 0L) }
-    var player by remember { mutableStateOf<VideoView?>(null) }
-    val videoFile = remember(item.id) {
-        item.bytes?.let { bytes ->
-            runCatching {
-                File(context.cacheDir, "preview_${item.id}.mp4").also { it.writeBytes(bytes) }
-            }.getOrNull()
-        }
-    }
-    DisposableEffect(item.id) {
-        onDispose {
-            runCatching { player?.stopPlayback() }
-            if (videoFile != null) runCatching { videoFile.delete() }
-        }
-    }
-    // Poll the real player's position while it plays (the only source of the time label / seek bar).
-    LaunchedEffect(playing) {
-        while (playing) {
-            runCatching { player?.currentPosition?.toLong()?.let { if (it >= 0) positionMs = it } }
-            delay(100)
-        }
-    }
-    fun togglePlay() {
-        if (prepared) {
-            playing = !playing
-            runCatching { if (playing) player?.start() else player?.pause() }
-        } else {
-            // Not ready yet (e.g. a test sandbox with no decoder): the button still reflects a state.
-            playing = !playing
-        }
-    }
-    fun seekTo(ms: Long) {
-        positionMs = ms.coerceIn(0L, if (durationMs > 0) durationMs else Long.MAX_VALUE)
-        runCatching { player?.seekTo(positionMs.toInt()) }
-    }
-
-    Column(modifier) {
-        // The video area: black, with the real player, the spinner, the play/pause circle and (when
-        // fullscreen) the time pill / fullscreen / seek bar overlaid on it.
-        Box(
-            Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .background(Color.Black),
-            contentAlignment = Alignment.Center,
-        ) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { ctx ->
-                    VideoView(ctx).apply {
-                        setOnPreparedListener { mp ->
-                            prepared = true
-                            failed = false
-                            if (mp.duration > 0) durationMs = mp.duration.toLong()
-                            runCatching { start() }
-                            playing = true
-                        }
-                        setOnCompletionListener {
-                            playing = false
-                            positionMs = if (durationMs > 0) durationMs else positionMs
-                        }
-                        setOnErrorListener { _, _, _ ->
-                            failed = true
-                            prepared = true
-                            playing = false
-                            true
-                        }
-                    }
-                },
-                update = { vv ->
-                    player = vv
-                    val file = videoFile
-                    if (file != null && vv.tag != file.absolutePath) {
-                        vv.tag = file.absolutePath
-                        runCatching { vv.setVideoPath(file.absolutePath) }
-                    }
-                },
-            )
-            if (!prepared && !failed) {
-                PreviewRingSpinner(Modifier.size(previewDp(96f)).testTag("preview_spinner"))
-            } else if (failed) {
-                Text(
-                    "This video cannot be played here.",
-                    color = PreviewInk,
-                    fontFamily = InterTight,
-                    fontSize = 14.sp,
-                    modifier = Modifier.testTag("preview_video_error"),
-                )
-            }
-            // The centre play/pause circle (our own drawing; the state is in the content description).
-            Box(
-                modifier = Modifier
-                    .size(previewDp(160f))
-                    .clip(CircleShape)
-                    .background(Color(0xB3000000))
-                    .pointerInput(playing) { detectTapGestures { togglePlay() } }
-                    .semantics { this[PreviewPlayingKey] = playing }
-                    .testTag("preview_play"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Canvas(Modifier.size(previewDp(64f))) {
-                    val w = size.width
-                    if (playing) {
-                        val barW = w * 0.26f
-                        val barH = w * 0.86f
-                        drawRoundRect(
-                            color = PreviewInk,
-                            topLeft = Offset(w * 0.14f, w * 0.07f),
-                            size = Size(barW, barH),
-                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(barW * 0.25f),
-                        )
-                        drawRoundRect(
-                            color = PreviewInk,
-                            topLeft = Offset(w * 0.60f, w * 0.07f),
-                            size = Size(barW, barH),
-                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(barW * 0.25f),
-                        )
-                    } else {
-                        val path = Path().apply {
-                            moveTo(w * 0.22f, w * 0.08f)
-                            lineTo(w * 0.86f, w * 0.50f)
-                            lineTo(w * 0.22f, w * 0.92f)
-                            close()
-                        }
-                        drawPath(path, PreviewInk)
-                    }
-                }
-            }
-        }
-        // Bottom controls: time pill (left), fullscreen (right), the orange seek bar, Download.
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .background(PreviewPageFill)
-                .padding(horizontal = previewDp(28f), vertical = previewDp(18f)),
-            verticalArrangement = Arrangement.spacedBy(previewDp(12f)),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(PreviewChip)
-                        .padding(horizontal = previewDp(24f), vertical = previewDp(12f))
-                        .testTag("preview_time"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        "${formatClock(positionMs)} / ${formatTotal(durationMs, item.durationLabel)}",
-                        color = PreviewInk,
-                        fontFamily = InterTight,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 13.sp,
-                        maxLines = 1,
-                    )
-                }
-                Spacer(Modifier.weight(1f))
-                PreviewIconButton(
-                    tag = "preview_fullscreen",
-                    description = if (fullscreen) "Exit full screen" else "Full screen",
-                    onClick = onFullscreenToggle,
-                ) { tint, sz ->
-                    // Our own four corner brackets.
-                    Canvas(Modifier.size(previewDp(sz))) {
-                        val w = size.width
-                        val s = w * 0.10f
-                        val a = w * 0.10f
-                        val b = w * 0.90f
-                        val arm = w * 0.28f
-                        drawLine(tint, Offset(a, a), Offset(a + arm, a), strokeWidth = s, cap = StrokeCap.Round)
-                        drawLine(tint, Offset(a, a), Offset(a, a + arm), strokeWidth = s, cap = StrokeCap.Round)
-                        drawLine(tint, Offset(b, a), Offset(b - arm, a), strokeWidth = s, cap = StrokeCap.Round)
-                        drawLine(tint, Offset(b, a), Offset(b, a + arm), strokeWidth = s, cap = StrokeCap.Round)
-                        drawLine(tint, Offset(a, b), Offset(a + arm, b), strokeWidth = s, cap = StrokeCap.Round)
-                        drawLine(tint, Offset(a, b), Offset(a, b - arm), strokeWidth = s, cap = StrokeCap.Round)
-                        drawLine(tint, Offset(b, b), Offset(b - arm, b), strokeWidth = s, cap = StrokeCap.Round)
-                        drawLine(tint, Offset(b, b), Offset(b, b - arm), strokeWidth = s, cap = StrokeCap.Round)
-                    }
-                }
-            }
-            SeekBar(
-                positionMs = positionMs,
-                durationMs = durationMs,
-                onSeek = { seekTo(it) },
-            )
+    GratisSheetHost(
+        sheetTag = "preview_file_page",
+        scrimTag = "preview_file_scrim",
+        sheetHeightPx = FILE_SHEET_H_PX,
+        restTopPx = FILE_SHEET_TOP_PX,
+        targetTopPx = FILE_SHEET_TOP_PX,
+        snapRestTopPx = FILE_SHEET_TOP_PX,
+        snapFullTopPx = FILE_SHEET_TOP_PX,
+        dragEnabled = false,
+        pageKey = item.id,
+        onBack = { false },
+        onDismiss = onDismiss,
+        heightFollowsTop = true,
+    ) { controller ->
+        Box(Modifier.fillMaxSize()) {
+            // ---- header: X left, name centred on 2 lines, toggle + copy at right ----
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(previewDp(99f))
-                    .clip(RoundedCornerShape(50))
-                    .background(if (item.bytes != null) Color(0xFF2A2A2A) else Color(0xFF222222))
-                    .pointerInput(item.bytes) {
-                        if (item.bytes != null) detectTapGestures { onDownload() }
-                    }
-                    .testTag("preview_download"),
-                contentAlignment = Alignment.Center,
+                    .height(sheetDp(FILE_HEADER_H_PX))
+                    .testTag("preview_file_header")
             ) {
-                Text("Download", color = if (item.bytes != null) PreviewInk else PreviewMuted, fontFamily = InterTight, fontSize = 16.sp)
-            }
-        }
-    }
-}
-
-@Composable
-private fun FileBody(
-    item: PreviewAttachment,
-    modifier: Modifier,
-    fullscreen: Boolean,
-    onFullscreenToggle: () -> Unit,
-    onDownload: () -> Unit,
-) {
-    val text: String? = remember(item.id, item.textContent, item.bytes) {
-        item.textContent ?: run {
-            val isText = item.mimeType.startsWith("text/") ||
-                item.typeLabel.uppercase() in setOf(
-                    "TXT", "MD", "JSON", "CSV", "LOG", "KT", "JAVA", "JS", "TS", "HTML", "CSS", "XML",
-                    "YAML", "YML", "INI", "SQL", "SH", "PY", "TOML", "PROPERTIES",
-                )
-            if (!isText) null else item.bytes?.let { bytes ->
-                runCatching { String(bytes, Charsets.UTF_8) }.getOrNull()
-            }
-        }
-    }
-    Column(modifier) {
-        Box(
-            Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(horizontal = previewDp(33f), vertical = previewDp(24f)),
-        ) {
-            if (text != null) {
-                Text(
-                    text,
-                    color = PreviewInk,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .testTag("preview_file_content"),
-                )
-            } else {
-                Column(
-                    modifier = Modifier.align(Alignment.Center),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(previewDp(14f)),
+                // X, visible ink 45 px, centre (105, 236) = 104 below the sheet top.
+                Box(
+                    Modifier
+                        .offset(x = sheetDp(105f - 65f), y = sheetDp(FILE_HEADER_CENTRE_PX - 65f))
+                        .size(sheetDp(130f))
+                        .clip(CircleShape)
+                        .gratisTap(onClick = { controller.close() })
+                        .semantics { contentDescription = "Close" }
+                        .testTag("preview_close"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    androidx.compose.foundation.Canvas(Modifier.size(sheetDp(FILE_X_INK_PX))) {
+                        val s = size.minDimension
+                        val stroke = s * 0.11f
+                        val a = stroke / 2f
+                        val b = s - stroke / 2f
+                        drawLine(PreviewInk, Offset(a, a), Offset(b, b), strokeWidth = stroke, cap = StrokeCap.Round)
+                        drawLine(PreviewInk, Offset(b, a), Offset(a, b), strokeWidth = stroke, cap = StrokeCap.Round)
+                    }
+                }
+                // File name centred in the space between the X and the right controls, on two lines.
+                Box(
+                    Modifier
+                        .offset(x = sheetDp(FILE_TITLE_LEFT_PX), y = sheetDp(FILE_HEADER_CENTRE_PX - 50f))
+                        .width(sheetDp(FILE_TITLE_RIGHT_PX - FILE_TITLE_LEFT_PX))
+                        .height(sheetDp(100f)),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         item.name,
                         color = PreviewInk,
                         fontFamily = InterTight,
                         fontWeight = FontWeight.Medium,
-                        fontSize = 20.sp,
+                        fontSize = 16.sp,
+                        lineHeight = 20.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.testTag("preview_file_name"),
+                        modifier = Modifier.testTag("preview_name"),
                     )
-                    if (item.typeLabel.isNotBlank()) {
-                        Text(
-                            item.typeLabel,
-                            color = PreviewMuted,
-                            fontFamily = InterTight,
-                            fontSize = 14.sp,
-                            letterSpacing = 1.5.sp,
-                            modifier = Modifier.testTag("preview_file_type"),
-                        )
+                }
+                if (isText) {
+                    // "Code | Rendered" toggle at the right.
+                    Row(
+                        Modifier
+                            .offset(x = sheetDp(FILE_TOGGLE_LEFT_PX), y = sheetDp(FILE_HEADER_CENTRE_PX - FILE_TOGGLE_H_PX / 2f))
+                            .width(sheetDp(FILE_TOGGLE_W_PX))
+                            .height(sheetDp(FILE_TOGGLE_H_PX))
+                            .clip(RoundedCornerShape(50))
+                            .background(Color(0xFF2A2A2A)),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        FileToggleSegment("Code", selected = !rendered, tag = "preview_toggle_code", modifier = Modifier.weight(0.9f)) {
+                            rendered = false
+                        }
+                        FileToggleSegment("Rendered", selected = rendered, tag = "preview_toggle_rendered", modifier = Modifier.weight(1.1f)) {
+                            rendered = true
+                        }
                     }
-                    item.bytes?.let { bytes ->
+                    // Copy: our own two-sheet glyph, copies the text.
+                    Box(
+                        Modifier
+                            .offset(x = sheetDp(FILE_COPY_LEFT_PX), y = sheetDp(FILE_HEADER_CENTRE_PX - FILE_COPY_SIZE_PX / 2f))
+                            .size(sheetDp(FILE_COPY_SIZE_PX))
+                            .clip(CircleShape)
+                            .gratisTap(onClick = { clipboard.setText(AnnotatedString(text ?: "")) })
+                            .semantics { contentDescription = "Copy" }
+                            .testTag("preview_copy"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        androidx.compose.foundation.Canvas(Modifier.size(sheetDp(34f))) {
+                            val w = size.width
+                            val stroke = w * 0.09f
+                            val pen = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                            drawRoundRect(
+                                color = PreviewInk,
+                                topLeft = Offset(w * 0.30f, w * 0.02f),
+                                size = Size(w * 0.68f, w * 0.68f),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.09f),
+                                style = pen,
+                            )
+                            drawRoundRect(
+                                color = PreviewInk,
+                                topLeft = Offset(w * 0.02f, w * 0.30f),
+                                size = Size(w * 0.68f, w * 0.68f),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.09f),
+                                style = pen,
+                            )
+                        }
+                    }
+                }
+            }
+            // ---- body: scrolls, fades at the bottom (starts BELOW the header) ----
+            Column(Modifier.fillMaxSize().padding(top = sheetDp(FILE_HEADER_H_PX))) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                ) {
+                    if (isText) {
+                        if (rendered) {
+                            Column(
+                                Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(start = sheetDp(33f), end = sheetDp(33f), top = sheetDp(16f), bottom = sheetDp(FILE_FADE_H_PX))
+                                    .testTag("preview_file_content_markdown")
+                            ) {
+                                MarkdownContent(text ?: "")
+                            }
+                        } else {
+                            Text(
+                                text ?: "",
+                                color = PreviewInk,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 13.sp,
+                                lineHeight = 19.sp,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(start = sheetDp(33f), end = sheetDp(33f), top = sheetDp(16f), bottom = sheetDp(FILE_FADE_H_PX))
+                                    .testTag("preview_file_content"),
+                            )
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .padding(horizontal = sheetDp(60f)),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(sheetDp(14f)),
+                        ) {
+                            Text(
+                                item.name,
+                                color = PreviewInk,
+                                fontFamily = InterTight,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 20.sp,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.testTag("preview_file_name"),
+                            )
+                            if (item.typeLabel.isNotBlank()) {
+                                Text(
+                                    item.typeLabel,
+                                    color = PreviewMuted,
+                                    fontFamily = InterTight,
+                                    fontSize = 14.sp,
+                                    letterSpacing = 1.5.sp,
+                                    modifier = Modifier.testTag("preview_file_type"),
+                                )
+                            }
+                            item.bytes?.let { bytes ->
+                                Text(
+                                    formatSize(bytes.size.toLong()),
+                                    color = PreviewMuted,
+                                    fontFamily = InterTight,
+                                    fontSize = 13.sp,
+                                )
+                            }
+                        }
+                    }
+                    // the bottom fade (from y~2260 on the screen)
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(sheetDp(FILE_FADE_H_PX))
+                            .background(
+                                Brush.verticalGradient(listOf(Color(0x00181818), Color(0xFF181818)))
+                            )
+                            .testTag("preview_file_fade"),
+                    )
+                }
+                // Download (kept from the round-5 file page).
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(sheetDp(FILE_FOOTER_H_PX))
+                        .padding(horizontal = sheetDp(33f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(sheetDp(99f))
+                            .clip(RoundedCornerShape(50))
+                            .background(if (item.bytes != null) Color(0xFF2A2A2A) else Color(0xFF222222))
+                            .pointerInput(item.bytes) {
+                                if (item.bytes != null) detectTapGestures { download() }
+                            }
+                            .testTag("preview_download"),
+                        contentAlignment = Alignment.Center,
+                    ) {
                         Text(
-                            formatSize(bytes.size.toLong()),
-                            color = PreviewMuted,
+                            "Download",
+                            color = if (item.bytes != null) PreviewInk else PreviewMuted,
                             fontFamily = InterTight,
-                            fontSize = 13.sp,
+                            fontSize = 16.sp,
                         )
                     }
                 }
             }
         }
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .background(PreviewPageFill)
-                .padding(horizontal = previewDp(28f), vertical = previewDp(18f)),
-            verticalArrangement = Arrangement.spacedBy(previewDp(12f)),
-        ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Spacer(Modifier.weight(1f))
-                PreviewIconButton(
-                    tag = "preview_fullscreen",
-                    description = if (fullscreen) "Exit full screen" else "Full screen",
-                    onClick = onFullscreenToggle,
-                ) { tint, sz ->
-                    Canvas(Modifier.size(previewDp(sz))) {
-                        val w = size.width
-                        val s = w * 0.10f
-                        val a = w * 0.10f
-                        val b = w * 0.90f
-                        val arm = w * 0.28f
-                        drawLine(tint, Offset(a, a), Offset(a + arm, a), strokeWidth = s, cap = StrokeCap.Round)
-                        drawLine(tint, Offset(a, a), Offset(a, a + arm), strokeWidth = s, cap = StrokeCap.Round)
-                        drawLine(tint, Offset(b, a), Offset(b - arm, a), strokeWidth = s, cap = StrokeCap.Round)
-                        drawLine(tint, Offset(b, a), Offset(b, a + arm), strokeWidth = s, cap = StrokeCap.Round)
-                        drawLine(tint, Offset(a, b), Offset(a + arm, b), strokeWidth = s, cap = StrokeCap.Round)
-                        drawLine(tint, Offset(a, b), Offset(a, b - arm), strokeWidth = s, cap = StrokeCap.Round)
-                        drawLine(tint, Offset(b, b), Offset(b - arm, b), strokeWidth = s, cap = StrokeCap.Round)
-                        drawLine(tint, Offset(b, b), Offset(b, b - arm), strokeWidth = s, cap = StrokeCap.Round)
-                    }
-                }
-            }
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(previewDp(99f))
-                    .clip(RoundedCornerShape(50))
-                    .background(if (item.bytes != null) Color(0xFF2A2A2A) else Color(0xFF222222))
-                    .pointerInput(item.bytes) {
-                        if (item.bytes != null) detectTapGestures { onDownload() }
-                    }
-                    .testTag("preview_download"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("Download", color = if (item.bytes != null) PreviewInk else PreviewMuted, fontFamily = InterTight, fontSize = 16.sp)
-            }
-        }
+    }
+}
+
+private val FILE_TEXT_TYPES = setOf(
+    "TXT", "MD", "JSON", "CSV", "LOG", "KT", "JAVA", "JS", "TS", "HTML", "CSS", "XML",
+    "YAML", "YML", "INI", "SQL", "SH", "PY", "TOML", "PROPERTIES", "KTS", "JSX", "TSX", "HTM", "GRADLE",
+)
+
+@Composable
+private fun FileToggleSegment(
+    label: String,
+    selected: Boolean,
+    tag: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(50))
+            .background(if (selected) Color(0xFF3A3A3A) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = if (selected) PreviewInk else PreviewMuted,
+            fontFamily = InterTight,
+            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+            fontSize = 12.sp,
+            maxLines = 1,
+        )
     }
 }
 

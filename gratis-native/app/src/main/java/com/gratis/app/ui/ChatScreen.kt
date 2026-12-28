@@ -389,8 +389,11 @@ fun ChatScreen(
     var webSearchEnabled by remember { mutableStateOf(preferences.webSearchEnabled()) }
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
     var pendingVideoFile by remember { mutableStateOf<File?>(null) }
+    // ROUND 16 ITEM C: the FILE just returned by the picker (its card animates its entrance + X fade).
+    var enteringFileId by remember { mutableStateOf<String?>(null) }
     fun addPickedAttachment(attachment: ComposerAttachment) {
         attachmentRemoval = null
+        if (attachment.kind == ComposerAttachmentKind.FILE) enteringFileId = attachment.id
         // ROUND 12 ITEM 2: a new pick clears the previous file error (and a stale provider error from
         // an earlier failed send, since a new attachment starts a new attempt).
         fileError = ""
@@ -1913,6 +1916,7 @@ fun ChatScreen(
             imeOverridePx = previewFreezeImePx ?: imeOverridePx,
             // ROUND 4: the attachment row and its one lift value.
             attachments = attachments,
+            enteringFileId = enteringFileId,
             attachmentLiftPx = attachmentLift.value,
             attachmentRemoval = attachmentRemoval,
             onAddClick = {
