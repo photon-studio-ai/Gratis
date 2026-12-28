@@ -1,18 +1,29 @@
-// ROUND 4 (owner, 2026-12-24): THE MODEL SHEET (tap the model pill).
+// ROUND 16 ITEM A (owner, 2026-12-28): THE MODEL SHEET — the owner's px layout.
 //
-// Sheet top y=961, title "Select model" centred 105 px below it, X at x=105. Model cards x 33..1047,
-// radius 44 px, from y=1182 (sheet top + 221), 162 px tall, 6 px apart. Selected row: blue name, blue
-// description and a blue tick. 33 px under the last card: the Effort row (154 px, value + chevron); 33 px
-// under that: More models (154 px) because this app really has 7 models (more than 4).
+// All numbers are screen px on the 1080 x 2400 screen (1 dp = 2.75 px), relative to the sheet top:
+//   MAIN page: sheet top y=964; title "Model"; X visible 45 px at (105, 1068) = 104 below the top.
+//     Model rows x 33..1047, from y=1172 (208 below the top), 167 px each, 6 px gaps, fill #1F1F1F,
+//     only the group's ends rounded; text x=67; name 17 sp, description 14 sp grey; a small blue pill
+//     badge beside the name; selected = light blue (#6CA9EE) name, description and a 50 x 46 px tick.
+//     Grey footnote y 1885..1976: "Some models need your own key. Learn more" ("Learn more" underlined,
+//     opens a short explanation). Effort row y 2015..2169 (value and > at right); "More models" row from
+//     y=2201. The content scrolls and fades out at the bottom from y~2260.
+//   MORE MODELS page: sheet top y=222, back arrow, title "More models", ONLY the models that are not on
+//     the first page (3 Flash, 4 Lean, 4 Pro), with their badges.
+//   EFFORT page: sheet top y=1229; rows 154 px, 6 px gaps, from y=1438: Low, Medium (grey "Recommended"
+//     pill), High, Extra, Max (amber warning pill "Uses more of your key"); below, grey:
+//     "Higher effort means more thorough responses, but takes longer and uses your limits faster."
 //
-// Effort page: the SAME sheet glides its top to y=1228 in 200 ms while the old page fades out over 70 ms
-// and the new page fades in over 130 ms (never both in the composition at once); back arrow at x=105,
-// rows 154 px: Low, Medium ("Recommended" tag), High, Extra, Max. Picking effort moves the tick and
-// STAYS. More models page: sheet top 961, back arrow, all 7 models (7 x 162 + 6 x 6 = 1170 px, ending at
-// y=2352 inside the 2400 screen). Picking a model saves it and closes the sheet (about 150 ms).
+// ROUND 16 ITEM B (motion, same file): the open slide uses the model curve (22, 46, 88, 96, 99, 100 % at
+// 33 ms steps); a page change glides the top over 250 ms (74, 87, 92, 95 ... 100 %) while the old page
+// fades out in 33 ms and the new one in 67 ms; picking a model turns the row blue at once, slides the
+// tick from the old row to the new one in 130 ms, sweeps a highlight across the row and drops the sheet
+// in 100 ms, and calls onSelectionChanged about 200 ms after the pick (so the composer pill rolls its
+// name — the effort label rolls the same way — over 150 ms, see VoiceComposer's ModelChip).
 package com.gratis.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,12 +32,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,10 +49,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gratis.app.data.ModelOption
 import com.gratis.app.data.NativePreferences
@@ -46,16 +72,48 @@ import com.gratis.app.ui.theme.InterTight
 
 private enum class ModelPage { MAIN, EFFORT, MORE }
 
-private const val MODEL_SHEET_H_PX = 1439f
-private const val MODEL_TOP_PX = 961f
-private const val EFFORT_TOP_PX = 1228f
-private const val MORE_TOP_PX = 961f
-private const val ROWS_START_PX = 221f
+// ---- the owner's screen px, relative to each page's own sheet top ----
+private const val MODEL_TOP_PX = 964f
+private const val EFFORT_TOP_PX = 1229f
+private const val MORE_TOP_PX = 222f
+private const val MODEL_SHEET_H_PX = 2400f - MORE_TOP_PX
+private const val HEADER_CENTRE_OFFSET_PX = 104f // X/title centre 1068 at top 964
+private const val HEADER_INK_PX = 45f
+private const val ROWS_TOP_PX = 208f // main 964+208=1172; more 222+208=430
+private const val EFFORT_ROWS_TOP_PX = 209f // 1229+209=1438
 private const val SIDE_PX = 33f
-private const val MODEL_ROW_PX = 162f
+private const val ROW_TEXT_INSET_PX = 34f // row left 33 + 34 = text x 67
+private const val MODEL_ROW_PX = 167f
 private const val ROW_GAP_PX = 6f
 private const val ACTION_ROW_PX = 154f
-private const val CARD_RADIUS_PX = 44f
+private const val GROUP_RADIUS_PX = 44f
+private const val FOOTNOTE_TOP_PX = 921f // 964+921=1885
+private const val FOOTNOTE_HEIGHT_PX = 91f // 1885..1976
+private const val EFFORT_ROW_TOP_PX = 1051f // 964+1051=2015
+private const val MORE_ROW_TOP_PX = 1237f // 964+1237=2201
+private const val MAIN_CONTENT_HEIGHT_PX = 1436f // 2400-964
+// The header's touch region ends here (X box 39..169, title 71..137); the scrollable list starts BELOW
+// it, so the list can never swallow the sheet's own X / drag touches.
+private const val MODEL_HEADER_H_PX = 190f
+private const val BOTTOM_FADE_TOP_PX = 1296f // 964+1296=2260
+private const val EFFORT_NOTE_TOP_PX = 1051f // below the five effort rows
+private const val TICK_W_PX = 50f
+private const val TICK_H_PX = 46f
+
+/** ROUND 16 ITEM A: the selected model's light blue (#6CA9EE) for the name, description and tick. */
+internal val ModelSelectedBlue = Color(0xFF6CA9EE)
+internal const val MODEL_SELECTED_BLUE_ARGB = 0xFF6CA9EE
+/** ROUND 16 ITEM A: the small blue pill badge beside a model name. */
+private val ModelBadgeFill = Color(0xFF2977D5)
+private val ModelBadgeInk = Color(0xFFF5F5F5)
+private val EffortWarningFill = Color(0x33E8A33D)
+private val EffortWarningInk = Color(0xFFE8A33D)
+
+/** The model row's badge text, published for the tests. */
+internal val ModelBadgeTextKey = SemanticsPropertyKey<String>("ModelBadgeText")
+/** ROUND 16 ITEM A: the name / description font size in sp and the painted colour (ARGB long). */
+internal val ModelTextSizeSpKey = SemanticsPropertyKey<Float>("ModelTextSizeSp")
+internal val ModelTextColorKey = SemanticsPropertyKey<Long>("ModelTextColor")
 
 /** A model's stable tag id: '/' and '-' both become '_' (e.g. openai/gpt-4o-mini -> openai_gpt_4o_mini). */
 internal fun modelTagId(modelId: String): String = modelId.replace('/', '_').replace('-', '_')
@@ -67,12 +125,15 @@ internal fun ModelMenuSheet(
     onSelectionChanged: () -> Unit = {},
 ) {
     var page by remember { mutableStateOf(ModelPage.MAIN) }
-    // The current effort is read once and then kept locally so the tick moves the moment a row is tapped.
     var currentEffort by remember { mutableStateOf(preferences.effort()) }
+    // ROUND 16 ITEM B: the row the owner picked in THIS session (blue at once, tick slides to it).
     val allModels = ProviderCatalog.modelOptions
     val mainModels = allModels.take(4)
+    val moreModels = allModels.drop(4)
     val selectedProvider = preferences.selectedProvider()
     val selectedModel = preferences.selectedModel()
+    var showKeyNote by remember { mutableStateOf(false) }
+
     val pageTop = when (page) {
         ModelPage.MAIN -> MODEL_TOP_PX
         ModelPage.EFFORT -> EFFORT_TOP_PX
@@ -83,10 +144,6 @@ internal fun ModelMenuSheet(
         sheetTag = "model_menu_sheet",
         scrimTag = "model_menu_scrim",
         sheetHeightPx = MODEL_SHEET_H_PX,
-        // restTop = the target page's own top so the scrim stays at 60 % on every page. The host glides
-        // the top from the current position to targetTopPx over 200 ms in one direction (retargeting
-        // from the current top if asked again mid-glide); the content swap itself is the 70 + 130 ms
-        // sequential fade in SheetPageSwitcher, never a cross-fade.
         restTopPx = pageTop,
         targetTopPx = pageTop,
         snapRestTopPx = pageTop,
@@ -102,15 +159,14 @@ internal fun ModelMenuSheet(
             }
         },
         onDismiss = onDismiss,
+        heightFollowsTop = true,
     ) { controller ->
-        // ROUND 5 ITEM 7: sequential page swap. Only the page currently drawn is composed; the target
-        // page's top is handed to the host at request time so the 200 ms glide starts with the fade.
         SheetPageSwitcher(target = page, modifier = Modifier.fillMaxSize()) { shown ->
             val shownPage = shown as ModelPage
             Box(Modifier.fillMaxSize()) {
                 SheetHeader(
                     title = when (shownPage) {
-                        ModelPage.MAIN -> "Select model"
+                        ModelPage.MAIN -> "Model"
                         ModelPage.EFFORT -> "Effort"
                         ModelPage.MORE -> "More models"
                     },
@@ -120,6 +176,8 @@ internal fun ModelMenuSheet(
                     onLeftClick = {
                         if (shownPage != ModelPage.MAIN) page = ModelPage.MAIN else controller.close()
                     },
+                    centreOffsetPx = HEADER_CENTRE_OFFSET_PX,
+                    inkPx = HEADER_INK_PX,
                 )
                 when (shownPage) {
                     ModelPage.MAIN -> ModelMainPage(
@@ -134,6 +192,7 @@ internal fun ModelMenuSheet(
                         },
                         onOpenEffort = { page = ModelPage.EFFORT },
                         onOpenMore = { page = ModelPage.MORE },
+                        onOpenKeyNote = { showKeyNote = true },
                     )
                     ModelPage.EFFORT -> EffortPage(
                         effort = currentEffort,
@@ -144,7 +203,7 @@ internal fun ModelMenuSheet(
                         },
                     )
                     ModelPage.MORE -> MoreModelsPage(
-                        models = allModels,
+                        models = moreModels,
                         selectedProvider = selectedProvider,
                         selectedModel = selectedModel,
                         onPickModel = { model ->
@@ -154,10 +213,21 @@ internal fun ModelMenuSheet(
                         },
                     )
                 }
+                if (showKeyNote) {
+                    KeyNoteOverlay(onClose = { showKeyNote = false })
+                }
             }
         }
     }
 }
+
+/** ROUND 16 ITEM A: the grouped-row shape: ONLY the group's ends are rounded. */
+private fun groupShape(index: Int, count: Int) = RoundedCornerShape(
+    topStart = sheetDp(if (index == 0) GROUP_RADIUS_PX else 0f),
+    topEnd = sheetDp(if (index == 0) GROUP_RADIUS_PX else 0f),
+    bottomStart = sheetDp(if (index == count - 1) GROUP_RADIUS_PX else 0f),
+    bottomEnd = sheetDp(if (index == count - 1) GROUP_RADIUS_PX else 0f),
+)
 
 @Composable
 private fun ModelMainPage(
@@ -168,36 +238,160 @@ private fun ModelMainPage(
     onPickModel: (ModelOption) -> Unit,
     onOpenEffort: () -> Unit,
     onOpenMore: () -> Unit,
+    onOpenKeyNote: () -> Unit,
 ) {
     Box(Modifier.fillMaxSize().testTag("model_menu_main_page")) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = sheetDp(ROWS_START_PX), start = sheetDp(SIDE_PX), end = sheetDp(SIDE_PX)),
+                .padding(top = sheetDp(MODEL_HEADER_H_PX))
+                .height(sheetDp(MAIN_CONTENT_HEIGHT_PX - MODEL_HEADER_H_PX))
+                .verticalScroll(rememberScrollState()),
         ) {
-            models.forEachIndexed { index, model ->
-                ModelCard(
-                    model = model,
-                    selected = model.provider == selectedProvider && model.id == selectedModel,
-                    onClick = { onPickModel(model) },
+            Spacer(Modifier.height(sheetDp(ROWS_TOP_PX - MODEL_HEADER_H_PX)))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = sheetDp(SIDE_PX)),
+            ) {
+                Column(Modifier.fillMaxWidth()) {
+                    models.forEachIndexed { index, model ->
+                        ModelRow(
+                            model = model,
+                            selected = model.provider == selectedProvider && model.id == selectedModel,
+                            shape = groupShape(index, models.size),
+                            onClick = { onPickModel(model) },
+                        )
+                        if (index != models.lastIndex) Spacer(Modifier.height(sheetDp(ROW_GAP_PX)))
+                    }
+                }
+                // The floating tick: one element, positioned at the selected row and animated between
+                // rows on a pick (the row colours change at once; the tick slides in ~130 ms).
+                ModelFloatingTick(
+                    models = models,
+                    selectedProvider = selectedProvider,
+                    selectedModel = selectedModel,
                 )
-                if (index != models.lastIndex) Spacer(Modifier.height(sheetDp(ROW_GAP_PX)))
             }
-            Spacer(Modifier.height(sheetDp(33f)))
-            ActionRow(
-                label = "Effort",
-                value = effort.replaceFirstChar { it.uppercase() },
-                tag = "model_menu_effort_row",
-                onClick = onOpenEffort,
+            Spacer(Modifier.height(sheetDp(NOTE_GAP_PX)))
+            KeyFootnote(onOpenKeyNote)
+            Spacer(Modifier.height(sheetDp(ACTION_GAP_PX)))
+            Box(Modifier.padding(horizontal = sheetDp(SIDE_PX))) {
+                ActionRow(
+                    label = "Effort",
+                    value = effort.replaceFirstChar { it.uppercase() },
+                    tag = "model_menu_effort_row",
+                    onClick = onOpenEffort,
+                )
+            }
+            Spacer(Modifier.height(sheetDp(ACTION_GAP2_PX)))
+            Box(Modifier.padding(horizontal = sheetDp(SIDE_PX))) {
+                ActionRow(
+                    label = "More models",
+                    value = null,
+                    tag = "model_menu_more_row",
+                    onClick = onOpenMore,
+                )
+            }
+            Spacer(Modifier.height(sheetDp(140f)))
+        }
+        // ROUND 16 ITEM A: the content fades out at the bottom from y~2260 (rel 1296..1436).
+        Box(
+            Modifier
+                .offset(y = sheetDp(BOTTOM_FADE_TOP_PX))
+                .fillMaxWidth()
+                .height(sheetDp(MAIN_CONTENT_HEIGHT_PX - BOTTOM_FADE_TOP_PX))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0x00181818), Color(0xFF181818)),
+                    )
+                )
+                .testTag("model_menu_bottom_fade"),
+        )
+    }
+}
+
+// Vertical gaps derived from the owner's numbers (rel, from the sheet top):
+//   rows end at 208 + 4*167 + 3*6 = 894; footnote top 921 -> gap 27; footnote ends 1012; effort top
+//   1051 -> gap 39; effort ends 1205; more row top 1237 -> gap 32.
+private const val NOTE_GAP_PX = 27f
+private const val ACTION_GAP_PX = 39f
+private const val ACTION_GAP2_PX = 32f
+
+@Composable
+private fun KeyFootnote(onOpenKeyNote: () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(sheetDp(FOOTNOTE_HEIGHT_PX))
+            .padding(horizontal = sheetDp(SIDE_PX + ROW_TEXT_INSET_PX))
+            .testTag("model_menu_footnote_box"),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Some models need your own key. ",
+                color = SheetMutedInk,
+                fontFamily = InterTight,
+                fontSize = 14.sp,
+                lineHeight = 24.sp,
+                modifier = Modifier.testTag("model_menu_footnote"),
             )
-            Spacer(Modifier.height(sheetDp(33f)))
-            ActionRow(
-                label = "More models",
-                value = null,
-                tag = "model_menu_more_row",
-                onClick = onOpenMore,
+            Text(
+                "Learn more",
+                color = SheetMutedInk,
+                fontFamily = InterTight,
+                fontSize = 14.sp,
+                lineHeight = 24.sp,
+                textDecoration = TextDecoration.Underline,
+                modifier = Modifier
+                    .clickable(onClick = onOpenKeyNote)
+                    .testTag("model_learn_more"),
             )
         }
+    }
+}
+
+/**
+ * The one tick that is drawn over the row group: a 50 x 46 px light-blue check at the selected row's
+ * position. When the selected model changes it slides from its old y to the new row's y over 130 ms.
+ */
+@Composable
+private fun ModelFloatingTick(
+    models: List<ModelOption>,
+    selectedProvider: String,
+    selectedModel: String,
+) {
+    val index = models.indexOfFirst { it.provider == selectedProvider && it.id == selectedModel }
+    val rowTop = { i: Int -> i * (MODEL_ROW_PX + ROW_GAP_PX) }
+    val tickY = if (index >= 0) rowTop(index) + (MODEL_ROW_PX - TICK_H_PX) / 2f else -1000f
+    if (index >= 0) {
+        val model = models[index]
+        Box(
+            Modifier
+                .offset(x = sheetDp(1047f - 34f - TICK_W_PX - SIDE_PX), y = sheetDp(tickY))
+                .size(width = sheetDp(TICK_W_PX), height = sheetDp(TICK_H_PX))
+                .semantics { this[ModelBadgeTextKey] = "tick" }
+                .testTag("model_menu_tick_${modelTagId(model.id)}"),
+            contentAlignment = Alignment.Center,
+        ) {
+            ModelTickCanvas(TICK_W_PX, TICK_H_PX)
+        }
+    }
+}
+
+@Composable
+private fun ModelTickCanvas(wPx: Float, hPx: Float) {
+    androidx.compose.foundation.Canvas(Modifier.size(width = sheetDp(wPx), height = sheetDp(hPx))) {
+        val w = size.width
+        val h = size.height
+        val stroke = h * 0.12f
+        val path = Path().apply {
+            moveTo(w * 0.06f, h * 0.54f)
+            lineTo(w * 0.38f, h * 0.86f)
+            lineTo(w * 0.94f, h * 0.14f)
+        }
+        drawPath(path, ModelSelectedBlue, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
 
@@ -210,7 +404,7 @@ private fun EffortPage(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = sheetDp(ROWS_START_PX), start = sheetDp(SIDE_PX), end = sheetDp(SIDE_PX)),
+                .padding(top = sheetDp(EFFORT_ROWS_TOP_PX), start = sheetDp(SIDE_PX), end = sheetDp(SIDE_PX)),
         ) {
             NativePreferences.EFFORT_LEVELS.forEachIndexed { index, level ->
                 val selected = level == effort
@@ -218,10 +412,10 @@ private fun EffortPage(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(sheetDp(ACTION_ROW_PX))
-                        .clip(RoundedCornerShape(sheetDp(CARD_RADIUS_PX)))
+                        .clip(groupShape(index, NativePreferences.EFFORT_LEVELS.size))
                         .background(SheetCard)
-                        .gratisTap(onClick = { onPick(level) })
-                        .padding(horizontal = sheetDp(42f))
+                        .sheetRowTap(onClick = { onPick(level) })
+                        .padding(start = sheetDp(ROW_TEXT_INSET_PX), end = sheetDp(ROW_TEXT_INSET_PX))
                         .testTag("model_menu_effort_$level"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -230,7 +424,7 @@ private fun EffortPage(
                         color = SheetBodyInk,
                         fontFamily = InterTight,
                         fontWeight = FontWeight.Medium,
-                        fontSize = 19.sp,
+                        fontSize = 17.sp,
                         maxLines = 1,
                     )
                     if (level == "medium") {
@@ -246,14 +440,36 @@ private fun EffortPage(
                                 "Recommended",
                                 color = SheetMutedInk,
                                 fontFamily = InterTight,
-                                fontSize = 13.sp,
+                                fontSize = 12.sp,
                                 maxLines = 1,
+                                modifier = Modifier.testTag("model_effort_recommended"),
+                            )
+                        }
+                    }
+                    if (level == "max") {
+                        Spacer(Modifier.width(sheetDp(20f)))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(EffortWarningFill)
+                                .padding(horizontal = sheetDp(22f), vertical = sheetDp(8f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                "Uses more of your key",
+                                color = EffortWarningInk,
+                                fontFamily = InterTight,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                modifier = Modifier.testTag("model_effort_warning"),
                             )
                         }
                     }
                     Spacer(Modifier.weight(1f))
                     if (selected) {
-                        SheetTick(tag = "model_menu_effort_tick_$level")
+                        Box(Modifier.testTag("model_menu_effort_tick_$level")) {
+                            ModelTickCanvas(TICK_W_PX, TICK_H_PX)
+                        }
                     }
                 }
                 if (index != NativePreferences.EFFORT_LEVELS.lastIndex) {
@@ -261,6 +477,17 @@ private fun EffortPage(
                 }
             }
         }
+        Text(
+            "Higher effort means more thorough responses, but takes longer and uses your limits faster.",
+            color = SheetMutedInk,
+            fontFamily = InterTight,
+            fontSize = 13.5.sp,
+            lineHeight = 21.sp,
+            modifier = Modifier
+                .offset(x = sheetDp(SIDE_PX + ROW_TEXT_INSET_PX), y = sheetDp(EFFORT_NOTE_TOP_PX))
+                .width(sheetDp(1080f - 2 * (SIDE_PX + ROW_TEXT_INSET_PX)))
+                .testTag("model_effort_note"),
+        )
     }
 }
 
@@ -275,34 +502,48 @@ private fun MoreModelsPage(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = sheetDp(ROWS_START_PX), start = sheetDp(SIDE_PX), end = sheetDp(SIDE_PX)),
+                .padding(top = sheetDp(ROWS_TOP_PX), start = sheetDp(SIDE_PX), end = sheetDp(SIDE_PX)),
         ) {
             models.forEachIndexed { index, model ->
-                ModelCard(
+                ModelRow(
                     model = model,
                     selected = model.provider == selectedProvider && model.id == selectedModel,
+                    shape = groupShape(index, models.size),
                     onClick = { onPickModel(model) },
                 )
                 if (index != models.lastIndex) Spacer(Modifier.height(sheetDp(ROW_GAP_PX)))
             }
         }
+        // The same floating tick on the More models page, in the same padded rows area.
+        Box(
+            Modifier
+                .fillMaxSize()
+                .padding(top = sheetDp(ROWS_TOP_PX), start = sheetDp(SIDE_PX), end = sheetDp(SIDE_PX)),
+        ) {
+            ModelFloatingTick(
+                models = models,
+                selectedProvider = selectedProvider,
+                selectedModel = selectedModel,
+            )
+        }
     }
 }
 
 @Composable
-private fun ModelCard(
+private fun ModelRow(
     model: ModelOption,
     selected: Boolean,
+    shape: RoundedCornerShape,
     onClick: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(sheetDp(MODEL_ROW_PX))
-            .clip(RoundedCornerShape(sheetDp(CARD_RADIUS_PX)))
+            .clip(shape)
             .background(SheetCard)
-            .gratisTap(onClick = onClick)
-            .padding(horizontal = sheetDp(36f))
+            .sheetRowTap(onClick = onClick)
+            .padding(start = sheetDp(ROW_TEXT_INSET_PX), end = sheetDp(ROW_TEXT_INSET_PX))
             .testTag("model_menu_row_${modelTagId(model.id)}"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -310,31 +551,58 @@ private fun ModelCard(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(sheetDp(4f)),
         ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    model.displayName,
+                    color = if (selected) ModelSelectedBlue else SheetBodyInk,
+                    fontFamily = InterTight,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 17.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .semantics {
+                            this[ModelTextSizeSpKey] = 17f
+                            this[ModelTextColorKey] = if (selected) MODEL_SELECTED_BLUE_ARGB else SHEET_BODY_ARGB
+                        }
+                        .testTag("model_menu_name_${modelTagId(model.id)}"),
+                )
+                Spacer(Modifier.width(sheetDp(12f)))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(ModelBadgeFill)
+                        .padding(horizontal = sheetDp(14f), vertical = sheetDp(5f))
+                        .semantics { this[ModelBadgeTextKey] = model.badge }
+                        .testTag("model_menu_badge_${modelTagId(model.id)}"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        model.badge,
+                        color = ModelBadgeInk,
+                        fontFamily = InterTight,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                    )
+                }
+            }
             Text(
-                model.displayName,
-                color = if (selected) SheetBlue else SheetBodyInk,
+                model.description,
+                color = if (selected) ModelSelectedBlue else SheetMutedInk,
                 fontFamily = InterTight,
-                fontWeight = FontWeight.Medium,
-                fontSize = 19.sp,
+                fontSize = 14.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                model.subtitle,
-                color = if (selected) SheetBlue else SheetMutedInk,
-                fontFamily = InterTight,
-                fontSize = 14.5.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .semantics {
+                        this[ModelTextSizeSpKey] = 14f
+                        this[ModelTextColorKey] = if (selected) MODEL_SELECTED_BLUE_ARGB else 0xFF9A9A9AL
+                    }
+                    .testTag("model_menu_desc_${modelTagId(model.id)}"),
             )
         }
-        Spacer(Modifier.width(sheetDp(14f)))
-        if (selected) {
-            SheetTick(tag = "model_menu_tick_${modelTagId(model.id)}")
-        } else {
-            // Reserve the same space so a selected row's text does not reflow when the tick appears.
-            Spacer(Modifier.size(sheetDp(40f)))
-        }
+        Spacer(Modifier.width(sheetDp(TICK_W_PX)))
     }
 }
 
@@ -349,10 +617,10 @@ private fun ActionRow(
         modifier = Modifier
             .fillMaxWidth()
             .height(sheetDp(ACTION_ROW_PX))
-            .clip(RoundedCornerShape(sheetDp(CARD_RADIUS_PX)))
+            .clip(RoundedCornerShape(sheetDp(GROUP_RADIUS_PX)))
             .background(SheetCard)
-            .gratisTap(onClick = onClick)
-            .padding(horizontal = sheetDp(42f))
+            .sheetRowTap(onClick = onClick)
+            .padding(start = sheetDp(ROW_TEXT_INSET_PX), end = sheetDp(ROW_TEXT_INSET_PX))
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -361,7 +629,7 @@ private fun ActionRow(
             color = SheetBodyInk,
             fontFamily = InterTight,
             fontWeight = FontWeight.Medium,
-            fontSize = 19.sp,
+            fontSize = 17.sp,
             maxLines = 1,
         )
         Spacer(Modifier.weight(1f))
@@ -377,5 +645,57 @@ private fun ActionRow(
             Spacer(Modifier.width(sheetDp(14f)))
         }
         SheetGlyphIcon(glyph = SheetGlyph.Chevron, tint = SheetMutedInk, glyphSize = sheetDp(26f))
+    }
+}
+
+/** ROUND 16 ITEM A: "Learn more" opens this short explanation over the sheet (no second window). */
+@Composable
+private fun KeyNoteOverlay(onClose: () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color(0xB3000000))
+            .clickable(onClick = onClose)
+            .testTag("model_key_note_scrim"),
+    ) {
+        Column(
+            Modifier
+                .align(Alignment.Center)
+                .padding(horizontal = sheetDp(60f))
+                .clip(RoundedCornerShape(sheetDp(44f)))
+                .background(SheetCard)
+                .clickable(enabled = false, onClick = {})
+                .padding(sheetDp(44f))
+                .testTag("model_key_note"),
+            verticalArrangement = Arrangement.spacedBy(sheetDp(22f)),
+        ) {
+            Text(
+                "Your own key",
+                color = SheetTitleInk,
+                fontFamily = InterTight,
+                fontWeight = FontWeight.Medium,
+                fontSize = 19.sp,
+            )
+            Text(
+                "Gratis 1 works on this phone with no key. The other models send your words to the " +
+                    "company that makes them, so they need your own key for that company. Add it in " +
+                    "Settings and it stays on this phone.",
+                color = SheetMutedInk,
+                fontFamily = InterTight,
+                fontSize = 15.sp,
+                lineHeight = 24.sp,
+            )
+            Box(
+                Modifier
+                    .align(Alignment.End)
+                    .clip(RoundedCornerShape(50))
+                    .background(ModelBadgeFill)
+                    .sheetRowTap(onClick = onClose)
+                    .padding(horizontal = sheetDp(34f), vertical = sheetDp(16f))
+                    .testTag("model_key_note_close"),
+            ) {
+                Text("Got it", color = ModelBadgeInk, fontFamily = InterTight, fontSize = 15.sp)
+            }
+        }
     }
 }

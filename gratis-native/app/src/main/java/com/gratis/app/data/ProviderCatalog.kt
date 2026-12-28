@@ -11,7 +11,11 @@ data class ModelOption(
     val id: String,
     val provider: String,
     val displayName: String,
-    val subtitle: String
+    val subtitle: String,
+    // ROUND 16 ITEM A (owner, 2026-12-28): the model sheet shows a small blue pill BADGE beside the
+    // name (the key the model needs / "Offline") and the DESCRIPTION line under the name.
+    val badge: String = "",
+    val description: String = "",
 )
 
 // Provider metadata only; a model is not ready until its key is saved and tested.
@@ -31,13 +35,20 @@ object ProviderCatalog {
     )
 
     val modelOptions = listOf(
-        ModelOption(OFFLINE_MODEL, OFFLINE_PROVIDER, "Gratis 1", "Built in · works offline"),
-        ModelOption("gemini-2.0-flash", "gemini", "Gratis 2 Fast", "Google key · quick replies"),
-        ModelOption("gemini-2.5-pro", "gemini", "Gratis 2 Deep", "Google key · deeper reasoning"),
-        ModelOption("openai/gpt-4o-mini", "openrouter", "Gratis 3 Chat", "OpenRouter key · general chat"),
-        ModelOption("google/gemini-2.0-flash-001", "openrouter", "Gratis 3 Flash", "OpenRouter key · fast and cheap"),
-        ModelOption("meta/llama-3.1-8b-instruct", "nvidia", "Gratis 4 Lean", "NVIDIA key · small and lean"),
-        ModelOption("nvidia/llama-3.1-nemotron", "nvidia", "Gratis 4 Pro", "NVIDIA key · long context")
+        ModelOption(OFFLINE_MODEL, OFFLINE_PROVIDER, "Gratis 1", "Built in · works offline",
+            badge = "Offline", description = "Built in"),
+        ModelOption("gemini-2.0-flash", "gemini", "Gratis 2 Fast", "Google key · quick replies",
+            badge = "Google key", description = "Quick replies"),
+        ModelOption("gemini-2.5-pro", "gemini", "Gratis 2 Deep", "Google key · deeper reasoning",
+            badge = "Google key", description = "Deeper reasoning"),
+        ModelOption("openai/gpt-4o-mini", "openrouter", "Gratis 3 Chat", "OpenRouter key · general chat",
+            badge = "OpenRouter key", description = "General chat"),
+        ModelOption("google/gemini-2.0-flash-001", "openrouter", "Gratis 3 Flash", "OpenRouter key · fast and cheap",
+            badge = "OpenRouter key", description = "Fast and cheap"),
+        ModelOption("meta/llama-3.1-8b-instruct", "nvidia", "Gratis 4 Lean", "NVIDIA key · small and lean",
+            badge = "NVIDIA key", description = "Small and lean"),
+        ModelOption("nvidia/llama-3.1-nemotron", "nvidia", "Gratis 4 Pro", "NVIDIA key · long context",
+            badge = "NVIDIA key", description = "Long context")
     )
 
     fun modelOption(provider: String, id: String): ModelOption? =

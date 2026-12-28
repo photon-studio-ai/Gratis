@@ -33,11 +33,18 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.KeyframesSpec
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -52,6 +59,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -162,6 +170,8 @@ internal val SheetCardColorKey = SemanticsPropertyKey<Long>("GratisSheetCardColo
 internal val SheetInkColorKey = SemanticsPropertyKey<Long>("GratisSheetInkColor")
 internal val SheetGlyphColorKey = SemanticsPropertyKey<Long>("GratisSheetGlyphColor")
 internal val SheetSwitchTrackKey = SemanticsPropertyKey<Long>("GratisSheetSwitchTrack")
+/** ROUND 16 ITEM A: the visible ink size (px) of the header's X / back arrow; 0 = the shared glyph box. */
+internal val SheetHeaderInkKey = SemanticsPropertyKey<Float>("GratisSheetHeaderInkPx")
 
 // ---- THE OPEN CURVE, AS A PURE MAP AND AS THE KEYFRAMES BUILT FROM IT ------------------------------
 
@@ -206,12 +216,78 @@ internal fun sheetScrimAlphaAt(topPx: Float, restTopPx: Float, screenH: Float): 
 }
 
 /** The open spec. Its 0 ms keyframe is 78 %, not the closed position: that is the owner's first frame. */
-internal fun sheetOpenSpec(startPx: Float, targetPx: Float): KeyframesSpec<Float> = keyframes {
-    durationMillis = SHEET_OPEN_DURATION_MS
-    for (i in SHEET_OPEN_MS.indices) {
-        sheetTopAt(startPx, targetPx, SHEET_OPEN_P[i]) at SHEET_OPEN_MS[i].toInt()
+internal fun sheetOpenSpec(startPx: Float, targetPx: Float): KeyframesSpec<Float> =
+    sheetOpenSpecFor(startPx, targetPx, SHEET_OPEN_MS, SHEET_OPEN_P)
+
+/** The same open spec for any (ms, progress) sample table — the model sheet uses its own curve. */
+internal fun sheetOpenSpecFor(
+    startPx: Float,
+    targetPx: Float,
+    ms: LongArray,
+    p: FloatArray,
+): KeyframesSpec<Float> = keyframes {
+    durationMillis = ms.last().toInt()
+    for (i in ms.indices) {
+        sheetTopAt(startPx, targetPx, p[i]) at ms[i].toInt()
     }
 }
+
+/**
+ * ROUND 16 ITEM B (owner, 2026-12-28): the MODEL sheet's page-change glide: the sheet top moves to the
+ * new page's height in ~250 ms with the owner's samples 74, 87, 92, 95 ... 100 % at 33 ms steps.
+ */
+internal const val MODEL_PAGE_GLIDE_MS = 250
+internal val MODEL_PAGE_GLIDE_MS_SAMPLES = longArrayOf(0L, 33L, 66L, 99L, 132L, 165L, 198L, 250L)
+internal val MODEL_PAGE_GLIDE_P = floatArrayOf(0.74f, 0.87f, 0.92f, 0.95f, 0.97f, 0.985f, 0.995f, 1f)
+
+internal fun modelPageSpec(fromPx: Float, toPx: Float): KeyframesSpec<Float> = keyframes {
+    durationMillis = MODEL_PAGE_GLIDE_MS
+    for (i in MODEL_PAGE_GLIDE_MS_SAMPLES.indices) {
+        (fromPx + (toPx - fromPx) * MODEL_PAGE_GLIDE_P[i]) at MODEL_PAGE_GLIDE_MS_SAMPLES[i].toInt()
+    }
+}
+
+/** Progress of the model page glide at [ms], piecewise linear through the owner's samples. */
+internal fun modelPageProgressAt(ms: Long): Float {
+    if (ms <= 0L) return MODEL_PAGE_GLIDE_P[0]
+    val last = MODEL_PAGE_GLIDE_MS_SAMPLES.lastIndex
+    if (ms >= MODEL_PAGE_GLIDE_MS_SAMPLES[last]) return MODEL_PAGE_GLIDE_P[last]
+    for (i in 1..last) {
+        val t1 = MODEL_PAGE_GLIDE_MS_SAMPLES[i]
+        if (ms <= t1) {
+            val t0 = MODEL_PAGE_GLIDE_MS_SAMPLES[i - 1]
+            val f0 = MODEL_PAGE_GLIDE_P[i - 1]
+            val f1 = MODEL_PAGE_GLIDE_P[i]
+            return f0 + (f1 - f0) * (ms - t0).toFloat() / (t1 - t0).toFloat()
+        }
+    }
+    return MODEL_PAGE_GLIDE_P[last]
+}
+
+/** ROUND 16 ITEM B: the model sheet's open curve: 22, 46, 88, 96, 99, 100 % at 33 ms steps. */
+internal val MODEL_OPEN_MS = longArrayOf(0L, 33L, 66L, 99L, 132L, 165L)
+internal val MODEL_OPEN_P = floatArrayOf(0.22f, 0.46f, 0.88f, 0.96f, 0.99f, 1f)
+
+/** Progress of the model open slide at [ms], piecewise linear (the tests read this table). */
+internal fun modelOpenProgressAt(ms: Long): Float {
+    if (ms <= MODEL_OPEN_MS[0]) return MODEL_OPEN_P[0]
+    val last = MODEL_OPEN_MS.lastIndex
+    if (ms >= MODEL_OPEN_MS[last]) return MODEL_OPEN_P[last]
+    for (i in 1..last) {
+        val t1 = MODEL_OPEN_MS[i]
+        if (ms <= t1) {
+            val t0 = MODEL_OPEN_MS[i - 1]
+            val f0 = MODEL_OPEN_P[i - 1]
+            val f1 = MODEL_OPEN_P[i]
+            return f0 + (f1 - f0) * (ms - t0).toFloat() / (t1 - t0).toFloat()
+        }
+    }
+    return MODEL_OPEN_P[last]
+}
+
+/** ROUND 16 ITEM B: model page-change content fades: old out ~33 ms, new in by ~100 ms (67 ms). */
+internal const val MODEL_PAGE_FADE_OUT_MS = 33
+internal const val MODEL_PAGE_FADE_IN_MS = 67
 
 // ---- THE CONTROLLER THE SHEET CONTENT USES TO CLOSE ------------------------------------------------
 
@@ -225,10 +301,10 @@ internal fun sheetOpenSpec(startPx: Float, targetPx: Float): KeyframesSpec<Float
  * the picker callback, with no second onDismiss from the close machinery.
  */
 internal class GratisSheetController(
-    private val onClose: () -> Unit,
+    private val onClose: (Int) -> Unit,
     private val onDismissNow: () -> Boolean
 ) {
-    fun close() = onClose()
+    fun close(durationMs: Int = SHEET_CLOSE_MS) = onClose(durationMs)
     fun dismissNow(): Boolean = onDismissNow()
 }
 
@@ -261,6 +337,15 @@ internal fun GratisSheetHost(
     pageKey: Any,
     onBack: () -> Boolean,
     onDismiss: () -> Unit,
+    // ROUND 16 ITEM B (model motion): the open slide samples; default = the shared round-4 curve.
+    openMs: LongArray = SHEET_OPEN_MS,
+    openP: FloatArray = SHEET_OPEN_P,
+    // ROUND 16 ITEM B: the page-change glide spec; null = the shared 200 ms tween.
+    pageSpec: ((Float, Float) -> KeyframesSpec<Float>)? = null,
+    // ROUND 16 ITEM A: the model sheet's pages have different tops; its surface must always reach the
+    // screen bottom, so the height follows the top (screenH - currentTop). The add sheet keeps the
+    // fixed height (it is dragged between two detents).
+    heightFollowsTop: Boolean = false,
     content: @Composable (GratisSheetController) -> Unit
 ) {
     val currentOnDismiss by rememberUpdatedState(onDismiss)
@@ -313,7 +398,7 @@ internal fun GratisSheetHost(
             fun effTop(top: Float): Float = top.coerceIn(baseTop, screenH)
             val restTop = effTop(restTopPx)
             val initialTarget = effTop(targetTopPx)
-            val initialTop = sheetTopAt(screenH, initialTarget, SHEET_OPEN_P[0])
+            val initialTop = sheetTopAt(screenH, initialTarget, openP[0])
             // The sheet's top for the open slide, the drag detents and the 200 ms page glides.
             val top = remember { Animatable(initialTop) }
             // The scrim's reference top: the resting top of the page whose height the dim is measured
@@ -361,7 +446,7 @@ internal fun GratisSheetHost(
                 }
             }
 
-            fun closeMotion(startTop: Float, startAlpha: Float) {
+            fun closeMotion(startTop: Float, startAlpha: Float, durationMs: Int = SHEET_CLOSE_MS) {
                 if (dismissed || closing) return
                 closing = true
                 closeStartTop = startTop
@@ -370,7 +455,7 @@ internal fun GratisSheetHost(
                     closeFraction.snapTo(1f)
                     closeFraction.animateTo(
                         targetValue = 0f,
-                        animationSpec = tween(durationMillis = SHEET_CLOSE_MS, easing = FastOutSlowInEasing)
+                        animationSpec = tween(durationMillis = durationMs, easing = FastOutSlowInEasing)
                     )
                     // The one frame the fraction reaches 0 is the frame onDismiss fires: there is no
                     // frame with a half-faded scrim after the slide, and no frame with a sheet after the
@@ -379,9 +464,9 @@ internal fun GratisSheetHost(
                 }
             }
 
-            fun requestClose() {
+            fun requestClose(durationMs: Int = SHEET_CLOSE_MS) {
                 if (dismissed || closing) return
-                closeMotion(currentTop, currentAlpha)
+                closeMotion(currentTop, currentAlpha, durationMs)
             }
 
             fun dismissNow(): Boolean {
@@ -408,13 +493,13 @@ internal fun GratisSheetHost(
                 val target = effTop(targetTopPx)
                 if (firstTarget) {
                     firstTarget = false
-                    top.animateTo(target, sheetOpenSpec(screenH, target))
+                    top.animateTo(target, sheetOpenSpecFor(screenH, target, openMs, openP))
                 } else if (!closing && !dismissed) {
                     coroutineScope {
                         launch {
                             top.animateTo(
                                 targetValue = target,
-                                animationSpec = tween(
+                                animationSpec = pageSpec?.invoke(top.value, target) ?: tween(
                                     durationMillis = SHEET_PAGE_MS,
                                     easing = FastOutSlowInEasing
                                 )
@@ -423,7 +508,7 @@ internal fun GratisSheetHost(
                         launch {
                             scrimRef.animateTo(
                                 targetValue = restTop,
-                                animationSpec = tween(
+                                animationSpec = pageSpec?.invoke(scrimRef.value, restTop) ?: tween(
                                     durationMillis = SHEET_PAGE_MS,
                                     easing = FastOutSlowInEasing
                                 )
@@ -438,7 +523,7 @@ internal fun GratisSheetHost(
             }
 
             val controller = GratisSheetController(
-                onClose = { requestClose() },
+                onClose = { durationMs -> requestClose(durationMs) },
                 onDismissNow = { dismissNow() }
             )
 
@@ -462,9 +547,18 @@ internal fun GratisSheetHost(
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .offset { IntOffset(0, (currentTop - baseTop).roundToInt()) }
+                    .then(
+                        if (heightFollowsTop) {
+                            // 1 px minimum: a zero-size node has no bounds, so the last close frame must
+                            // still report its top at the screen bottom (not 0).
+                            Modifier.height(sheetDp((screenH - currentTop).coerceAtLeast(1f)))
+                        } else {
+                            Modifier
+                                .offset { IntOffset(0, (currentTop - baseTop).roundToInt()) }
+                                .height(sheetDp(sheetHeightPx))
+                        }
+                    )
                     .fillMaxWidth()
-                    .height(sheetDp(sheetHeightPx))
                     .clip(
                         RoundedCornerShape(
                             topStart = sheetDp(SHEET_TOP_RADIUS_PX),
@@ -502,7 +596,7 @@ internal fun GratisSheetHost(
                                     top.snapTo(endTop)
                                     dragging = false
                                     if (shouldClose) {
-                                        closeMotion(endTop, endAlpha)
+                                        closeMotion(endTop, endAlpha, SHEET_CLOSE_MS)
                                     } else if (!closing && !dismissed) {
                                         top.animateTo(
                                             targetValue = snap,
@@ -556,6 +650,8 @@ internal fun GratisSheetHost(
 internal fun SheetPageSwitcher(
     target: Any,
     modifier: Modifier = Modifier,
+    fadeOutMs: Int = SHEET_PAGE_FADE_OUT_MS,
+    fadeInMs: Int = SHEET_PAGE_FADE_IN_MS,
     content: @Composable (Any) -> Unit,
 ) {
     var visible by remember { mutableStateOf(target) }
@@ -567,7 +663,7 @@ internal fun SheetPageSwitcher(
                 pageAlpha.animateTo(
                     targetValue = 1f,
                     animationSpec = tween(
-                        durationMillis = SHEET_PAGE_FADE_IN_MS,
+                        durationMillis = fadeInMs,
                         easing = FastOutSlowInEasing
                     )
                 )
@@ -576,7 +672,7 @@ internal fun SheetPageSwitcher(
             pageAlpha.animateTo(
                 targetValue = 0f,
                 animationSpec = tween(
-                    durationMillis = SHEET_PAGE_FADE_OUT_MS,
+                    durationMillis = fadeOutMs,
                     easing = FastOutSlowInEasing
                 )
             )
@@ -586,7 +682,7 @@ internal fun SheetPageSwitcher(
             pageAlpha.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(
-                    durationMillis = SHEET_PAGE_FADE_IN_MS,
+                    durationMillis = fadeInMs,
                     easing = FastOutSlowInEasing
                 )
             )
@@ -610,13 +706,17 @@ internal fun SheetHeader(
     titleTag: String,
     back: Boolean,
     leftTag: String,
-    onLeftClick: () -> Unit
+    onLeftClick: () -> Unit,
+    // ROUND 16 ITEM A: the model sheet puts the title / X centre 104 px below the sheet top (1068 at
+    // top 964) and draws a 45 px visible X; the add-to-chat sheet keeps the shared 105 px / 44 box.
+    centreOffsetPx: Float = CLOSE_CENTRE_Y_PX,
+    inkPx: Float = 0f,
 ) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(sheetDp(TITLE_BOX_HEIGHT_PX))
-            .offset(y = sheetDp(TITLE_BOX_TOP_PX)),
+            .offset(y = sheetDp(centreOffsetPx - TITLE_BOX_HEIGHT_PX / 2f)),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -632,23 +732,119 @@ internal fun SheetHeader(
     }
     Box(
         modifier = Modifier
-            .offset(x = sheetDp(CLOSE_CENTRE_X_PX - CLOSE_TARGET_PX / 2f), y = sheetDp(CLOSE_CENTRE_Y_PX - CLOSE_TARGET_PX / 2f))
+            .offset(x = sheetDp(CLOSE_CENTRE_X_PX - CLOSE_TARGET_PX / 2f), y = sheetDp(centreOffsetPx - CLOSE_TARGET_PX / 2f))
             .size(sheetDp(CLOSE_TARGET_PX))
             .clip(CircleShape)
             .gratisTap(onClick = onLeftClick)
             .semantics {
                 role = Role.Button
                 contentDescription = if (back) "Back" else "Close"
+                this[SheetHeaderInkKey] = inkPx
             }
             .testTag(leftTag),
         contentAlignment = Alignment.Center
     ) {
-        SheetGlyphIcon(
-            glyph = if (back) SheetGlyph.Back else SheetGlyph.Close,
-            tint = SheetTitleInk,
-            glyphSize = sheetDp(CLOSE_ICON_PX)
-        )
+        if (inkPx > 0f) {
+            // The owner's visible-ink size: the X is inkPx x inkPx (45 px on the model sheet) and the
+            // back arrow is inkPx wide, drawn by us (rounded caps, ~12 % stroke).
+            Canvas(Modifier.size(sheetDp(inkPx))) {
+                val s = size.minDimension
+                val stroke = s * 0.11f
+                val a = stroke / 2f
+                val b = s - stroke / 2f
+                if (back) {
+                    drawLine(SheetTitleInk, Offset(b, s / 2f), Offset(a, s / 2f), strokeWidth = stroke, cap = StrokeCap.Round)
+                    val head = s * 0.36f
+                    drawLine(SheetTitleInk, Offset(a + head, s * 0.14f), Offset(a, s / 2f), strokeWidth = stroke, cap = StrokeCap.Round)
+                    drawLine(SheetTitleInk, Offset(a + head, s * 0.86f), Offset(a, s / 2f), strokeWidth = stroke, cap = StrokeCap.Round)
+                } else {
+                    drawLine(SheetTitleInk, Offset(a, a), Offset(b, b), strokeWidth = stroke, cap = StrokeCap.Round)
+                    drawLine(SheetTitleInk, Offset(b, a), Offset(a, b), strokeWidth = stroke, cap = StrokeCap.Round)
+                }
+            }
+        } else {
+            SheetGlyphIcon(
+                glyph = if (back) SheetGlyph.Back else SheetGlyph.Close,
+                tint = SheetTitleInk,
+                glyphSize = sheetDp(CLOSE_ICON_PX)
+            )
+        }
     }
+}
+
+/**
+ * ROUND 16 ("Also" — rows in all sheets get the same left-to-right press highlight): the shared row
+ * tap for every row in the model sheet and the add-to-chat sheet. It keeps the old press feel (4 %
+ * scale + 82 % alpha) and adds ONE highlight that sweeps the whole row from its LEFT edge to its RIGHT
+ * edge in ~240 ms while the finger is down, then fades out in ~120 ms. Drawn over the row's own content,
+ * clipped by the row's own rounded clip (the modifier is applied after .clip/.background).
+ */
+@Composable
+internal fun Modifier.sheetRowTap(
+    enabled: Boolean = true,
+    // ROUND 16 ITEM B: a positive token plays ONE sweep on the row without a press (the picked model
+    // row "highlight sweeps the row"). A new token replays it.
+    sweep: Int = 0,
+    onClick: () -> Unit,
+): Modifier {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val sweepProgress = remember { Animatable(0f) }
+    LaunchedEffect(pressed, sweep) {
+        if (pressed) {
+            sweepProgress.snapTo(0f)
+            sweepProgress.animateTo(1f, tween(240, easing = LinearEasing))
+        } else if (sweep > 0) {
+            sweepProgress.snapTo(0f)
+            sweepProgress.animateTo(1f, tween(170, easing = LinearEasing))
+            sweepProgress.animateTo(0f, tween(120, easing = LinearEasing))
+        } else {
+            sweepProgress.animateTo(0f, tween(120, easing = LinearEasing))
+        }
+    }
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.96f else 1f,
+        animationSpec = tween(durationMillis = if (pressed) 90 else 160),
+        label = "sheet row press scale",
+    )
+    val contentAlpha by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.82f else 1f,
+        animationSpec = tween(durationMillis = if (pressed) 90 else 160),
+        label = "sheet row press alpha",
+    )
+    val p = sweepProgress.value
+    return this
+        .scale(scale)
+        .alpha(contentAlpha)
+        .then(
+            if (p > 0f) Modifier.drawWithContent {
+                drawContent()
+                // The highlight band travels from the row's left edge (p=0) to its right edge (p=1);
+                // the band is 60 % of the width wide, so it enters from the left and leaves at the right.
+                val w = size.width
+                val bandStart = (p * 1.6f - 0.6f) * w
+                val bandEnd = bandStart + 0.6f * w
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color.White.copy(alpha = 0.14f),
+                            Color.White.copy(alpha = 0.10f),
+                            Color.Transparent,
+                        ),
+                        startX = bandStart,
+                        endX = bandEnd,
+                    ),
+                    size = size,
+                )
+            } else Modifier
+        )
+        .clickable(
+            interactionSource = interaction,
+            indication = null,
+            enabled = enabled,
+            onClick = onClick,
+        )
 }
 
 /** The centred X / back control centre: x = 105 px and 105 px below the sheet top. */

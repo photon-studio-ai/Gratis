@@ -17,6 +17,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -24,10 +25,16 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.test.core.app.ApplicationProvider
 import com.gratis.app.data.NativePreferences
+import com.gratis.app.ui.MODEL_SELECTED_BLUE_ARGB
+import com.gratis.app.ui.ModelBadgeTextKey
 import com.gratis.app.ui.ModelMenuSheet
+import com.gratis.app.ui.ModelTextColorKey
+import com.gratis.app.ui.ModelTextSizeSpKey
+import com.gratis.app.ui.SHEET_BODY_ARGB
 import com.gratis.app.ui.SHEET_FILL_ARGB
 import com.gratis.app.ui.SHEET_SCRIM_ALPHA
 import com.gratis.app.ui.SheetFillColorKey
+import com.gratis.app.ui.SheetHeaderInkKey
 import com.gratis.app.ui.SheetScrimAlphaKey
 import com.gratis.app.ui.sheetProgressAt
 import com.gratis.app.ui.sheetTopAt
@@ -246,7 +253,7 @@ class ModelMenuSheetTest {
         render(preferences)
 
         val sheet = boundsPx("model_menu_sheet")
-        assertNear("sheet top", 961f, sheet.top)
+        assertNear("sheet top", 964f, sheet.top)
         assertNear("sheet left", 0f, sheet.left)
         assertNear("sheet right", 1080f, sheet.right)
         assertNear("sheet bottom", 2400f, sheet.bottom)
@@ -254,34 +261,40 @@ class ModelMenuSheetTest {
 
         // Title centred at y = 961 + 105; X centred at x = 105, same y.
         val title = boundsPx("model_menu_title")
-        assertNear("title centre y", 961f + 105f, title.center.y)
+        assertNear("title centre y", 964f + 104f, title.center.y)
         assertNear("title centre x", 540f, title.center.x)
         val close = boundsPx("model_menu_close")
         assertNear("X centre x", 105f, close.center.x)
-        assertNear("X centre y", 961f + 105f, close.center.y)
+        assertNear("X centre y", 964f + 104f, close.center.y)
+        // ROUND 16 ITEM A: the X's visible ink is 45 px.
+        assertEquals(
+            "X visible ink px",
+            45f,
+            compose.onNodeWithTag("model_menu_close", useUnmergedTree = true).fetchSemanticsNode().config[SheetHeaderInkKey]
+        )
 
         // Four model cards from y 1182: 162 tall, 6 apart, x 33..1047.
         val row1 = boundsPx("model_menu_row_gratis_1")
         val row2 = boundsPx("model_menu_row_gemini_2.0_flash")
         val row4 = boundsPx("model_menu_row_openai_gpt_4o_mini")
-        assertNear("row 1 top", 1182f, row1.top)
-        assertNear("row 1 height", 162f, row1.height, 2f)
+        assertNear("row 1 top", 1172f, row1.top)
+        assertNear("row 1 height", 167f, row1.height, 2f)
         assertNear("row 1 left", 33f, row1.left, 2f)
         assertNear("row 1 right", 1047f, row1.right, 2f)
         assertNear("gap 1-2", 6f, row2.top - row1.bottom, 2f)
-        assertNear("row 2 top", 1350f, row2.top)
-        assertNear("row 4 bottom", 1848f, row4.bottom)
+        assertNear("row 2 top", 1345f, row2.top)
+        assertNear("row 4 bottom", 1858f, row4.bottom)
         assertEquals("only the selected model has a tick", 1, compose.onAllNodesWithTag("model_menu_tick_gratis_1", useUnmergedTree = true).fetchSemanticsNodes().size)
         assertAbsent("model_menu_tick_gemini_2.0_flash")
 
         // 33 px under the last card: Effort (154) then 33 px and More models (154).
         val effort = boundsPx("model_menu_effort_row")
-        assertNear("effort row top", 1881f, effort.top)
+        assertNear("effort row top", 2015f, effort.top)
         assertNear("effort row height", 154f, effort.height, 2f)
         compose.onNodeWithTag("model_menu_effort_row_value", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("Medium", useUnmergedTree = true).assertIsDisplayed()
         val more = boundsPx("model_menu_more_row")
-        assertNear("more row top", 2068f, more.top)
+        assertNear("more row top", 2201f, more.top)
         assertNear("more row height", 154f, more.height, 2f)
 
         // The sheet really paints its fill and the scrim is 60 % black at rest.
@@ -299,8 +312,8 @@ class ModelMenuSheetTest {
         assertEquals("progress at 66 ms", 0.96f, sheetProgressAt(66), 0.001f)
         assertEquals("progress at 99 ms", 0.98f, sheetProgressAt(99), 0.001f)
         assertEquals("progress at 132 ms", 1.00f, sheetProgressAt(132), 0.001f)
-        assertNear("78 % top", 1277.6f, sheetTopAt(2400f, 961f, 0.78f), 0.2f)
-        assertNear("100 % top", 961f, sheetTopAt(2400f, 961f, 1f), 0.2f)
+        assertNear("78 % top", 1279.9f, sheetTopAt(2400f, 964f, 0.78f), 0.2f)
+        assertNear("100 % top", 964f, sheetTopAt(2400f, 964f, 1f), 0.2f)
 
         clearPrefs()
         val preferences = NativePreferences(ApplicationProvider.getApplicationContext())
@@ -310,7 +323,7 @@ class ModelMenuSheetTest {
 
         // The very first drawn frame is already 78 % of the way up (not the closed position).
         val first = boundsPx("model_menu_sheet").top
-        assertNear("first frame is at 78 % of the travel", 1277.6f, first, 6f)
+        assertNear("first frame is at 78 % of the travel", 1279.9f, first, 6f)
         assertNear(
             "scrim at the first frame",
             0.6f * 0.78f,
@@ -334,11 +347,11 @@ class ModelMenuSheetTest {
             assertTrue("the sheet must only move up (frame $i: ${tops[i - 1]} -> ${tops[i]})", tops[i] <= tops[i - 1] + 0.5f)
             assertTrue("the scrim must only darken (frame $i)", scrims[i] >= scrims[i - 1] - 0.002f)
         }
-        assertNear("the sheet settles at 961", 961f, tops.last(), 3f)
+        assertNear("the sheet settles at 964", 964f, tops.last(), 3f)
         assertNear("the scrim settles at 60 %", 0.6f, scrims.last(), 0.01f)
         // Each stop is crossed near its 33 ms step (16 ms clock and one-frame quantisation allow 3 frames).
         for ((progress, nominalMs) in listOf(0.88f to 33, 0.96f to 66, 0.98f to 99, 1f to 132)) {
-            val target = 2400f - 1439f * progress
+            val target = 2400f - 1436f * progress
             val idx = tops.indexOfFirst { it <= target + 2f }
             assertTrue("open stop $progress must be reached", idx >= 0)
             assertTrue("open stop $progress must be reached near $nominalMs ms (first at ${idx * 16} ms)", idx * 16 <= nominalMs + 55)
@@ -386,9 +399,9 @@ class ModelMenuSheetTest {
         compose.waitForIdle()
         val atEnd = boundsPx("model_menu_sheet").top
         println("MODEL-EFFORT tops start=$atStart mid=$midway end=$atEnd")
-        assertNear("sheet top before the glide", 961f, atStart, 4f)
+        assertNear("sheet top before the glide", 964f, atStart, 4f)
         assertTrue("the sheet must be moving at 100 ms (top $midway)", midway > 970f && midway < 1220f)
-        assertNear("effort page top", 1228f, atEnd, 4f)
+        assertNear("effort page top", 1229f, atEnd, 4f)
 
         // Five 154 px rows, 6 px apart, from 1228 + 221 = 1449.
         val low = boundsPx("model_menu_effort_low")
@@ -396,14 +409,14 @@ class ModelMenuSheetTest {
         val high = boundsPx("model_menu_effort_high")
         val extra = boundsPx("model_menu_effort_extra")
         val max = boundsPx("model_menu_effort_max")
-        assertNear("low top", 1449f, low.top)
+        assertNear("low top", 1438f, low.top)
         assertNear("row height", 154f, low.height, 2f)
         assertNear("gap low-medium", 6f, medium.top - low.bottom, 2f)
-        assertNear("medium top", 1609f, medium.top)
-        assertNear("high top", 1769f, high.top)
-        assertNear("extra top", 1929f, extra.top)
-        assertNear("max top", 2089f, max.top)
-        assertNear("max bottom", 2243f, max.bottom)
+        assertNear("medium top", 1598f, medium.top)
+        assertNear("high top", 1758f, high.top)
+        assertNear("extra top", 1918f, extra.top)
+        assertNear("max top", 2078f, max.top)
+        assertNear("max bottom", 2232f, max.bottom)
         compose.onNodeWithText("Recommended", useUnmergedTree = true).assertIsDisplayed()
 
         // The default effort is Medium: its tick is the only one.
@@ -417,7 +430,7 @@ class ModelMenuSheetTest {
         compose.mainClock.advanceTimeBy(32)
         compose.waitForIdle()
         assertEquals("high", preferences.effort())
-        assertEquals("the effort page must stay open", 1228f, boundsPx("model_menu_sheet").top, 4f)
+        assertEquals("the effort page must stay open", 1229f, boundsPx("model_menu_sheet").top, 4f)
         assertExists("model_menu_effort_tick_high")
         assertAbsent("model_menu_effort_tick_medium")
         assertEquals("still open: no dismiss", 0, dismissed)
@@ -427,7 +440,7 @@ class ModelMenuSheetTest {
         compose.onNodeWithTag("model_menu_back", useUnmergedTree = true).performClick()
         compose.mainClock.advanceTimeBy(260)
         compose.waitForIdle()
-        assertNear("sheet top back on the main page", 961f, boundsPx("model_menu_sheet").top, 4f)
+        assertNear("sheet top back on the main page", 964f, boundsPx("model_menu_sheet").top, 4f)
         assertExists("model_menu_main_page")
         assertEquals("back must not dismiss", 0, dismissed)
 
@@ -440,7 +453,7 @@ class ModelMenuSheetTest {
     }
 
     @Test
-    fun moreModelsShowsAllSevenAndPicksOne() {
+    fun moreModelsShowsOnlyTheRemainingThreeAndPicksOne() {
         clearPrefs()
         val preferences = NativePreferences(ApplicationProvider.getApplicationContext())
         var dismissed = 0
@@ -452,13 +465,19 @@ class ModelMenuSheetTest {
         compose.waitForIdle()
 
         assertExists("model_menu_more_page")
-        assertNear("more page top", 961f, boundsPx("model_menu_sheet").top, 4f)
-        val first = boundsPx("model_menu_row_gratis_1")
+        assertNear("more page top", 222f, boundsPx("model_menu_sheet").top, 4f)
+        // ROUND 16 ITEM A: ONLY the models that are not on the first page (3 Flash, 4 Lean, 4 Pro).
+        val first = boundsPx("model_menu_row_google_gemini_2.0_flash_001")
+        val middle = boundsPx("model_menu_row_meta_llama_3.1_8b_instruct")
         val last = boundsPx("model_menu_row_nvidia_llama_3.1_nemotron")
-        assertNear("first row top", 1182f, first.top)
-        assertNear("last row top", 2190f, last.top)
-        assertNear("last row bottom", 2352f, last.bottom)
-        assertExists("model_menu_row_meta_llama_3.1_8b_instruct")
+        assertNear("first row top", 430f, first.top)
+        assertNear("first row height", 167f, first.height, 2f)
+        assertNear("gap 1-2", 6f, middle.top - first.bottom, 2f)
+        assertNear("last row top", 776f, last.top)
+        assertNear("last row bottom", 943f, last.bottom)
+        assertAbsent("model_menu_row_gratis_1")
+        assertAbsent("model_menu_row_gemini_2.0_flash")
+        assertAbsent("model_menu_row_openai_gpt_4o_mini")
 
         compose.onNodeWithTag("model_menu_row_nvidia_llama_3.1_nemotron", useUnmergedTree = true).performClick()
         compose.waitForIdle()
@@ -517,13 +536,13 @@ class ModelMenuSheetTest {
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(300)
         compose.waitForIdle()
-        assertNear("on the effort page", 1228f, boundsPx("model_menu_sheet").top, 4f)
+        assertNear("on the effort page", 1229f, boundsPx("model_menu_sheet").top, 4f)
 
         pressBackOnDialog()
         compose.mainClock.advanceTimeBy(300)
         compose.waitForIdle()
         assertEquals("Back on a subpage must not dismiss", 0, dismissed)
-        assertNear("Back returned to the model page", 961f, boundsPx("model_menu_sheet").top, 4f)
+        assertNear("Back returned to the model page", 964f, boundsPx("model_menu_sheet").top, 4f)
 
         pressBackOnDialog()
         compose.mainClock.advanceTimeBy(300)
@@ -570,7 +589,7 @@ class ModelMenuSheetTest {
         compose.waitForIdle()
         val restTop = boundsPx("model_menu_sheet").top
         val restAlpha = scrimAlpha("model_menu_scrim")
-        assertNear("resting sheet top", 961f, restTop, 3f)
+        assertNear("resting sheet top", 964f, restTop, 3f)
         assertNear("resting scrim", SHEET_SCRIM_ALPHA, restAlpha, 0.01f)
 
         compose.onNodeWithTag("model_menu_close", useUnmergedTree = true).performClick()
@@ -644,7 +663,7 @@ class ModelMenuSheetTest {
         compose.mainClock.autoAdvance = false
         compose.waitForIdle()
         val from = boundsPx("model_menu_sheet").top
-        assertNear("main page top before the change", 961f, from, 3f)
+        assertNear("main page top before the change", 964f, from, 3f)
 
         compose.onNodeWithTag("model_menu_effort_row", useUnmergedTree = true).performClick()
         compose.waitForIdle()
@@ -655,13 +674,13 @@ class ModelMenuSheetTest {
             newTag = "model_menu_effort_page",
         )
         val swap = assertSequentialSwap("MODEL-EFFORT", frames)
-        assertTopMovesOneWay("MODEL-EFFORT", frames, 961f, 1228f)
+        assertTopMovesOneWay("MODEL-EFFORT", frames, 964f, 1229f)
         assertDimStaysAtRest("MODEL-EFFORT", frames)
         assertTrue(
             "the sheet must already be gliding by the swap frame (${swap.ms} ms: top ${swap.top})",
-            swap.top > 961f + 5f,
+            swap.top > 964f + 5f,
         )
-        assertNear("the effort page settles at 1228", 1228f, boundsPx("model_menu_sheet").top, 3f)
+        assertNear("the effort page settles at 1229", 1229f, boundsPx("model_menu_sheet").top, 3f)
         assertExists("model_menu_effort_page")
         assertAbsent("model_menu_main_page")
         assertEquals("a page change must not dismiss", 0, dismissed)
@@ -678,7 +697,7 @@ class ModelMenuSheetTest {
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(320)
         compose.waitForIdle()
-        assertNear("on the effort page", 1228f, boundsPx("model_menu_sheet").top, 4f)
+        assertNear("on the effort page", 1229f, boundsPx("model_menu_sheet").top, 4f)
         assertExists("model_menu_effort_page")
 
         compose.mainClock.autoAdvance = false
@@ -692,9 +711,9 @@ class ModelMenuSheetTest {
             newTag = "model_menu_main_page",
         )
         assertSequentialSwap("MODEL-BACK", frames)
-        assertTopMovesOneWay("MODEL-BACK", frames, 1228f, 961f)
+        assertTopMovesOneWay("MODEL-BACK", frames, 1229f, 964f)
         assertDimStaysAtRest("MODEL-BACK", frames)
-        assertNear("back on the main page top", 961f, boundsPx("model_menu_sheet").top, 3f)
+        assertNear("back on the main page top", 964f, boundsPx("model_menu_sheet").top, 3f)
         assertExists("model_menu_main_page")
         assertAbsent("model_menu_effort_page")
         assertEquals("going back must not dismiss", 0, dismissed)
@@ -718,7 +737,7 @@ class ModelMenuSheetTest {
             newTag = "model_menu_more_page",
         )
         assertSequentialSwap("MODEL-MORE", there)
-        assertTopMovesOneWay("MODEL-MORE", there, 961f, 961f)
+        assertTopMovesOneWay("MODEL-MORE", there, 964f, 222f)
         assertDimStaysAtRest("MODEL-MORE", there)
         assertExists("model_menu_more_page")
         assertAbsent("model_menu_main_page")
@@ -733,10 +752,127 @@ class ModelMenuSheetTest {
             newTag = "model_menu_main_page",
         )
         assertSequentialSwap("MODEL-MORE-BACK", back)
-        assertTopMovesOneWay("MODEL-MORE-BACK", back, 961f, 961f)
+        assertTopMovesOneWay("MODEL-MORE-BACK", back, 222f, 964f)
         assertDimStaysAtRest("MODEL-MORE-BACK", back)
         assertExists("model_menu_main_page")
         assertAbsent("model_menu_more_page")
         assertEquals("going back must not dismiss", 0, dismissed)
     }
+    // ---- ROUND 16 ITEM A: THE MODEL SHEET LAYOUT ---------------------------------------------------
+
+    @Test
+    fun theModelRowsCarryTheOwnersBadgesDescriptionsSizesAndSelectedColour() {
+        clearPrefs()
+        val preferences = NativePreferences(ApplicationProvider.getApplicationContext())
+        render(preferences)
+
+        // Badge beside the name + description under it, per the owner's table.
+        val table = listOf(
+            "gratis_1" to ("Offline" to "Built in"),
+            "gemini_2.0_flash" to ("Google key" to "Quick replies"),
+            "gemini_2.5_pro" to ("Google key" to "Deeper reasoning"),
+            "openai_gpt_4o_mini" to ("OpenRouter key" to "General chat"),
+        )
+        for ((id, pair) in table) {
+            val badge = compose.onNodeWithTag("model_menu_badge_$id", useUnmergedTree = true).fetchSemanticsNode()
+            assertEquals("badge text of $id", pair.first, badge.config[ModelBadgeTextKey])
+            assertTrue(
+                "badge '$pair' must be rendered as text",
+                compose.onAllNodesWithText(pair.first, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            )
+            val nameCfg = compose.onNodeWithTag("model_menu_name_$id", useUnmergedTree = true).fetchSemanticsNode().config
+            assertEquals("name size of $id", 17f, nameCfg[ModelTextSizeSpKey])
+            val descCfg = compose.onNodeWithTag("model_menu_desc_$id", useUnmergedTree = true).fetchSemanticsNode().config
+            assertEquals("description size of $id", 14f, descCfg[ModelTextSizeSpKey])
+            assertTrue(
+                "description text of $id ('${pair.second}') must be rendered",
+                compose.onAllNodesWithText(pair.second, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            )
+        }
+        // The default selection is Gratis 1: its name and description are the light blue #6CA9EE.
+        assertEquals(
+            "selected name is the owner's light blue",
+            MODEL_SELECTED_BLUE_ARGB,
+            compose.onNodeWithTag("model_menu_name_gratis_1", useUnmergedTree = true).fetchSemanticsNode().config[ModelTextColorKey]
+        )
+        assertEquals(
+            "selected description is the owner's light blue",
+            MODEL_SELECTED_BLUE_ARGB,
+            compose.onNodeWithTag("model_menu_desc_gratis_1", useUnmergedTree = true).fetchSemanticsNode().config[ModelTextColorKey]
+        )
+        // An unselected row keeps the normal body ink and grey description.
+        assertEquals(
+            "unselected name is body ink",
+            SHEET_BODY_ARGB,
+            compose.onNodeWithTag("model_menu_name_gemini_2.0_flash", useUnmergedTree = true).fetchSemanticsNode().config[ModelTextColorKey]
+        )
+        // The 50 x 46 px tick.
+        val tick = boundsPx("model_menu_tick_gratis_1")
+        assertNear("tick width", 50f, tick.width, 2f)
+        assertNear("tick height", 46f, tick.height, 2f)
+        // Text x = 67: the row starts at 33 and the text node's left is 67.
+        val nameBox = boundsPx("model_menu_name_gratis_1")
+        assertNear("name text left x", 67f, nameBox.left, 2f)
+        // The content fades out at the bottom from y~2260.
+        assertExists("model_menu_bottom_fade")
+        assertNear("bottom fade top", 2260f, boundsPx("model_menu_bottom_fade").top, 2f)
+    }
+
+    @Test
+    fun theFootnoteOpensTheShortKeyExplanation() {
+        clearPrefs()
+        val preferences = NativePreferences(ApplicationProvider.getApplicationContext())
+        render(preferences)
+        assertExists("model_menu_footnote")
+        assertExists("model_learn_more")
+        compose.onNodeWithTag("model_menu_footnote", useUnmergedTree = true).assertIsDisplayed()
+        assertAbsent("model_key_note")
+        compose.onNodeWithTag("model_learn_more", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        assertExists("model_key_note")
+        compose.onNodeWithText("Your own key", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("model_key_note_close", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        assertAbsent("model_key_note")
+        assertExists("model_menu_main_page")
+    }
+
+    @Test
+    fun theFootnotesFootnoteAndGapsMatchTheOwnersNumbers() {
+        clearPrefs()
+        val preferences = NativePreferences(ApplicationProvider.getApplicationContext())
+        render(preferences)
+        // Footnote box: y 1885..1976.
+        val footnote = boundsPx("model_menu_footnote_box")
+        assertNear("footnote box top", 1885f, footnote.top, 2f)
+        assertNear("footnote box bottom", 1976f, footnote.bottom, 2f)
+        // The Effort and More rows end at 2169 and 2355.
+        val effort = boundsPx("model_menu_effort_row")
+        assertNear("effort row bottom", 2169f, effort.bottom, 2f)
+        val more = boundsPx("model_menu_more_row")
+        assertNear("more row bottom", 2355f, more.bottom, 2f)
+    }
+
+    @Test
+    fun theMoreModelsPageShowsItsOwnBadges() {
+        clearPrefs()
+        val preferences = NativePreferences(ApplicationProvider.getApplicationContext())
+        render(preferences)
+        compose.onNodeWithTag("model_menu_more_row", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(300)
+        compose.waitForIdle()
+        val table = listOf(
+            "google_gemini_2.0_flash_001" to "OpenRouter key",
+            "meta_llama_3.1_8b_instruct" to "NVIDIA key",
+            "nvidia_llama_3.1_nemotron" to "NVIDIA key",
+        )
+        for ((id, badgeText) in table) {
+            val badge = compose.onNodeWithTag("model_menu_badge_$id", useUnmergedTree = true).fetchSemanticsNode()
+            assertEquals("badge of $id", badgeText, badge.config[ModelBadgeTextKey])
+        }
+        // More page top y=222.
+        assertNear("more page top", 222f, boundsPx("model_menu_sheet").top, 2f)
+    }
+
 }
