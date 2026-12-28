@@ -531,13 +531,24 @@ private fun AttachmentThumbnail(
                         attachment.name.substringAfterLast('.', "").uppercase().take(5)
                     }
                     if (type.isNotBlank()) {
+                        // ROUND 17 ITEM 4: the badge's own node sits exactly 22 px in from the top-left
+                        // (offset, so the measured bounds ARE the badge's real place on the card).
                         Box(
                             Modifier
-                                .padding(start = dpOf(AttachmentMotion.FILE_BADGE_INSET_PX), top = dpOf(AttachmentMotion.FILE_BADGE_INSET_PX))
+                                .align(Alignment.TopStart)
+                                .offset(
+                                    x = dpOf(AttachmentMotion.FILE_BADGE_INSET_PX),
+                                    y = dpOf(AttachmentMotion.FILE_BADGE_INSET_PX),
+                                )
                                 .clip(RoundedCornerShape(50))
                                 .border(dpOf(1.5f), FileBadgeBorder, RoundedCornerShape(50))
-                                .padding(horizontal = dpOf(14f), vertical = dpOf(5f))
-                                .testTag("attachment_file_type_${attachment.id}"),
+                                // ROUND 17 ITEM 4: the tag sits BEFORE the inner padding so the measured
+                                // node is the badge's OUTER rectangle (22 px in from the card's top-left),
+                                // not the inner text box.
+                                .testTag("attachment_file_type_${attachment.id}")
+                                // ROUND 17 ITEM 4: a thin pill - 2 px above/below the 11 sp type keeps its
+                                // bottom edge at ~88 px inside the card, above the name's first line (90).
+                                .padding(horizontal = dpOf(12f), vertical = dpOf(2f)),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
@@ -550,6 +561,11 @@ private fun AttachmentThumbnail(
                             )
                         }
                     }
+                    // ROUND 17 ITEM 4 (owner, 2026-12-28): THE NAME SITS BELOW THE BADGE AND THE X.
+                    // It used to be centred in the whole card, so the "MD" badge and the remove X were
+                    // painted over the top lines of a 3-line name. Now it is LEFT aligned, 22 px from
+                    // the card's left edge, first line ~90 px down (badge ends ~88, X ends 83) and
+                    // wraps over 3 lines with "..." after that.
                     Text(
                         attachment.name.substringBeforeLast('.'),
                         color = Color.White,
@@ -559,11 +575,14 @@ private fun AttachmentThumbnail(
                         lineHeight = 19.sp,
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
+                        textAlign = TextAlign.Start,
                         modifier = Modifier
-                            .align(Alignment.Center)
-                            .fillMaxWidth()
-                            .padding(start = dpOf(22f), end = dpOf(22f))
+                            .align(Alignment.TopStart)
+                            .offset(
+                                x = dpOf(AttachmentMotion.FILE_NAME_SIDE_PX),
+                                y = dpOf(AttachmentMotion.FILE_NAME_TOP_PX),
+                            )
+                            .width(dpOf(AttachmentMotion.TILE_PX - AttachmentMotion.FILE_NAME_SIDE_PX * 2f))
                             .testTag("attachment_file_name_${attachment.id}"),
                     )
                 }

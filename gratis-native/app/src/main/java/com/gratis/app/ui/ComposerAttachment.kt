@@ -115,7 +115,11 @@ internal object AttachmentMotion {
     const val FILE_TILE_LEFT_PX = 22f // 22 px inside the box (x=67 with the box at 44)
     const val FILE_TILE_RADIUS_PX = 48f
     const val FILE_BORDER_PX = 2f
-    const val FILE_BADGE_INSET_PX = 20f
+    // ROUND 17 ITEM 4: badge 22 px in from the top-left (owner number); the name starts 22 px from the
+    // LEFT edge and its first line sits ~90 px down, BELOW the badge and the X (X bottom is 83 px).
+    const val FILE_BADGE_INSET_PX = 22f
+    const val FILE_NAME_TOP_PX = 90f
+    const val FILE_NAME_SIDE_PX = 22f
 
     // ROUND 11 ITEM 1 (owner, 2026-12-25): REMOVE. The owner's table, shared by the composables and the
     // timed tests so both read the SAME numbers:
