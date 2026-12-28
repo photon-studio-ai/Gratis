@@ -2895,3 +2895,58 @@ happened twice in a row with a 0:10 video.
   PLAYER_ERROR|PROCESS_END`). The signing key is still not the same fixed key. Real playback/audio on the
   owner's glass, and the on-glass feel of the slide, still need his eyes. The bundled `diag_clip.mp4`
   asset (238 KB) and the debug box are for this diagnostic build only.
+
+## ROUND 15 (owner, 2026-12-28) — VIDEO PREVIEW WORKS: REMOVE DEBUG PARTS, NO BLACK BEHIND THE SLIDE, PERMANENT KEY
+- **Order:** "The video preview now works on my phone. Do these only. Everything else is LOCKED. ... One
+  commit per item, green CI, never weaken a test. RELEASE APK." Three items, three code commits, one push.
+- **Item 1 — remove the debug build parts (`bbfeb5f`):** deleted `VideoPreviewDiag.kt` (log file, crash
+  file, uncaught-exception handler, open flag, `gratis_diag` command, heartbeat, caller stacks) and
+  `PreviewDiagBox.kt` (the on-screen DIAG box); removed every diag call from MainActivity/ChatScreen/
+  AttachmentPreview; removed `BuildConfig.BUILD_COMMIT`/`DIAG_BUILD`; deleted the bundled
+  `assets/diag_clip.mp4`; removed the round-14 `emulator-proof` CI job, `gratis-native/diag/` and
+  `VideoPreviewRound14DiagTest`; `.gitignore` diag line removed. **Kept:** header + X first and the
+  player created only after the 200 ms open slide (published as `PreviewPlayerMountedKey`); closes only by
+  X or Back (host refuses any other clear, X/Back set a pending reason, Back consumed while opening/
+  closing, activity Back callback, `VideoPreviewKeepAlive` for an in-process recreate); a failed video
+  stays open with "Can't play this video" / "Video no longer available". New `VideoPreviewRound15Test`
+  (5 tests) guards all of it.
+- **Item 2 — black behind the slide (`c6a6fd6`):** cause = `VideoSheetPreview`'s root Box had
+  `.fillMaxSize().background(Color.Black)` (round 11 "fully opaque") — a full-screen black layer behind
+  the sheet during both 200 ms slides, and the chat "snapped back" when the overlay was removed. Fix:
+  removed the root background (transparent; still a full-screen touch blocker) so the chat is visible
+  above the moving sheet; the sheet page (#181818, rounded corners) and the black video area are the only
+  opaque parts. ChatScreen now holds the page for a VIDEO preview too (round-6 freeze: held from open
+  until the sheet reports `onOpened`, and from `onCloseStart` until dismissal), so the keyboard closing
+  under the sheet never moves the visible chat. Tests: round-11 settled-sheet pixel check now requires
+  the CHAT colour above the sheet; the mid-slide check requires chat visible + 0 black pixels + hard
+  chat/sheet edge + opaque moving sheet; added the same check for the CLOSE slide. Not weakened.
+- **Item 3 — signing key (`c4c3e9f`):** build requires all three companion secrets when a keystore is
+  staged (clear GradleException instead of silent fallback) and states `storeType = "JKS"`; `native.yml`
+  stages and validates the four secrets (decodes base64, `keytool -list` with the alias; partial secrets
+  fail early; missing key prints a loud warning) and the verify step reads the BUILT APK's signer:
+  `Android Debug` while a keystore was staged = error; prints `SIGNER: permanent release key in use` +
+  `SIGNER_CERT_SHA256` (also appended to summary.txt) or `SIGNER: DEBUG KEY FALLBACK`. New manual
+  `release-key-setup.yml`: with a temporary `GRATIS_KEY_SETUP_TOKEN` it generates ONE RSA-4096 JKS key
+  (alias `gratis-release`, 10000 days, random 32-char password), writes the four secrets via `gh secret
+  set` over stdin, verifies 4/4, deletes the keystore, prints ONLY the public certificate Owner +
+  SHA-256/SHA-1, starts `native`; refuses without `confirm=YES`, refuses to replace an existing key
+  unless `replace_existing=YES`. `RELEASE_KEY_SETUP.md`: click-by-click phone steps Parts 1–5 +
+  troubleshooting + existing-keystore path. The key/password never enter the repo or a log.
+  **Why the agent cannot do it alone:** the available GitHub token is a fine-grained PAT with repo admin
+  but NO "Secrets" permission (`403 Resource not accessible by personal access token`); GitHub's
+  `GITHUB_TOKEN` cannot write repository secrets either. Only the owner (or a token they add) can write
+  the four secrets — hence the one-time workflow + the phone steps.
+- **CI `52225302135` on `c4c3e9f` (all three items), SUCCESS:** 462 total, 461 pass, 0 fail, 1 old skip;
+  `VideoPreviewRound15Test PASS (5)`, `VideoPreviewRound11Test PASS (5)`; `minifyReleaseWithR8` ran;
+  debuggable=false (absent); `SIGNER: DEBUG KEY FALLBACK` · `CN=Android Debug` ·
+  `SIGNER_CERT_SHA256=b77e66ca0c0f2602f73590148bf92eb9ce2719b7728c860f0c19683c460c6f69` (this run's
+  throw-away key — the permanent key's fingerprint will be printed by the setup run and every later
+  build).
+- **APK:** `final-apk/gratis-composer-v1.19.apk`, 2,238,231 bytes, SHA-256
+  `f72549125479f3c1c2b89f4912b71a58da43f0aeea20a3a354fc58e4d9f0dffb`, artifact `gratis-native-322`,
+  release, R8 minified. Dex scan: GratisDiag 0, preview_diag 0, diag_clip 0, PreviewDiagBox 0;
+  VideoView 1, MediaPlayer 4, setVideoURI 1; banned names all 0.
+- **Not proven / not working:** the permanent key is not in place until the owner runs the one-time
+  setup (token cannot write secrets); the new chat-visible-above-sheet look is proven in JVM pixels, not
+  yet on the owner's glass; the setup workflow itself could not be executed by the agent (YAML + bash -n
+  checked only).
