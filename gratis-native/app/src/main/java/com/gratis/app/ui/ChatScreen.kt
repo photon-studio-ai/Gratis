@@ -1954,6 +1954,17 @@ fun ChatScreen(
                     onChanged()
                 },
                 onDismiss = { showAddMenu = false },
+                // ROUND 16 ITEM D: "+ New project" created the project; also make it this chat's project
+                // so the "Add to project" row shows its name when the main page comes back.
+                onCreateProject = { name ->
+                    runCatching {
+                        val created = projectRepository.create(name)
+                        val current = chatId
+                        if (current != null) repository.assignProject(current, created.id) else pendingProjectId = created.id
+                        projectTick++
+                        onChanged()
+                    }
+                },
                 onTakePhoto = { launchCamera() },
                 onPickImage = {
                     // ROUND 10 ITEM 4: the Photos tile opens the system picker for images AND videos,

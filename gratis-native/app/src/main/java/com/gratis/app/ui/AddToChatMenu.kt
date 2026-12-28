@@ -13,6 +13,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,9 +39,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -68,6 +73,22 @@ private const val ADD_ROW_ICON_PX = 46f
 private const val ADD_TILE_ICON_PX = 52f
 private const val PROJECT_ROWS_START_PX = 221f
 
+// ---- ROUND 16 ITEM D (owner, 2026-12-28): the ADD TO PROJECT page ----
+// Sheet top y=132 (a tall sheet like the other pages); handle; X left; title "Add to project"; search
+// field x 32..1047, y 340..460 ("Search projects"); grouped 157 px rows: a blue "+ New project" (asks a
+// name, saves it) and then the saved projects with a box icon. Picking one shows it on the sheet's
+// "Add to project" row (back on the main page). Search filters the saved projects.
+private const val PROJECT_TOP_PX = 132f
+private const val PROJECT_SHEET_H_PX = 2400f - PROJECT_TOP_PX
+private const val PROJECT_SEARCH_LEFT_PX = 32f
+private const val PROJECT_SEARCH_TOP_PX = 340f - PROJECT_TOP_PX // 208 relative to the sheet top
+private const val PROJECT_SEARCH_W_PX = 1047f - 32f
+private const val PROJECT_SEARCH_H_PX = 120f
+private const val PROJECT_ROW_PX = 157f
+private const val PROJECT_ROW_GAP_PX = 6f
+private const val PROJECT_ROWS_TOP_PX = 493f - PROJECT_TOP_PX // search ends 460, +33 gap
+private val ProjectBlue = Color(0xFF2977D5)
+
 @Composable
 internal fun AddToChatMenu(
     webSearchEnabled: Boolean,
@@ -76,6 +97,8 @@ internal fun AddToChatMenu(
     projects: List<ProjectChoice>,
     onSelectProject: (String?) -> Unit,
     onDismiss: () -> Unit,
+    // ROUND 16 ITEM D: "+ New project" asks a name and saves it here (ChatScreen creates the project).
+    onCreateProject: (String) -> Unit = {},
     onTakePhoto: () -> Unit,
     onPickImage: () -> Unit,
     onPickFile: () -> Unit,
@@ -85,15 +108,24 @@ internal fun AddToChatMenu(
     var chosenProject by remember(projectName) { mutableStateOf(projectName) }
     var webOn by remember(webSearchEnabled) { mutableStateOf(webSearchEnabled) }
     var connectorsSoon by remember { mutableStateOf(false) }
+    // ROUND 16 ITEM D: the search query and the "+ New project" name prompt.
+    var projectQuery by remember { mutableStateOf("") }
+    var askingName by remember { mutableStateOf(false) }
+    var newName by remember { mutableStateOf("") }
+
+    // ROUND 16 ITEM D: the project page is a TALL sheet (top y=132); the main page keeps its locked
+    // rest (1263) and full (126) positions.
+    val pageTop = if (page == AddPage.PROJECT) PROJECT_TOP_PX else ADD_REST_TOP_PX
+    val pageFull = if (page == AddPage.PROJECT) PROJECT_TOP_PX else ADD_FULL_TOP_PX
 
     GratisSheetHost(
         sheetTag = "add_menu_sheet",
         scrimTag = "add_menu_scrim",
-        sheetHeightPx = ADD_SHEET_H_PX,
-        restTopPx = ADD_REST_TOP_PX,
-        targetTopPx = ADD_REST_TOP_PX,
-        snapRestTopPx = ADD_REST_TOP_PX,
-        snapFullTopPx = ADD_FULL_TOP_PX,
+        sheetHeightPx = if (page == AddPage.PROJECT) PROJECT_SHEET_H_PX else ADD_SHEET_H_PX,
+        restTopPx = pageTop,
+        targetTopPx = pageTop,
+        snapRestTopPx = pageTop,
+        snapFullTopPx = pageFull,
         dragEnabled = true,
         pageKey = page,
         onBack = {
@@ -116,7 +148,8 @@ internal fun AddToChatMenu(
                 SheetHeader(
                     title = if (shownPage == AddPage.MAIN) "Add to chat" else "Add to project",
                     titleTag = if (shownPage == AddPage.MAIN) "add_menu_title" else "add_menu_project_title",
-                    back = shownPage != AddPage.MAIN,
+                    // ROUND 16 ITEM D: the project page has an X (not a back arrow) at the same place.
+                    back = false,
                     leftTag = if (shownPage == AddPage.MAIN) "add_menu_close" else "add_menu_back",
                     onLeftClick = {
                         if (shownPage != AddPage.MAIN) page = AddPage.MAIN else controller.close()
@@ -214,37 +247,222 @@ internal fun AddToChatMenu(
                     }
                 }
                 AddPage.PROJECT -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .testTag("add_menu_project_page")
-                            .padding(top = sheetDp(PROJECT_ROWS_START_PX), start = sheetDp(ADD_SIDE_PX), end = sheetDp(ADD_SIDE_PX)),
-                    ) {
-                        ProjectChoiceRow(
-                            label = "None",
-                            selected = chosenProject == "None",
-                            tag = "add_menu_project_none",
-                            onClick = {
-                                chosenProject = "None"
-                                onSelectProject(null)
-                                page = AddPage.MAIN
-                            },
+                    // ROUND 16 ITEM D: the tall project page: handle, X + title (SheetHeader above), search
+                    // field, grouped 157 px rows (+ New project first, then the saved projects with a box
+                    // icon). Picking a project returns to the main page showing it on the "Add to project"
+                    // row. Search filters the saved projects.
+                    val filtered = projects.filter { it.name.contains(projectQuery.trim(), ignoreCase = true) }
+                    val totalRows = 1 + filtered.size
+                    Box(Modifier.fillMaxSize().testTag("add_menu_project_page")) {
+                        // handle: 99 x 14 px, 15 px below the sheet top, centred.
+                        Box(
+                            Modifier
+                                .align(Alignment.TopCenter)
+                                .offset(y = sheetDp(15f))
+                                .size(width = sheetDp(99f), height = sheetDp(14f))
+                                .clip(RoundedCornerShape(50))
+                                .background(SheetHandleFill)
+                                .testTag("add_menu_project_handle"),
                         )
-                        projects.forEachIndexed { index, choice ->
-                            Spacer(Modifier.height(sheetDp(6f)))
-                            ProjectChoiceRow(
-                                label = choice.name,
-                                selected = chosenProject == choice.name,
-                                tag = "add_menu_project_${choice.id}",
-                                onClick = {
-                                    chosenProject = choice.name
-                                    onSelectProject(choice.id)
-                                    page = AddPage.MAIN
+                        // search field x 32..1047, y 340..460 on the screen.
+                        Box(
+                            Modifier
+                                .offset(x = sheetDp(PROJECT_SEARCH_LEFT_PX), y = sheetDp(PROJECT_SEARCH_TOP_PX))
+                                .width(sheetDp(PROJECT_SEARCH_W_PX))
+                                .height(sheetDp(PROJECT_SEARCH_H_PX))
+                                .clip(RoundedCornerShape(sheetDp(30f)))
+                                .background(SheetCard)
+                                .testTag("add_project_search_box")
+                                .padding(horizontal = sheetDp(34f)),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            BasicTextField(
+                                value = projectQuery,
+                                onValueChange = { projectQuery = it },
+                                singleLine = true,
+                                textStyle = TextStyle(color = SheetBodyInk, fontSize = 16.sp),
+                                cursorBrush = SolidColor(ProjectBlue),
+                                modifier = Modifier.fillMaxWidth().testTag("add_project_search"),
+                                decorationBox = { inner ->
+                                    if (projectQuery.isEmpty()) {
+                                        Text("Search projects", color = SheetMutedInk, fontFamily = InterTight, fontSize = 16.sp)
+                                    }
+                                    inner()
+                                },
+                            )
+                        }
+                        // grouped rows 157 px, 6 px apart, only the group ends rounded
+                        Column(
+                            modifier = Modifier
+                                .offset(y = sheetDp(PROJECT_ROWS_TOP_PX))
+                                .fillMaxWidth()
+                                .padding(horizontal = sheetDp(ADD_SIDE_PX)),
+                        ) {
+                            // row 0: the blue "+ New project"
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(sheetDp(PROJECT_ROW_PX))
+                                    .clip(projectRowShape(0, totalRows))
+                                    .background(SheetCard)
+                                    .sheetRowTap(onClick = { newName = ""; askingName = true })
+                                    .padding(start = sheetDp(34f), end = sheetDp(34f))
+                                    .testTag("add_menu_project_add"),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    "+ New project",
+                                    color = ProjectBlue,
+                                    fontFamily = InterTight,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 17.sp,
+                                    maxLines = 1,
+                                )
+                            }
+                            filtered.forEachIndexed { fIndex, choice ->
+                                Spacer(Modifier.height(sheetDp(PROJECT_ROW_GAP_PX)))
+                                val rowIndex = 1 + fIndex
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(sheetDp(PROJECT_ROW_PX))
+                                        .clip(projectRowShape(rowIndex, totalRows))
+                                        .background(SheetCard)
+                                        .sheetRowTap(onClick = {
+                                            chosenProject = choice.name
+                                            onSelectProject(choice.id)
+                                            page = AddPage.MAIN
+                                        })
+                                        .padding(start = sheetDp(34f), end = sheetDp(34f))
+                                        .testTag("add_menu_project_${choice.id}"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    // a box icon (our own project glyph)
+                                    SheetGlyphIcon(glyph = SheetGlyph.Project, tint = SheetMutedInk, glyphSize = sheetDp(40f))
+                                    Spacer(Modifier.width(sheetDp(24f)))
+                                    Text(
+                                        choice.name,
+                                        modifier = Modifier.weight(1f),
+                                        color = if (chosenProject == choice.name) ProjectBlue else SheetBodyInk,
+                                        fontFamily = InterTight,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 17.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (chosenProject == choice.name) SheetTick(tag = "add_menu_project_tick_${choice.id}")
+                                }
+                            }
+                        }
+                        if (askingName) {
+                            NewProjectPrompt(
+                                name = newName,
+                                onNameChange = { newName = it },
+                                onCancel = { askingName = false },
+                                onSave = {
+                                    val clean = newName.trim()
+                                    if (clean.isNotEmpty()) {
+                                        onCreateProject(clean)
+                                        chosenProject = clean
+                                        projectQuery = ""
+                                        askingName = false
+                                        page = AddPage.MAIN
+                                    }
                                 },
                             )
                         }
                     }
                 }
+                }
+            }
+        }
+    }
+}
+
+/** ROUND 16 ITEM D: only the group's ends are rounded (same rule as the model rows). */
+private fun projectRowShape(index: Int, count: Int) = RoundedCornerShape(
+    topStart = sheetDp(if (index == 0) 44f else 0f),
+    topEnd = sheetDp(if (index == 0) 44f else 0f),
+    bottomStart = sheetDp(if (index == count - 1) 44f else 0f),
+    bottomEnd = sheetDp(if (index == count - 1) 44f else 0f),
+)
+
+/** ROUND 16 ITEM D: "+ New project" asks a name; Save passes it to onCreateProject. */
+@Composable
+private fun NewProjectPrompt(
+    name: String,
+    onNameChange: (String) -> Unit,
+    onCancel: () -> Unit,
+    onSave: () -> Unit,
+) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color(0xB3000000))
+            .testTag("add_project_name_scrim"),
+    ) {
+        Column(
+            Modifier
+                .align(Alignment.Center)
+                .padding(horizontal = sheetDp(60f))
+                .clip(RoundedCornerShape(sheetDp(44f)))
+                .background(SheetCard)
+                .padding(sheetDp(44f))
+                .testTag("add_project_name_card"),
+            verticalArrangement = Arrangement.spacedBy(sheetDp(24f)),
+        ) {
+            Text(
+                "New project",
+                color = SheetTitleInk,
+                fontFamily = InterTight,
+                fontWeight = FontWeight.Medium,
+                fontSize = 19.sp,
+            )
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(sheetDp(110f))
+                    .clip(RoundedCornerShape(sheetDp(26f)))
+                    .background(SheetPlate)
+                    .padding(horizontal = sheetDp(30f)),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                BasicTextField(
+                    value = name,
+                    onValueChange = onNameChange,
+                    singleLine = true,
+                    textStyle = TextStyle(color = SheetBodyInk, fontSize = 17.sp),
+                    cursorBrush = SolidColor(ProjectBlue),
+                    modifier = Modifier.fillMaxWidth().testTag("add_project_name_field"),
+                    decorationBox = { inner ->
+                        if (name.isEmpty()) {
+                            Text("Project name", color = SheetMutedInk, fontFamily = InterTight, fontSize = 17.sp)
+                        }
+                        inner()
+                    },
+                )
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(SheetTagFill)
+                        .sheetRowTap(onClick = onCancel)
+                        .padding(horizontal = sheetDp(34f), vertical = sheetDp(16f))
+                        .testTag("add_project_name_cancel"),
+                ) {
+                    Text("Cancel", color = SheetBodyInk, fontFamily = InterTight, fontSize = 15.sp)
+                }
+                Spacer(Modifier.width(sheetDp(20f)))
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(ProjectBlue)
+                        .sheetRowTap(onClick = onSave)
+                        .padding(horizontal = sheetDp(34f), vertical = sheetDp(16f))
+                        .testTag("add_project_name_save"),
+                ) {
+                    Text("Save", color = Color(0xFFF5F5F5), fontFamily = InterTight, fontSize = 15.sp)
                 }
             }
         }

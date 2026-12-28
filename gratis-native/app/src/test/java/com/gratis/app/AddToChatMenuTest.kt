@@ -17,6 +17,8 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.test.core.app.ApplicationProvider
@@ -30,6 +32,7 @@ import com.gratis.app.ui.SheetFillColorKey
 import com.gratis.app.ui.SheetScrimAlphaKey
 import com.gratis.app.ui.SheetSwitchTrackKey
 import com.gratis.app.ui.sheetTopAt
+import com.gratis.app.ui.sheetProgressAt
 import com.gratis.app.ui.theme.GratisTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -54,7 +57,8 @@ class AddToChatMenuTest {
         var dismissed = 0
         var fired = ""
         var selectedProject: String? = "SENTINEL"
-        val projects = listOf(ProjectChoice("p1", "Alpha"), ProjectChoice("p2", "Beta"))
+        val projects = mutableStateOf(listOf(ProjectChoice("p1", "Alpha"), ProjectChoice("p2", "Beta")))
+        val created = mutableListOf<String>()
     }
 
     private fun clearPrefs() {
@@ -71,15 +75,22 @@ class AddToChatMenuTest {
                             webSearchEnabled = h.webEnabled.value,
                             onWebSearchChange = { h.webEnabled.value = it },
                             projectName = h.projectName.value,
-                            projects = h.projects,
+                            projects = h.projects.value,
                             onSelectProject = { chosen ->
                                 h.selectedProject = chosen
                                 h.projectName.value = if (chosen == null) "None"
-                                else h.projects.firstOrNull { it.id == chosen }?.name ?: "None"
+                                else h.projects.value.firstOrNull { it.id == chosen }?.name ?: "None"
                             },
                             onDismiss = {
                                 h.open.value = false
                                 h.dismissed++
+                            },
+                            onCreateProject = { name ->
+                                h.created.add(name)
+                                val id = "p${h.projects.value.size + 1}"
+                                h.projects.value = h.projects.value + ProjectChoice(id, name)
+                                h.selectedProject = id
+                                h.projectName.value = name
                             },
                             onTakePhoto = { h.fired = "camera" },
                             onPickImage = { h.fired = "photos" },
@@ -237,6 +248,19 @@ class AddToChatMenuTest {
         for (f in frames) {
             assertNear("$what: top at ${f.ms} ms", top, f.top, 4f)
         }
+    }
+
+    /** ROUND 16 ITEM D: the sheet top glides from one page top to the other over ~200 ms, one way. */
+    private fun assertTopGlides(what: String, frames: List<PageFrame>, from: Float, to: Float) {
+        assertNear("$what: first top", from, frames.first().top, 6f)
+        for (i in 1 until frames.size) {
+            if (to >= from) {
+                assertTrue("$what: top must not move back (${frames[i - 1].ms} -> ${frames[i].ms})", frames[i].top >= frames[i - 1].top - 0.5f)
+            } else {
+                assertTrue("$what: top must not move back (${frames[i - 1].ms} -> ${frames[i].ms})", frames[i].top <= frames[i - 1].top + 0.5f)
+            }
+        }
+        assertNear("$what: top lands at $to", to, frames.last().top, 4f)
     }
 
     /** The dim must stay at 60 % on every page (and while the top moves between two resting tops). */
@@ -442,7 +466,10 @@ class AddToChatMenuTest {
     }
 
     @Test
-    fun theProjectChooserListsExistingProjectsAndReturns() {
+    fun theProjectPageIsTheTallSheetAt132WithSearchNewProjectAndGroupedRows() {
+        // ROUND 16 ITEM D (owner, 2026-12-28): sheet top y=132, handle, X, title "Add to project",
+        // search field x32..1047 y340..460, grouped 157 px rows: blue "+ New project" + saved projects
+        // with a box icon; picking one shows it on the "Add to project" row; search filters.
         clearPrefs()
         val h = Harness()
         render(h)
@@ -452,18 +479,64 @@ class AddToChatMenuTest {
         compose.waitForIdle()
 
         assertExists("add_menu_project_page")
-        assertNear("project page top", 1263f, boundsPx("add_menu_sheet").top, 4f)
-        val none = boundsPx("add_menu_project_none")
+        assertNear("project page top y=132", 132f, boundsPx("add_menu_sheet").top, 4f)
+        assertExists("add_menu_project_handle")
+        assertExists("add_menu_project_title")
+        // the left control is the X (the same tag the page always had)
+        assertExists("add_menu_back")
+        assertNear("title centre y", 132f + 105f, boundsPx("add_menu_project_title").center.y, 3f)
+
+        val search = boundsPx("add_project_search_box")
+        assertNear("search left", 32f, search.left, 2f)
+        assertNear("search right", 1047f, search.right, 2f)
+        assertNear("search top", 340f, search.top, 2f)
+        assertNear("search height", 120f, search.height, 2f)
+        compose.onNodeWithText("Search projects", useUnmergedTree = true).assertIsDisplayed()
+
+        // grouped rows 157 px, 6 px apart: "+ New project" then Alpha, Beta (the "None" row is gone).
+        assertAbsent("add_menu_project_none")
+        val add = boundsPx("add_menu_project_add")
         val alpha = boundsPx("add_menu_project_p1")
         val beta = boundsPx("add_menu_project_p2")
-        assertNear("None row top", 1263f + 221f, none.top, 4f)
-        assertNear("row height", 154f, none.height, 2f)
-        assertNear("gap", 6f, alpha.top - none.bottom, 2f)
-        assertNear("Alpha top", 1263f + 221f + 160f, alpha.top, 4f)
-        assertNear("Beta top", 1263f + 221f + 320f, beta.top, 4f)
+        assertNear("first row top", 493f, add.top, 4f)
+        assertNear("row height", 157f, add.height, 2f)
+        assertNear("row left", 33f, add.left, 2f)
+        assertNear("row right", 1047f, add.right, 2f)
+        assertNear("gap", 6f, alpha.top - add.bottom, 2f)
+        assertNear("Alpha top", 493f + 157f + 6f, alpha.top, 4f)
+        assertNear("Beta top", 493f + 2f * (157f + 6f), beta.top, 4f)
+        compose.onNodeWithText("+ New project", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("Alpha", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("Beta", useUnmergedTree = true).assertIsDisplayed()
 
+        // Search filters the saved projects.
+        compose.onNodeWithTag("add_project_search", useUnmergedTree = true).performTextReplacement("alp")
+        compose.waitForIdle()
+        assertExists("add_menu_project_p1")
+        assertAbsent("add_menu_project_p2")
+        assertExists("add_menu_project_add")
+
+        // "+ New project" asks a name and saves it.
+        compose.onNodeWithTag("add_menu_project_add", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        assertExists("add_project_name_card")
+        compose.onNodeWithTag("add_project_name_field", useUnmergedTree = true).performTextInput("Gamma")
+        compose.waitForIdle()
+        compose.onNodeWithTag("add_project_name_save", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(300)
+        compose.waitForIdle()
+        assertAbsent("add_project_name_card")
+        assertEquals("the new project was saved", listOf("Gamma"), h.created)
+        assertExists("add_menu_main_page")
+        assertEquals("Gamma", h.projectName.value)
+
+        // Pick Alpha: it shows on the "Add to project" row back on the main page.
+        compose.onNodeWithTag("add_menu_project_row", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(300)
+        compose.waitForIdle()
+        assertExists("add_menu_project_page")
         compose.onNodeWithTag("add_menu_project_p1", useUnmergedTree = true).performClick()
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(300)
@@ -654,7 +727,8 @@ class AddToChatMenuTest {
             newTag = "add_menu_project_page",
         )
         assertSequentialSwap("ADD-PROJECT", there)
-        assertTopStaysAt("ADD-PROJECT", there, 1263f)
+        // ROUND 16 ITEM D: the project page is a TALL sheet (top 132), so the previous sheet glides up.
+        assertTopGlides("ADD-PROJECT", there, 1263f, 132f)
         assertDimStaysAtRest("ADD-PROJECT", there)
         assertExists("add_menu_project_page")
         assertAbsent("add_menu_main_page")
@@ -672,7 +746,7 @@ class AddToChatMenuTest {
             newTag = "add_menu_main_page",
         )
         assertSequentialSwap("ADD-PROJECT-BACK", back)
-        assertTopStaysAt("ADD-PROJECT-BACK", back, 1263f)
+        assertTopGlides("ADD-PROJECT-BACK", back, 132f, 1263f)
         assertDimStaysAtRest("ADD-PROJECT-BACK", back)
         assertExists("add_menu_main_page")
         assertAbsent("add_menu_project_page")
