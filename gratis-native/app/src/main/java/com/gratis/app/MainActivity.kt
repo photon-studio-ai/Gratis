@@ -1,6 +1,5 @@
 package com.gratis.app
 
-import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -19,13 +18,8 @@ import com.gratis.app.data.NativePreferences
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.gratis.app.ui.DebugLog
-import com.gratis.app.ui.PreviewDiagBox
-import com.gratis.app.ui.VideoPreviewDiag
 import com.gratis.app.ui.ComposerAttachmentKind
 import com.gratis.app.ui.DebugOverlay
 import com.gratis.app.ui.GratisApp
@@ -46,41 +40,26 @@ import com.gratis.app.ui.theme.GratisTheme
 // 2. Nothing else — the whole UI is Compose.
 class MainActivity : ComponentActivity() {
 
-    // ROUND 14 (owner, 2026-12-28): the host state is an activity property (not a `remember`) so the
-    // activity-level Back guard and the diagnostic logs can see it, and so an in-process activity
-    // recreate can restore a video preview from VideoPreviewKeepAlive instead of dropping to the chat.
+    // ROUND 14 (kept in round 15): the host state is an activity property (not a `remember`) so the
+    // activity-level Back guard can see it, and so an in-process activity recreate can restore a video
+    // preview from VideoPreviewKeepAlive instead of dropping to the chat.
     private val previewHost = ImagePreviewHostState()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // ROUND 14: diagnostics FIRST, so a failure in the first composition is also recorded. The box is
-        // drawn only in the diagnostic release build (BuildConfig.DIAG_BUILD); see VideoPreviewDiag.kt.
-        VideoPreviewDiag.install(applicationContext)
-        VideoPreviewDiag.event(
-            "ACTIVITY_CREATE",
-            "savedState=${savedInstanceState != null} commit=${BuildConfig.BUILD_COMMIT} diagBuild=${BuildConfig.DIAG_BUILD}"
-        )
         previewHost.restoreFromKeepAlive()
-        // ROUND 14: EVERY Back while a preview is open is consumed here when no Compose BackHandler has
-        // handled it yet - it can never fall through to finish() the app. With no preview open this keeps
-        // the normal Back behaviour (finish). Compose BackHandlers added later in composition (the video
-        // sheet's own, a sheet's, the delete dialog's) take priority because the dispatcher is LIFO.
+        // ROUND 14 (kept in round 15): EVERY Back while a preview is open is consumed here when no
+        // Compose BackHandler has handled it yet - it can never fall through to finish() the app. With no
+        // preview open this keeps the normal Back behaviour (finish). Compose BackHandlers added later in
+        // composition (the video sheet's own, a sheet's, the delete dialog's) take priority (LIFO).
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                val open = previewHost.item
-                VideoPreviewDiag.event(
-                    "BACK_ACTIVITY",
-                    "preview=${open?.kind ?: "none"} name=${open?.name ?: "-"} uri=${VideoPreviewDiag.uriTypeOf(open?.uri)}"
-                )
-                if (open != null) {
-                    // Preview open: Back is consumed. The sheet's own BackHandler closes a settled sheet;
-                    // a Back that arrives before the sheet composes must NEVER close the app.
-                    return
-                }
+                // Preview open: Back is consumed. The sheet's own BackHandler closes a settled sheet; a
+                // Back that arrives before the sheet composes must NEVER close the app.
+                if (previewHost.item != null) return
                 finish()
             }
         })
-        handleDiagIntent(intent)
         enableEdgeToEdge()
         setContent {
             val preferences = remember { NativePreferences(this@MainActivity) }
@@ -171,45 +150,9 @@ class MainActivity : ComponentActivity() {
                         // everything in this window; it draws #000000 over the whole window (including the
                         // system-bar areas).
                         ImagePreviewHostOverlay(imagePreviewHost)
-                        // ROUND 14: the diagnostic box is drawn AFTER the preview overlay, so it stays on
-                        // screen while the preview is open, after it closes and after the app restarts.
-                        // Only the diagnostic release build has BuildConfig.DIAG_BUILD = true.
-                        if (BuildConfig.DIAG_BUILD) {
-                            PreviewDiagBox(
-                                Modifier
-                                    .align(Alignment.TopStart)
-                                    // y = 152 dp: below the video sheet's header on a 2.75 px/dp screen (302 px)
-                                    // AND on the emulator's 2.625 px/dp (398 px), so it never covers the X.
-                                    .offset(x = 4.dp, y = 152.dp)
-                            )
-                        }
                     }
                 }
             }
-        }
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        VideoPreviewDiag.event("ACTIVITY_NEW_INTENT")
-        handleDiagIntent(intent)
-    }
-
-    override fun onDestroy() {
-        VideoPreviewDiag.event(
-            "ACTIVITY_DESTROY",
-            "finishing=$isFinishing changingConfig=$isChangingConfigurations previewOpen=${previewHost.item != null}"
-        )
-        super.onDestroy()
-    }
-
-    /** ROUND 14, diagnostic build only: `--es gratis_diag recorded` attaches the pushed diag_input.mp4. */
-    private fun handleDiagIntent(intent: Intent?) {
-        val cmd = intent?.getStringExtra("gratis_diag")
-        if (!cmd.isNullOrBlank()) {
-            VideoPreviewDiag.event("DIAG_INTENT", "gratis_diag=$cmd")
-            VideoPreviewDiag.requestCommand(cmd)
         }
     }
 }

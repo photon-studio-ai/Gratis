@@ -156,6 +156,13 @@ internal val PreviewChromeAlphaKey = SemanticsPropertyKey<Float>("PreviewChromeA
 /** ROUND 11 ITEM 4: the video sheet's title / time / Download text size in sp, published for the tests. */
 internal val PreviewTextSizeSpKey = SemanticsPropertyKey<Float>("PreviewTextSizeSp")
 
+/**
+ * ROUND 15 (kept from round 14): true on the video sheet once the video player has been created. The
+ * header and the X are on screen first; the player is created only after the 200 ms open slide, so a
+ * test can read this false on the first frames and true afterwards (the old diagnostic log is gone).
+ */
+internal val PreviewPlayerMountedKey = SemanticsPropertyKey<Boolean>("PreviewPlayerMounted")
+
 /** ROUND 10 geometry, in the owner's 1080 x 2400 px: the image fits the FULL window. */
 private const val IMAGE_PREVIEW_SCREEN_WIDTH_PX = 1080f
 private const val IMAGE_PREVIEW_SCREEN_HEIGHT_PX = 2400f
@@ -256,45 +263,31 @@ internal class ImagePreviewHostState {
     var pendingCloseReason: String? = null
 
     /**
-     * ROUND 14: THE ONE HOST STATE OF THE PREVIEW.
+     * THE ONE HOST STATE OF THE PREVIEW (round 14, kept in round 15 after the diagnostic build parts were
+     * removed).
      *
-     * A VIDEO preview can now be closed ONLY by the X or by Back: the sheet calls [requestClose] with
-     * "X" or "BACK" just before its slide-down, and the overlay's onDismiss then runs [clearOnDismiss].
-     * Any other write of null while a video preview is open (a state reset, a screen rebuild, a stray
-     * `imagePreviewHost.item = null`) is REFUSED and logged as a state reset — the preview stays open.
-     * Writes for IMAGE/FILE previews are unchanged (their locked behaviour is untouched).
+     * A VIDEO preview can be closed ONLY by the X or by Back: the sheet calls [requestClose] with "X" or
+     * "BACK" just before its slide-down, and the overlay's onDismiss then runs [clearOnDismiss]. Any other
+     * write of null while a video preview is open (a state reset, a screen rebuild, a stray
+     * `imagePreviewHost.item = null`) is REFUSED — the preview stays open. Writes for IMAGE/FILE previews
+     * are unchanged (their locked behaviour is untouched).
      */
     var item: PreviewAttachment?
         get() = backing
         set(value) {
             val current = backing
             if (value == null) {
-                if (current != null && current.kind == ComposerAttachmentKind.VIDEO) {
-                    VideoPreviewDiag.blockedClose(current, pendingCloseReason)
-                    return
-                }
-                if (current != null) {
-                    VideoPreviewDiag.event(
-                        "HOST_ITEM_CLEARED",
-                        "kind=${current.kind} caller=${VideoPreviewDiag.caller(6)}"
-                    )
-                }
+                if (current != null && current.kind == ComposerAttachmentKind.VIDEO) return
                 backing = null
                 return
             }
             backing = value
-            if (value.kind == ComposerAttachmentKind.VIDEO) {
-                VideoPreviewKeepAlive.item = value
-                VideoPreviewDiag.previewOpened(value)
-            } else {
-                VideoPreviewDiag.event("HOST_ITEM_SET", "kind=${value.kind} id=${value.id}")
-            }
+            if (value.kind == ComposerAttachmentKind.VIDEO) VideoPreviewKeepAlive.item = value
         }
 
     /** The sheet asks to close because the owner tapped X or pressed Back. */
     fun requestClose(reason: String) {
         pendingCloseReason = reason
-        VideoPreviewDiag.closeRequested(reason)
     }
 
     /**
@@ -306,13 +299,9 @@ internal class ImagePreviewHostState {
         if (current.kind == ComposerAttachmentKind.VIDEO) {
             val reason = pendingCloseReason
             pendingCloseReason = null
-            if (reason != "X" && reason != "BACK") {
-                VideoPreviewDiag.blockedClose(current, reason)
-                return false
-            }
+            if (reason != "X" && reason != "BACK") return false
             backing = null
             VideoPreviewKeepAlive.item = null
-            VideoPreviewDiag.previewClosed(reason)
             return true
         }
         backing = null
@@ -322,10 +311,7 @@ internal class ImagePreviewHostState {
     /** Called once when MainActivity's host is created (in-process activity recreate keeps the preview). */
     fun restoreFromKeepAlive() {
         if (backing == null) {
-            VideoPreviewKeepAlive.item?.let { kept ->
-                backing = kept
-                VideoPreviewDiag.event("PREVIEW_RESTORED", "id=${kept.id} kind=${kept.kind} name=${kept.name}")
-            }
+            VideoPreviewKeepAlive.item?.let { kept -> backing = kept }
         }
     }
 
@@ -378,9 +364,10 @@ internal fun AttachmentPreviewOverlay(
         // ROUND 8: inline in the activity window, edge to edge, no Dialog and no window animation.
         ImagePreview(item, onDismiss, onOpened, onCloseStart, onChromeHiddenChange)
     } else if (item.kind == ComposerAttachmentKind.VIDEO) {
-        // ROUND 11 ITEM 4: the video sheet is now an in-window, fully opaque overlay too, so its footer
-        // is never behind a separate Dialog window's frame and the slide has no see-through scrim fade.
-        VideoSheetPreview(item, onDismiss, onCloseReason)
+        // ROUND 11 ITEM 4: the video sheet is now an in-window overlay too, so its footer is never
+        // behind a separate Dialog window's frame. ROUND 15 ITEM 2: only the sheet itself is opaque; the
+        // chat stays visible above the moving sheet (see VideoSheetPreview's root).
+        VideoSheetPreview(item, onDismiss, onCloseReason, onOpened, onCloseStart)
     } else {
         // FILE: locked round-5 behaviour and window (the only preview still in a Dialog).
         Dialog(
@@ -763,9 +750,14 @@ private const val VIDEO_DOWNLOAD_ICON_PX = 40f
 private fun VideoSheetPreview(
     item: PreviewAttachment,
     onDismiss: () -> Unit,
-    // ROUND 14: "X" or "BACK", reported to the host BEFORE the 200 ms slide-down starts. The host refuses
-    // every other close, so the preview can now only be closed by the X or by Back.
+    // "X" or "BACK", reported to the host BEFORE the 200 ms slide-down starts. The host refuses every
+    // other close, so the preview can only be closed by the X or by Back.
     onCloseReason: (String) -> Unit = {},
+    // ROUND 15 ITEM 2: ChatScreen holds the chat still while the sheet slides (open: released once the
+    // sheet has landed; close: held from the moment the slide-down starts) so the chat does not move
+    // behind the visible slide.
+    onOpened: () -> Unit = {},
+    onCloseStart: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -872,62 +864,42 @@ private fun VideoSheetPreview(
         }
     }
 
-    // ROUND 14: close(reason) is called ONLY from the X click and from Back. The reason is handed to the
-    // host BEFORE the slide, and logged with the caller's stack, so the diag file names exactly who closed
-    // the preview (X, BACK) — and the host refuses any other close.
+    // close(reason) is called ONLY from the X click and from Back. The reason is handed to the host
+    // BEFORE the slide (the host refuses any other close), and onCloseStart() lets ChatScreen hold the
+    // chat still while the sheet slides down (round 15 item 2: the chat stays visible above the sheet).
     fun close(reason: String) {
         if (closing) return
         closing = true
         onCloseReason(reason)
-        VideoPreviewDiag.event("CLOSE_START", "reason=$reason slide=${"%.2f".format(slide.value)} playing=$playing")
+        onCloseStart()
         scope.launch {
             slide.animateTo(1f, tween(200, easing = FastOutSlowInEasing))
-            VideoPreviewDiag.event("CLOSE_ANIM_DONE", "reason=$reason")
             onDismiss()
         }
     }
     // ROUND 13 (owner, 2026-12-27): THE PREVIEW STAYS OPEN UNTIL THE OWNER CLOSES IT.
     //
-    // ROUND 14 (owner, 2026-12-28): the round-13 fix did not stop the owner's black flash, so this build
-    // does not guess: EVERY Back that reaches this handler is logged (BACK_SHEET with the slide value),
-    // every close request is logged with its caller (CLOSE_REQUEST), every write of the host's item is
-    // logged (HOST_ITEM_SET / BLOCKED_CLOSE / CLOSE_DONE), and uncaught exceptions are persisted
-    // (VideoPreviewDiag.kt). The ONLY close paths remain the X click and this handler; Back is consumed
-    // (never forwarded, never falls through to finish the activity) while the sheet is still sliding in
-    // or already closing; only a settled, on-screen sheet closes on Back.
+    // The ONLY close paths are the X click and this handler: Back is consumed (never forwarded, never
+    // falls through to finish the activity) while the sheet is still sliding in or already closing; only
+    // a settled, on-screen sheet closes on Back. A stray Back in the first frames can never close a
+    // preview that is not on screen (and the activity-level callback in MainActivity consumes it).
     BackHandler {
-        val settled = slide.value <= 0.02f
-        VideoPreviewDiag.event("BACK_SHEET", "closing=$closing slide=${"%.2f".format(slide.value)} settled=$settled")
-        if (!closing && settled) close("BACK")
+        if (!closing && slide.value <= 0.02f) close("BACK")
     }
     LaunchedEffect(Unit) {
-        VideoPreviewDiag.headerFirst()
         try {
             slide.animateTo(0f, tween(200, easing = FastOutSlowInEasing))
         } finally {
-            // A cancelled open must not leave the black window up: land the sheet immediately.
-            if (!closing && slide.value > 0.02f) {
-                slide.snapTo(0f)
-                VideoPreviewDiag.event("SLIDE_SNAP", "open animation was cancelled; sheet landed at 0")
-            }
+            // A cancelled open must land the sheet at its place instead of leaving it invisible.
+            if (!closing && slide.value > 0.02f) slide.snapTo(0f)
         }
-        // ROUND 14 (the owner's test of the cause): the header and X have now been on screen for the whole
-        // 200 ms open slide. Only now is the video player created. The log proves the order and the CI
-        // screen recording shows whether the preview still closes itself.
+        // ROUND 14 (kept in round 15): the header and X have been on screen for the whole 200 ms open
+        // slide. Only now is the video player created; the chat's hold is released at the same moment.
         withFrameNanos { }
         if (!closing) {
-            VideoPreviewDiag.playerMounting(sourceUri)
+            onOpened()
             mountPlayer = true
         }
-    }
-    // A 5-second heartbeat: proves in the diag log that the preview was still open five seconds in.
-    LaunchedEffect(item.id) {
-        delay(5000)
-        VideoPreviewDiag.event(
-            "STILL_OPEN_AT_5S",
-            "closing=$closing slide=${"%.2f".format(slide.value)} prepared=$prepared failed=$failed " +
-                "playing=$playing mounted=$mountPlayer"
-        )
     }
 
     val sheetTopPx = if (fullscreen) 0f else VIDEO_SHEET_TOP_PX
@@ -946,16 +918,7 @@ private fun VideoSheetPreview(
             // nothing fades its alpha, so the chat never shows through while the sheet slides.
             .background(Color.Black)
             // Taps never reach the chat behind (the buttons are children and take their own taps).
-            // ROUND 14: any tap that reaches the overlay itself (not a button) is logged with its position
-            // and the slide value — so "the same finger's tap landed on the overlay" can be ruled in/out.
-            .pointerInput(Unit) {
-                detectTapGestures { pos ->
-                    VideoPreviewDiag.event(
-                        "OVERLAY_TAP",
-                        "x=${pos.x.roundToInt()} y=${pos.y.roundToInt()} slide=${"%.2f".format(slide.value)}"
-                    )
-                }
-            }
+            .pointerInput(Unit) { detectTapGestures { } }
             .testTag("preview_overlay")
     ) {
         Box(
@@ -972,6 +935,7 @@ private fun VideoSheetPreview(
                     )
                 )
                 .background(PreviewPageFill)
+                .semantics { this[PreviewPlayerMountedKey] = mountPlayer }
                 .testTag("preview_video_page")
         ) {
             // ---- HEADER: sheet y 0..176 (screen 126..302) -------------------------------------
@@ -979,12 +943,7 @@ private fun VideoSheetPreview(
                 VideoSheetHeader(
                     item = item,
                     sheetTopPx = sheetTopPx,
-                    // ROUND 14: the X click is logged before close("X") so the diag file distinguishes it
-                    // from Back (which logs BACK_SHEET).
-                    onClose = {
-                        VideoPreviewDiag.event("X_CLICK", "the sheet's close X was tapped")
-                        close("X")
-                    },
+                    onClose = { close("X") },
                     onShare = { share() },
                 )
             }
@@ -999,21 +958,18 @@ private fun VideoSheetPreview(
                     .testTag("preview_video_area"),
                 contentAlignment = Alignment.Center,
             ) {
-                // ROUND 14 (owner's test of the cause): the sheet's header, X and footer are composed
-                // BEFORE this; the player (VideoView) is created only once `mountPlayer` turns true, one
-                // frame after the 200 ms open slide has finished. So if creating the player is what
-                // closes the preview, the header is already on screen and the CI recording shows it.
+                // ROUND 14 (kept in round 15): the sheet's header, X and footer are composed BEFORE
+                // this; the player (VideoView) is created only once `mountPlayer` turns true, one frame
+                // after the 200 ms open slide has finished.
                 if (mountPlayer) {
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),
                         factory = { ctx ->
-                            VideoPreviewDiag.playerCreated()
                             VideoView(ctx).apply {
                                 setOnPreparedListener { mp ->
                                     prepared = true
                                     failed = false
                                     if (mp.duration > 0) durationMs = mp.duration.toLong()
-                                    VideoPreviewDiag.playerPrepared(mp.duration.toLong())
                                     runCatching { this@apply.seekTo(0) }
                                     // ROUND 11 ITEM 4: OPEN PAUSED - do NOT start here. Only if the owner
                                     // already tapped the play button while the video was preparing do we
@@ -1023,15 +979,14 @@ private fun VideoSheetPreview(
                                 setOnCompletionListener {
                                     playing = false
                                     positionMs = if (durationMs > 0) durationMs else positionMs
-                                    VideoPreviewDiag.playerCompleted()
                                 }
-                                setOnErrorListener { _, what, extra ->
+                                setOnErrorListener { _, _, _ ->
                                     failed = true
                                     prepared = true
                                     playing = false
-                                    // ROUND 14: the player error is LOGGED (it is one of the causes the
-                                    // owner's debug box must name) and NEVER closes the preview.
-                                    VideoPreviewDiag.playerError(what, extra)
+                                    // A player error NEVER closes the preview: the sheet stays open with
+                                    // its header and says "Can't play this video" (or "Video no longer
+                                    // available" when the source is gone).
                                     true
                                 }
                             }
@@ -1053,22 +1008,19 @@ private fun VideoSheetPreview(
                                         context.contentResolver.openAssetFileDescriptor(ref, "r")?.use { true } ?: false
                                     }
                                 }.getOrDefault(false)
-                                VideoPreviewDiag.sourceCheck(target, readable)
                                 if (!readable) {
                                     sourceMissing = true
                                     failed = true
                                     prepared = false
                                     playing = false
-                                    VideoPreviewDiag.playerError(-1, -1)
                                 } else {
-                                    // ROUND 14: a setVideoURI that THROWS (e.g. SecurityException) used to
-                                    // be swallowed silently and left the spinner forever. Now the exception
-                                    // is recorded for the debug box and the sheet says "Can't play this video".
-                                    runCatching { vv.setVideoURI(target) }.onFailure { err ->
+                                    // ROUND 14 (kept): a setVideoURI that THROWS (e.g. SecurityException)
+                                    // used to be swallowed silently and left the spinner forever. Now the
+                                    // sheet says "Can't play this video" instead.
+                                    runCatching { vv.setVideoURI(target) }.onFailure { _ ->
                                         failed = true
                                         prepared = true
                                         playing = false
-                                        VideoPreviewDiag.playerError(-2, -2, err)
                                     }
                                 }
                             }

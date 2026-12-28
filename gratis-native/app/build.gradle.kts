@@ -24,15 +24,6 @@ android {
         versionCode = 1
         versionName = "0.1.0-phase0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-
-        // ROUND 14 (owner, 2026-12-28): the diagnostic build's commit hash and the switch that draws the
-        // on-screen debug box. The commit comes from the CI's own GITHUB_SHA (7 chars), "local" off CI;
-        // the debug box is OFF here and turned ON only in the release build type below, so the JVM tests
-        // (debug) and the normal debug app are unchanged.
-        val buildCommit = (System.getenv("GITHUB_SHA") ?: System.getenv("GRATIS_BUILD_COMMIT") ?: "local")
-            .trim().take(7).ifBlank { "local" }
-        buildConfigField("String", "BUILD_COMMIT", "\"" + buildCommit + "\"")
-        buildConfigField("boolean", "DIAG_BUILD", "false")
     }
 
     // ROUND 2 BUILD (owner, 2026-12-23): A RELEASE APK, debuggable=false, signed with ONE FIXED KEY kept
@@ -59,15 +50,10 @@ android {
             // otherwise with the debug key (and the report says so).
             isDebuggable = false
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
-            // ROUND 14 (owner, 2026-12-28): "REPRODUCE ON A CI EMULATOR WITH A RELEASE (MINIFIED) BUILD".
-            // Until this round the release build was NOT minified (isMinifyEnabled = false), so R8 was
-            // never exercised by the shipped APK. It is now ON for the release build; the debug build and
-            // all JVM tests are unchanged. proguard-rules.pro keeps the source file/line attributes so the
-            // diagnostic stack lines stay readable.
+            // ROUND 14 (owner, 2026-12-28): the release build is MINIFIED (R8); the round-14 and round-15
+            // APKs shipped this way. The debug build and all JVM tests are unchanged.
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // ROUND 14: THIS diagnostic release build draws the on-screen debug box.
-            buildConfigField("boolean", "DIAG_BUILD", "true")
         }
     }
 
