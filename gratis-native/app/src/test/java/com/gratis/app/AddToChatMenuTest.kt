@@ -633,12 +633,12 @@ class AddToChatMenuTest {
     // ---- ROUND 5 ITEM 7: ONE CLOSE PROGRESS, SEQUENTIAL PAGE SWAP ---------------------------------
 
     /**
-     * The owner's close for the tall add sheet: from rest (top 1263) the sheet slides fully off screen in
-     * 150 ms and the dim fades in the SAME frames, both read from one Animatable fraction. Nothing is left
-     * on the page after onDismiss fires.
+     * ROUND 18 ITEM 1 (owner, 2026-12-28): X and Back close the add sheet: 27, 82, 97, 100 % of the way
+     * down at 33 ms steps (132 ms); the dim is GONE by the second step (66 ms); the sheet only moves down
+     * and nothing is left on the page after onDismiss fires. Closing must not fire a picker.
      */
     @Test
-    fun theCloseFadesTheDimAndSlidesTheSheetFromOneProgress() {
+    fun theCloseFollowsTheOwnersCurveAndTheDimIsGoneByTheSecondStep() {
         clearPrefs()
         val h = Harness()
         render(h)
@@ -654,49 +654,39 @@ class AddToChatMenuTest {
         val frames = recordCloseFrames("add_menu_sheet", "add_menu_scrim") { h.dismissed }
         println("ADD-CLOSE frames=${frames.joinToString { "${it.ms}:${if (it.present) "%.1f/%.3f".format(it.top, it.alpha) else "gone"}#${it.dismissed}" }}")
 
-        val at80 = frames.first { it.ms == 80 }
-        assertTrue("at ~80 ms the sheet must still be composed", at80.present)
-        assertTrue("at ~80 ms the sheet must still be partly visible (top ${at80.top})", at80.top < 2396f)
-        assertTrue("at ~80 ms the sheet top must have moved down from $restTop (was ${at80.top})", at80.top > restTop + 20f)
-        assertTrue("at ~80 ms the scrim must still be > 0 (was ${at80.alpha})", at80.alpha > 0.05f)
-        assertTrue("at ~80 ms the scrim must be lighter than at rest (was ${at80.alpha})", at80.alpha < restAlpha - 0.05f)
+        fun downAt(ms: Int): Float {
+            val f = frames.first { it.ms == ms }
+            return (f.top - restTop) / (2400f - restTop)
+        }
+        // The click's effect lands on the first 16 ms frame: the 33 ms steps show at 48, 80, 112, 144.
+        val d48 = downAt(48)
+        assertTrue("at ~48 ms (step 1) the sheet is about 27 % of the way down (was ${"%.3f".format(d48)})", d48 in 0.10f..0.45f)
+        val d80 = downAt(80)
+        assertTrue("at ~80 ms (step 2) the sheet is about 82 % down (was ${"%.3f".format(d80)})", d80 in 0.62f..0.96f)
+        val d112 = downAt(112)
+        assertTrue("at ~112 ms (step 3) the sheet is about 97 % down (was ${"%.3f".format(d112)})", d112 >= 0.88f)
+        val d144 = downAt(144)
+        assertTrue("by ~144 ms (step 4) the sheet is at the bottom (down ${"%.3f".format(d144)})", d144 >= 0.985f)
 
-        // THE OWNER'S RATIO: one progress drives both.
-        val dimProgress = at80.alpha / SHEET_SCRIM_ALPHA
-        val slideProgress = (2400f - at80.top) / (2400f - restTop)
-        assertEquals(
-            "the dim and the sheet must move together at ~80 ms (dim progress $dimProgress, slide progress $slideProgress)",
-            slideProgress,
-            dimProgress,
-            0.03f,
-        )
-
-        val present = frames.filter { it.present }
-        val moving = present.filter { it.top > restTop + 0.5f }
-        assertTrue("the close must produce moving frames (got ${moving.size})", moving.size >= 5)
-        for (i in 1 until moving.size) {
+        // The dim is still visible at the first step and ZERO from the second step on.
+        val a48 = frames.first { it.ms == 48 }.alpha
+        assertTrue("at ~48 ms (step 1) the dim is still visible (was $a48)", a48 > 0.15f)
+        for (f in frames.filter { it.present && it.ms in 96..159 }) {
+            assertTrue("the dim must be gone by the second step (${f.ms} ms: alpha ${f.alpha})", f.alpha <= 0.01f)
+        }
+        // The sheet only moves down.
+        val present = frames.filter { it.present && it.dismissed == 0 }
+        for (i in 1 until present.size) {
             assertTrue(
-                "the sheet must only move down (${moving[i - 1].ms} -> ${moving[i].ms}: ${moving[i - 1].top} -> ${moving[i].top})",
-                moving[i].top > moving[i - 1].top,
-            )
-            assertTrue(
-                "the scrim must strictly decrease in the same frames (${moving[i - 1].ms} -> ${moving[i].ms}: ${moving[i - 1].alpha} -> ${moving[i].alpha})",
-                moving[i].alpha < moving[i - 1].alpha,
-            )
-            assertEquals(
-                "dim/slide ratio at ${moving[i].ms} ms",
-                (2400f - moving[i].top) / (2400f - restTop),
-                moving[i].alpha / SHEET_SCRIM_ALPHA,
-                0.03f,
+                "the sheet must only move down (${present[i - 1].ms} -> ${present[i].ms}: ${present[i - 1].top} -> ${present[i].top})",
+                present[i].top >= present[i - 1].top - 0.5f,
             )
         }
-
         val firstGone = frames.first { !it.present }
         assertEquals("onDismiss must fire on the frame the overlay disappears", 1, firstGone.dismissed)
-        assertTrue("the overlay must be removed at about 150 ms (gone at ${firstGone.ms} ms)", firstGone.ms in 144..224)
-        val lastPresent = present.last()
-        assertTrue("the last composed close frame must be at/below the screen bottom (top ${lastPresent.top})", lastPresent.top >= 2398f)
-        assertTrue("the scrim must be ~0 on the last composed close frame (alpha ${lastPresent.alpha})", lastPresent.alpha <= 0.02f)
+        assertTrue("the overlay must be removed at about 132 ms (gone at ${firstGone.ms} ms)", firstGone.ms in 128..200)
+        val lastPresent = frames.last { it.present }
+        assertTrue("the last composed close frame must be at the screen bottom (top ${lastPresent.top})", lastPresent.top >= 2396f)
         for (f in frames.filter { it.ms >= firstGone.ms }) {
             assertTrue("no sheet may be drawn after the overlay was removed (${f.ms} ms)", !f.present)
             assertEquals("onDismiss must fire exactly once (${f.ms} ms)", 1, f.dismissed)

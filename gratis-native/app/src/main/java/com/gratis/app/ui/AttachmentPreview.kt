@@ -1437,7 +1437,9 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
         targetTopPx = FILE_SHEET_TOP_PX,
         snapRestTopPx = FILE_SHEET_TOP_PX,
         snapFullTopPx = FILE_SHEET_TOP_PX,
-        dragEnabled = false,
+        // ROUND 18 ITEM 1: the file preview is draggable like every other sheet (drag down at the top of
+        // the markdown moves the whole sheet 1:1; X/Back close with the owner's curve).
+        dragEnabled = true,
         pageKey = item.id,
         onBack = { false },
         onDismiss = onDismiss,

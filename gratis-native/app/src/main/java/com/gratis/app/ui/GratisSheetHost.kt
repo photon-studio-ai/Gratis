@@ -38,6 +38,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -45,7 +47,10 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -58,6 +63,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.SideEffect
@@ -79,8 +85,13 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsPropertyKey
@@ -90,6 +101,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -108,8 +120,44 @@ internal fun sheetDp(px: Float): Dp = composerDpFromPx(px).dp
 /** The scrim is 60 % black at rest and fades with the sheet's slide. */
 internal const val SHEET_SCRIM_ALPHA = 0.6f
 
-/** X, outside tap, Back, swipe down, and picking a model all close in about 150 ms. */
-internal const val SHEET_CLOSE_MS = 150
+/**
+ * ROUND 18 ITEM 1 (owner, 2026-12-28): X and Back close: 27, 82, 97, 100 % of the way down at 33 ms
+ * steps (0, 33, 66, 99, 132 ms). The dim is GONE by the second step (66 ms) - it fades faster than the
+ * slide (sheetCloseDimFactor). The model pick's own 100 ms drop keeps its tween (see closeMotion).
+ */
+internal const val SHEET_CLOSE_MS = 132
+internal val SHEET_CLOSE_MS_TABLE = longArrayOf(0L, 33L, 66L, 99L, 132L)
+internal val SHEET_CLOSE_DOWN_P = floatArrayOf(0f, 0.27f, 0.82f, 0.97f, 1f)
+
+/** Progress of the close slide at [ms]: 0 = still at the start top, 1 = the sheet is at the screen bottom. */
+internal fun sheetCloseDownAt(ms: Long): Float {
+    if (ms <= SHEET_CLOSE_MS_TABLE[0]) return SHEET_CLOSE_DOWN_P[0]
+    val last = SHEET_CLOSE_MS_TABLE.lastIndex
+    if (ms >= SHEET_CLOSE_MS_TABLE[last]) return SHEET_CLOSE_DOWN_P[last]
+    for (i in 1..last) {
+        val t1 = SHEET_CLOSE_MS_TABLE[i]
+        if (ms <= t1) {
+            val t0 = SHEET_CLOSE_MS_TABLE[i - 1]
+            val f0 = SHEET_CLOSE_DOWN_P[i - 1]
+            val f1 = SHEET_CLOSE_DOWN_P[i]
+            return f0 + (f1 - f0) * (ms - t0).toFloat() / (t1 - t0).toFloat()
+        }
+    }
+    return SHEET_CLOSE_DOWN_P[last]
+}
+
+/**
+ * The dim during the close, as a factor of the alpha the close started from: 1 at 0 ms and 0 from the
+ * second step on (the sheet is 82 % down at 66 ms, and the dim is already gone there).
+ */
+internal fun sheetCloseDimFactor(down: Float): Float = (1f - down.coerceIn(0f, 1f) / 0.82f).coerceIn(0f, 1f)
+
+/** ROUND 18 ITEM 1: release rules. A release while moving up springs back to the top in ~130 ms. */
+internal const val SHEET_SPRING_MS = 130
+/** A downward flick faster than this (px/s) closes the sheet on release. */
+internal const val SHEET_FLICK_DOWN_VY = 600f
+/** An upward release faster than this (px/s) counts as "moving up". */
+internal const val SHEET_MOVING_UP_VY = 200f
 
 /** A page change (Effort, More models, Add to project) glides the sheet top for 200 ms. */
 internal const val SHEET_PAGE_MS = 200
@@ -326,6 +374,7 @@ internal class GratisSheetController(
  * @param onBack called by the system Back button; return true when the page handled it, false to close.
  * @param onDismiss called exactly once, after the close motion (or at once for a picker tile).
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun GratisSheetHost(
     sheetTag: String,
@@ -374,9 +423,13 @@ internal fun GratisSheetHost(
             // against. It glides with the page top so the dim stays at 60 % between pages; without this
             // the return from the shorter Effort page to the tall model page made the dim dip to 81 %.
             val scrimRef = remember { Animatable(restTop) }
-            // THE ONE CLOSE FRACTION. 1 = still at closeStartTop, 0 = the sheet's top is exactly screenH
-            // (fully below the screen). The slide and the dim are BOTH read from this one value.
+            // THE CLOSE FRACTION. 1 = still at closeStartTop, 0 = the sheet's top is exactly screenH
+            // (fully below the screen). Used by the model pick's own 100 ms drop (tween).
             val closeFraction = remember { Animatable(1f) }
+            // ROUND 18 ITEM 1: the owner's close curve (27, 82, 97, 100 % down at 33 ms steps) is driven
+            // by this 0..1 progress; the dim reads it too, with its faster fade (gone by the 2nd step).
+            val closeDown = remember { Animatable(0f) }
+            var closeUsesCurve by remember { mutableStateOf(true) }
             var closeStartTop by remember { mutableStateOf(initialTop) }
             var closeStartAlpha by remember { mutableStateOf(0f) }
             var dragging by remember { mutableStateOf(false) }
@@ -388,6 +441,12 @@ internal fun GratisSheetHost(
             var firstTarget by remember { mutableStateOf(true) }
             val scope = rememberCoroutineScope()
             val scrimInteraction = remember { MutableInteractionSource() }
+            // ROUND 18 ITEM 1: the touch slop in px. The scrollable's drag detector eats it before the
+            // first drag delta, so a pull-down that STARTS at the content's top adds it back on the
+            // first delta, keeping the sheet 1:1 with the finger from the touch-down point. When the
+            // gesture started by scrolling (the slop was already used to scroll), nothing is added.
+            val touchSlopPx = LocalViewConfiguration.current.touchSlop
+            var gestureSawScroll = false
 
             // DURING THE CLOSE both values come from closeFraction: the sheet's top is
             // sheetCloseTopAt(closeStartTop, screenH, f) and the scrim is closeStartAlpha * f. At rest
@@ -397,9 +456,15 @@ internal fun GratisSheetHost(
             val currentTop: Float
             val currentAlpha: Float
             if (closing) {
-                val f = closeFraction.value.coerceIn(0f, 1f)
-                currentTop = sheetCloseTopAt(closeStartTop, screenH, f)
-                currentAlpha = closeStartAlpha * f
+                if (closeUsesCurve) {
+                    val d = closeDown.value.coerceIn(0f, 1f)
+                    currentTop = closeStartTop + (screenH - closeStartTop) * d
+                    currentAlpha = closeStartAlpha * sheetCloseDimFactor(d)
+                } else {
+                    val f = closeFraction.value.coerceIn(0f, 1f)
+                    currentTop = sheetCloseTopAt(closeStartTop, screenH, f)
+                    currentAlpha = closeStartAlpha * f
+                }
             } else {
                 currentTop = if (dragging) dragTop else top.value
                 currentAlpha = sheetScrimAlphaAt(currentTop, scrimRef.value, screenH)
@@ -420,14 +485,30 @@ internal fun GratisSheetHost(
                 closing = true
                 closeStartTop = startTop
                 closeStartAlpha = startAlpha
+                // ROUND 18 ITEM 1: the default close (X, Back, outside tap, drag release) uses the
+                // owner's 27/82/97/100 curve; the model pick's 100 ms drop keeps its own tween.
+                closeUsesCurve = durationMs == SHEET_CLOSE_MS
                 scope.launch {
-                    closeFraction.snapTo(1f)
-                    closeFraction.animateTo(
-                        targetValue = 0f,
-                        animationSpec = tween(durationMillis = durationMs, easing = FastOutSlowInEasing)
-                    )
-                    // The one frame the fraction reaches 0 is the frame onDismiss fires: there is no
-                    // frame with a half-faded scrim after the slide, and no frame with a sheet after the
+                    if (closeUsesCurve) {
+                        closeDown.snapTo(0f)
+                        closeDown.animateTo(
+                            targetValue = 1f,
+                            animationSpec = keyframes {
+                                durationMillis = SHEET_CLOSE_MS
+                                for (i in SHEET_CLOSE_MS_TABLE.indices) {
+                                    SHEET_CLOSE_DOWN_P[i] at SHEET_CLOSE_MS_TABLE[i].toInt()
+                                }
+                            },
+                        )
+                    } else {
+                        closeFraction.snapTo(1f)
+                        closeFraction.animateTo(
+                            targetValue = 0f,
+                            animationSpec = tween(durationMillis = durationMs, easing = FastOutSlowInEasing)
+                        )
+                    }
+                    // The one frame the animation ends is the frame onDismiss fires: there is no frame
+                    // with a half-faded scrim after the slide, and no frame with a sheet after the
                     // overlay has been removed.
                     finishDismiss()
                 }
@@ -451,6 +532,106 @@ internal fun GratisSheetHost(
             fun snapTargetFor(topPx: Float, restDetent: Float, fullDetent: Float): Float {
                 val mid = (restDetent + fullDetent) / 2f
                 return if (topPx < mid) fullDetent else restDetent
+            }
+
+            // ---- ROUND 18 ITEM 1: ONE DRAG SESSION, SHARED BY THE SHEET'S OWN DRAG DETECTOR AND THE
+            // NESTED SCROLL CONNECTION (scrollable content: scroll to the top, keep pulling -> the
+            // sheet moves; drag back up -> the sheet lifts first, then the content scrolls).
+            val minTop = minOf(effTop(snapRestTopPx), effTop(snapFullTopPx))
+            val restDetent = effTop(snapRestTopPx)
+            val fullDetent = effTop(snapFullTopPx)
+
+            fun beginDragIfNeeded() {
+                if (!dragging && !closing && !dismissed) {
+                    dragging = true
+                    dragStartTop = top.value
+                    dragTop = top.value
+                    dragDown = 0f
+                }
+            }
+
+            /** Move the dragged sheet so its top is [newTop] (clamped); returns the delta actually applied. */
+            fun dragTo(newTop: Float): Float {
+                beginDragIfNeeded()
+                val before = dragTop
+                val next = newTop.coerceIn(minTop, screenH)
+                dragTop = next
+                dragDown = next - dragStartTop
+                return next - before
+            }
+
+            /**
+             * Release (velocityY > 0 = finger moving down, px/s):
+             *   moving up (velocityY <= -SHEET_MOVING_UP_VY) -> spring back to the top in ~130 ms;
+             *   flick down (velocityY >= SHEET_FLICK_DOWN_VY) -> close;
+             *   slow release and the sheet is past half of its travel (endTop > half) -> close;
+             *   anything else -> spring back to the top in ~130 ms.
+             */
+            fun finishDrag(velocityY: Float) {
+                if (!dragging) return
+                val endTop = dragTop
+                val endAlpha = sheetScrimAlphaAt(endTop, scrimRef.value, screenH)
+                val halfTop = restDetent + (screenH - restDetent) / 2f
+                val movingUp = velocityY <= -SHEET_MOVING_UP_VY
+                val flickDown = velocityY >= SHEET_FLICK_DOWN_VY
+                val close = !movingUp && (flickDown || endTop > halfTop)
+                gestureSawScroll = false
+                scope.launch {
+                    top.snapTo(endTop)
+                    dragging = false
+                    if (close) {
+                        closeMotion(endTop, endAlpha, SHEET_CLOSE_MS)
+                    } else if (!closing && !dismissed) {
+                        val snap = snapTargetFor(endTop, restDetent, fullDetent)
+                        top.animateTo(
+                            targetValue = snap,
+                            animationSpec = tween(durationMillis = SHEET_SPRING_MS, easing = FastOutSlowInEasing)
+                        )
+                    }
+                }
+            }
+
+            // ROUND 18 ITEM 1: the nested scroll connection for the scrollable content inside a sheet.
+            // Created per composition so it reads the current page's detents; the drag state it touches
+            // is remembered snapshot state (live across recompositions).
+            val nestedConnection = object : NestedScrollConnection {
+                override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                    if (closing || dismissed) return Offset.Zero
+                    if (available.y < 0f) gestureSawScroll = true
+                    // Dragging BACK UP while the sheet is pulled down lifts the sheet first.
+                    if (available.y < 0f && dragging && dragTop > restDetent) {
+                        val lift = minOf(-available.y, dragTop - restDetent)
+                        dragTo(dragTop - lift)
+                        return Offset(0f, -lift)
+                    }
+                    return Offset.Zero
+                }
+
+                override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                    if (closing || dismissed) return Offset.Zero
+                    // The content is at its top (it could not consume) and the finger pulls DOWN: the
+                    // WHOLE sheet follows the finger 1:1.
+                    if (available.y > 0f) {
+                        val starting = !dragging
+                        val base = if (dragging) dragTop else top.value
+                        // a pull-down that STARTS at the content's top lost the touch slop in the
+                        // scrollable: add it back. After a scroll (sawScroll) nothing is added.
+                        val slopBack = if (starting && !gestureSawScroll) touchSlopPx else 0f
+                        val applied = dragTo(base + available.y + slopBack)
+                        return Offset(0f, applied)
+                    }
+                    return Offset.Zero
+                }
+
+                override suspend fun onPreFling(available: Velocity): Velocity {
+                    if (dragging) {
+                        finishDrag(available.y)
+                        return available
+                    }
+                    return Velocity.Zero
+                }
+
+                override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity = Velocity.Zero
             }
 
             // OPEN (first composition) and PAGE GLIDES (target/pageKey changes). The first frame is
@@ -536,69 +717,46 @@ internal fun GratisSheetHost(
                     )
                     .background(SheetFill)
                     .semantics { this[SheetFillColorKey] = SHEET_FILL_ARGB }
+                    // ROUND 18 ITEM 1: scrollable content hands its leftover drag to the sheet.
+                    .nestedScroll(nestedConnection)
+                    // ROUND 18 ITEM 1: the sheet's own drag (header, gaps, non-scrollable content):
+                    // follows the finger 1:1 from the touch-down point (touch slop included), tracks the
+                    // velocity and applies the release rules (moving up springs back, flick down or a
+                    // slow release below half closes).
                     .pointerInput(dragEnabled, closing, dismissed, pageKey, screenH, sheetHeightPx) {
                         if (!dragEnabled || closing || dismissed) return@pointerInput
-                        val minTop = minOf(effTop(snapRestTopPx), effTop(snapFullTopPx))
-                        val restDetent = effTop(snapRestTopPx)
-                        val fullDetent = effTop(snapFullTopPx)
-                        detectVerticalDragGestures(
-                            onDragStart = {
-                                dragStartTop = top.value
-                                dragDown = 0f
-                                dragTop = top.value
-                                dragging = true
-                            },
-                            onVerticalDrag = { change, dragAmount ->
+                        val tracker = VelocityTracker()
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            tracker.resetTracking()
+                            tracker.addPosition(down.uptimeMillis, down.position)
+                            val slop = awaitVerticalTouchSlopOrCancellation(down.id) { change, _ ->
                                 change.consume()
-                                dragDown += dragAmount
-                                dragTop = (dragStartTop + dragDown).coerceIn(minTop, screenH)
-                            },
-                            onDragEnd = {
-                                val endTop = dragTop
-                                val movedDown = dragDown
-                                val snap = snapTargetFor(endTop, restDetent, fullDetent)
-                                val shouldClose = movedDown >= SHEET_DOWN_CLOSE_PX
-                                // The dim at the release point; the close fades from THIS value, so a close
-                                // that starts mid-drag does not jump the scrim.
-                                val endAlpha = sheetScrimAlphaAt(endTop, scrimRef.value, screenH)
-                                scope.launch {
-                                    top.snapTo(endTop)
-                                    dragging = false
-                                    if (shouldClose) {
-                                        closeMotion(endTop, endAlpha, SHEET_CLOSE_MS)
-                                    } else if (!closing && !dismissed) {
-                                        top.animateTo(
-                                            targetValue = snap,
-                                            animationSpec = tween(
-                                                durationMillis = SHEET_SNAP_MS,
-                                                easing = FastOutSlowInEasing
-                                            )
-                                        )
-                                    }
-                                }
-                            },
-                            onDragCancel = {
-                                val endTop = dragTop
-                                val snap = snapTargetFor(endTop, restDetent, fullDetent)
-                                scope.launch {
-                                    top.snapTo(endTop)
-                                    dragging = false
-                                    if (!closing && !dismissed) {
-                                        top.animateTo(
-                                            targetValue = snap,
-                                            animationSpec = tween(
-                                                durationMillis = SHEET_SNAP_MS,
-                                                easing = FastOutSlowInEasing
-                                            )
-                                        )
-                                    }
-                                }
                             }
-                        )
+                            if (slop == null) return@awaitEachGesture
+                            tracker.addPosition(slop.uptimeMillis, slop.position)
+                            beginDragIfNeeded()
+                            dragTo(dragStartTop + (slop.position.y - down.position.y))
+                            val endedWithUp = drag(slop.id) { change ->
+                                change.consume()
+                                tracker.addPosition(change.uptimeMillis, change.position)
+                                dragTo(dragStartTop + (change.position.y - down.position.y))
+                            }
+                            if (endedWithUp) {
+                                val v = tracker.calculateVelocity()
+                                finishDrag(v.y)
+                            } else {
+                                finishDrag(0f)
+                            }
+                        }
                     }
                     .testTag(sheetTag)
             ) {
-                content(controller)
+                // ROUND 18 ITEM 1: NO Android stretch effect on the content - overscroll is disabled for
+                // every scrollable inside a sheet (the sheet itself is what moves when pulled at the top).
+                CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
+                    content(controller)
+                }
             }
         }
     }

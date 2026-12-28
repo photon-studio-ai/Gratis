@@ -38,6 +38,8 @@ import com.gratis.app.ui.SHEET_SCRIM_ALPHA
 import com.gratis.app.ui.SheetFillColorKey
 import com.gratis.app.ui.SheetHeaderInkKey
 import com.gratis.app.ui.SheetScrimAlphaKey
+import com.gratis.app.ui.sheetCloseDimFactor
+import com.gratis.app.ui.sheetCloseDownAt
 import com.gratis.app.ui.sheetProgressAt
 import com.gratis.app.ui.sheetTopAt
 import com.gratis.app.ui.theme.GratisTheme
@@ -589,13 +591,23 @@ class ModelMenuSheetTest {
     // ---- ROUND 5 ITEM 7: ONE CLOSE PROGRESS, SEQUENTIAL PAGE SWAP ---------------------------------
 
     /**
-     * The owner's close: the sheet slides fully off screen in 150 ms and the dim fades in the SAME frames.
-     * One Animatable fraction (1 -> 0) drives both: sheetTop = screenH - (screenH - restTop) * f and
-     * scrimAlpha = 0.6 * f. The dim is still > 0 while the sheet is partly visible, the overlay is
-     * removed on the frame the fraction reaches 0, and there is no frame after it with a sheet or a dim.
+     * ROUND 18 ITEM 1 (owner, 2026-12-28): X AND BACK CLOSE. The sheet goes 27, 82, 97, 100 % of the way
+     * down at 33 ms steps (132 ms), and the DIM IS GONE BY THE SECOND STEP (66 ms). The sheet only moves
+     * down, the overlay is removed on the frame the animation ends, and nothing is drawn after it.
      */
     @Test
-    fun theCloseFadesTheDimAndSlidesTheSheetFromOneProgress() {
+    fun theCloseFollowsTheOwnersCurveAndTheDimIsGoneByTheSecondStep() {
+        // The owner's table, tested exactly: 27, 82, 97, 100 % down at 33, 66, 99, 132 ms.
+        assertNear("close 0 ms", 0f, sheetCloseDownAt(0), 0.001f)
+        assertNear("close 33 ms", 0.27f, sheetCloseDownAt(33), 0.001f)
+        assertNear("close 66 ms", 0.82f, sheetCloseDownAt(66), 0.001f)
+        assertNear("close 99 ms", 0.97f, sheetCloseDownAt(99), 0.001f)
+        assertNear("close 132 ms", 1f, sheetCloseDownAt(132), 0.001f)
+        assertNear("dim at 0 ms", 1f, sheetCloseDimFactor(0f), 0.001f)
+        assertNear("dim at the first step (33 ms) still there", 1f - 0.27f / 0.82f, sheetCloseDimFactor(0.27f), 0.01f)
+        assertNear("dim GONE at the second step (66 ms)", 0f, sheetCloseDimFactor(0.82f), 0.001f)
+        assertNear("dim gone after the second step", 0f, sheetCloseDimFactor(1f), 0.001f)
+
         clearPrefs()
         val preferences = NativePreferences(ApplicationProvider.getApplicationContext())
         var dismissed = 0
@@ -612,57 +624,202 @@ class ModelMenuSheetTest {
         val frames = recordCloseFrames("model_menu_sheet", "model_menu_scrim") { dismissed }
         println("MODEL-CLOSE frames=${frames.joinToString { "${it.ms}:${if (it.present) "%.1f/%.3f".format(it.top, it.alpha) else "gone"}#${it.dismissed}" }}")
 
-        // ~80 ms: the sheet has moved down, is still partly on screen, and the dim is > 0 but lighter.
-        val at80 = frames.first { it.ms == 80 }
-        assertTrue("at ~80 ms the sheet must still be composed", at80.present)
-        assertTrue("at ~80 ms the sheet must still be partly visible (top ${at80.top})", at80.top < 2396f)
-        assertTrue("at ~80 ms the sheet top must have moved down from $restTop (was ${at80.top})", at80.top > restTop + 20f)
-        assertTrue("at ~80 ms the scrim must still be > 0 (was ${at80.alpha})", at80.alpha > 0.05f)
-        assertTrue("at ~80 ms the scrim must be lighter than at rest (was ${at80.alpha})", at80.alpha < restAlpha - 0.05f)
-
-        // THE OWNER'S RATIO: the dim and the slide were read from the same progress value.
-        val dimProgress = at80.alpha / SHEET_SCRIM_ALPHA
-        val slideProgress = (2400f - at80.top) / (2400f - restTop)
-        assertEquals(
-            "the dim and the sheet must move together at ~80 ms (dim progress $dimProgress, slide progress $slideProgress)",
-            slideProgress,
-            dimProgress,
-            0.03f,
-        )
-
-        // Every moving frame: the sheet only goes down and the dim only gets lighter, in the same frames.
-        val present = frames.filter { it.present }
-        // Frames after the dismissal fires (overlay already removed) are not part of the slide.
-        val moving = present.filter { it.dismissed == 0 && it.top > restTop + 0.5f }
-        assertTrue("the close must produce moving frames (got ${moving.size})", moving.size >= 5)
-        for (i in 1 until moving.size) {
-            assertTrue(
-                "the sheet must only move down (${moving[i - 1].ms} -> ${moving[i].ms}: ${moving[i - 1].top} -> ${moving[i].top})",
-                moving[i].top > moving[i - 1].top,
-            )
-            assertTrue(
-                "the scrim must strictly decrease in the same frames (${moving[i - 1].ms} -> ${moving[i].ms}: ${moving[i - 1].alpha} -> ${moving[i].alpha})",
-                moving[i].alpha < moving[i - 1].alpha,
-            )
-            assertEquals(
-                "dim/slide ratio at ${moving[i].ms} ms",
-                (2400f - moving[i].top) / (2400f - restTop),
-                moving[i].alpha / SHEET_SCRIM_ALPHA,
-                0.03f,
-            )
+        fun downAt(ms: Int): Float {
+            val f = frames.first { it.ms == ms }
+            return (f.top - restTop) / (2400f - restTop)
         }
 
-        // The overlay is removed on the exact frame the animation ends, with no leftover sheet.
+        // The click's effect lands on the first 16 ms frame, so the animation's 33 ms steps show at the
+        // recorded frames 48 (step 1), 80 (step 2), 112 (step 3) and 144 (step 4).
+        val d48 = downAt(48)
+        assertTrue("at ~48 ms (step 1) the sheet is about 27 % of the way down (was ${"%.3f".format(d48)})", d48 in 0.16f..0.42f)
+        val d80 = downAt(80)
+        assertTrue("at ~80 ms (step 2) the sheet is about 82 % of the way down (was ${"%.3f".format(d80)})", d80 in 0.66f..0.94f)
+        val d112 = downAt(112)
+        assertTrue("at ~112 ms (step 3) the sheet is about 97 % of the way down (was ${"%.3f".format(d112)})", d112 >= 0.90f)
+        val d144 = downAt(144)
+        assertTrue("by ~144 ms (step 4) the sheet is at the bottom (down ${"%.3f".format(d144)})", d144 >= 0.99f)
+
+        // THE DIM IS GONE BY THE SECOND STEP: still visible at the first step, zero from the second.
+        val a48 = frames.first { it.ms == 48 }.alpha
+        assertTrue("at ~48 ms (step 1) the dim is still visible (was $a48)", a48 > 0.15f)
+        for (f in frames.filter { it.present && it.ms in 96..159 }) {
+            assertTrue("the dim must be gone by the second step (${f.ms} ms: alpha ${f.alpha})", f.alpha <= 0.01f)
+        }
+        // The sheet only moves down, and never past the screen bottom.
+        val present = frames.filter { it.present && it.dismissed == 0 }
+        for (i in 1 until present.size) {
+            assertTrue(
+                "the sheet must only move down (${present[i - 1].ms} -> ${present[i].ms}: ${present[i - 1].top} -> ${present[i].top})",
+                present[i].top >= present[i - 1].top - 0.5f,
+            )
+        }
+        // The overlay is removed on the frame the animation ends (132 ms), and nothing is drawn after.
         val firstGone = frames.first { !it.present }
         assertEquals("onDismiss must fire on the frame the overlay disappears", 1, firstGone.dismissed)
-        assertTrue("the overlay must be removed at about 150 ms (gone at ${firstGone.ms} ms)", firstGone.ms in 144..224)
-        val lastPresent = present.last()
-        assertTrue("the last composed close frame must be at/below the screen bottom (top ${lastPresent.top})", lastPresent.top >= 2398f)
-        assertTrue("the scrim must be ~0 on the last composed close frame (alpha ${lastPresent.alpha})", lastPresent.alpha <= 0.02f)
+        assertTrue("the overlay must be removed at about 132 ms (gone at ${firstGone.ms} ms)", firstGone.ms in 128..200)
+        val lastPresent = frames.last { it.present }
+        assertTrue("the last composed close frame must be at the screen bottom (top ${lastPresent.top})", lastPresent.top >= 2396f)
         for (f in frames.filter { it.ms >= firstGone.ms }) {
             assertTrue("no sheet may be drawn after the overlay was removed (${f.ms} ms)", !f.present)
             assertEquals("onDismiss must fire exactly once (${f.ms} ms)", 1, f.dismissed)
         }
+    }
+
+    // ---- ROUND 18 ITEM 1: THE DRAG (1:1, release rules, scroll then drag) ---------------------------
+
+    /**
+     * Dragging down ANYWHERE on the sheet moves the WHOLE sheet with the finger, 1:1 (touch slop
+     * included), and the dim fades with its position. Releasing (slow release above half) springs
+     * back to the top in ~130 ms, not a close.
+     */
+    @Test
+    fun draggingDownMovesTheWholeSheetOneToOneWithTheFingerAndTheDimFadesWithIt() {
+        clearPrefs()
+        val preferences = NativePreferences(ApplicationProvider.getApplicationContext())
+        var dismissed = 0
+        render(preferences, onDismiss = { dismissed++ })
+        compose.waitForIdle()
+        val restAlpha = scrimAlpha("model_menu_scrim")
+        assertNear("resting top", 964f, boundsPx("model_menu_sheet").top, 3f)
+
+        // A SLOW drag down on the HEADER (not a scrollable part): 4 x 50 px, 250 ms each (200 px/s).
+        // One continuous gesture: the pointer stays down at the end of the block.
+        compose.onNodeWithTag("model_menu_sheet", useUnmergedTree = true).performTouchInput {
+            down(Offset(centerX, 80f))
+            repeat(4) { moveBy(Offset(0f, 50f), delayMillis = 250) }
+        }
+        compose.waitForIdle()
+        assertNear("after 200 px down the sheet top is 964 + 200", 1164f, boundsPx("model_menu_sheet").top, 4f)
+        val alpha200 = scrimAlpha("model_menu_scrim")
+        assertTrue("the dim must fade with the sheet's position (was $alpha200)", alpha200 < restAlpha - 0.01f)
+        assertNear(
+            "the dim is read from the sheet's own position",
+            SHEET_SCRIM_ALPHA * (2400f - 1164f) / (2400f - 964f),
+            alpha200,
+            0.01f,
+        )
+        assertEquals("a drag must not dismiss", 0, dismissed)
+
+        // Release: a slow release above half -> spring back to the top in ~130 ms.
+        compose.mainClock.autoAdvance = false
+        compose.waitForIdle()
+        compose.onNodeWithTag("model_menu_sheet", useUnmergedTree = true).performTouchInput { cancel() }
+        compose.mainClock.advanceTimeBy(16)
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(48)
+        compose.waitForIdle()
+        val midTop = boundsPx("model_menu_sheet").top
+        assertTrue("the spring back is in progress at ~64 ms (top $midTop)", midTop > 964f + 5f && midTop < 1164f - 5f)
+        compose.mainClock.advanceTimeBy(140)
+        compose.waitForIdle()
+        assertNear("the sheet springs back to the top", 964f, boundsPx("model_menu_sheet").top, 4f)
+        assertNear("the dim is back at 60 %", SHEET_SCRIM_ALPHA, scrimAlpha("model_menu_scrim"), 0.01f)
+        assertEquals("a spring back must not dismiss", 0, dismissed)
+        compose.mainClock.autoAdvance = true
+    }
+
+    /** A slow release below half of the travel CLOSES the sheet. */
+    @Test
+    fun aSlowReleaseBelowHalfClosesTheSheet() {
+        clearPrefs()
+        val preferences = NativePreferences(ApplicationProvider.getApplicationContext())
+        var dismissed = 0
+        render(preferences, onDismiss = { dismissed++ })
+        compose.waitForIdle()
+        // 800 px down in 40 slow moves of 20 px / 50 ms (400 px/s): slow (not a flick), and 800 px is
+        // past half of the 1436 px travel (718 px) -> close.
+        compose.onNodeWithTag("model_menu_sheet", useUnmergedTree = true).performTouchInput {
+            down(Offset(centerX, 100f))
+            repeat(40) { moveBy(Offset(0f, 20f), delayMillis = 50) }
+            up()
+        }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
+        assertEquals("a slow release below half closes the sheet", 1, dismissed)
+        assertAbsent("model_menu_sheet")
+    }
+
+    /**
+     * ONE CONTINUOUS GESTURE on the scrollable list: drag up to scroll the list to its end, then drag
+     * down. The list scrolls back to its top FIRST, and only when it is at the top does the sheet start
+     * moving with the finger - in the same gesture (the sheet ends 195 px down = the leftovers of the
+     * last two moves after the list reached its top).
+     */
+    @Test
+    fun scrollThenPullMovesTheSheetOnlyAfterTheListIsBackAtItsTop() {
+        clearPrefs()
+        val preferences = NativePreferences(ApplicationProvider.getApplicationContext())
+        var dismissed = 0
+        render(preferences, onDismiss = { dismissed++ })
+        compose.waitForIdle()
+        val restTop = boundsPx("model_menu_sheet").top
+        assertNear("resting top", 964f, restTop, 3f)
+
+        compose.onNodeWithTag("model_menu_main_page", useUnmergedTree = true).performTouchInput {
+            down(Offset(540f, 800f))
+            // scroll the list to its end: content 1341 px in a 1246 px viewport = 95 px of scroll
+            repeat(10) { moveBy(Offset(0f, -50f), delayMillis = 100) }
+            // drag down 40 px: that only scrolls the list back up (95 -> 55); the sheet does not move
+            moveBy(Offset(0f, 40f), delayMillis = 200)
+            // drag down 150 px: 55 px scrolls the list to its top, the remaining 95 px move the sheet 1:1
+            moveBy(Offset(0f, 150f), delayMillis = 300)
+            // drag down 100 px more: the sheet moves 1:1 again -> 195 px in total
+            moveBy(Offset(0f, 100f), delayMillis = 300)
+        }
+        compose.waitForIdle()
+        assertNear(
+            "after the list is back at its top the sheet follows the finger 1:1 (195 px)",
+            restTop + 195f, boundsPx("model_menu_sheet").top, 14f
+        )
+        assertEquals("pulling the sheet must not close it", 0, dismissed)
+
+        // Releasing slowly above half springs the sheet back to the top, not a close.
+        compose.onNodeWithTag("model_menu_main_page", useUnmergedTree = true).performTouchInput { cancel() }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(160)
+        compose.waitForIdle()
+        assertNear("the sheet springs back to the top", restTop, boundsPx("model_menu_sheet").top, 4f)
+        assertEquals("no close from that gesture", 0, dismissed)
+    }
+
+    /**
+     * Dragging back UP while the sheet is pulled down lifts the sheet FIRST and only then scrolls the
+     * list - the reverse of the pull-down rule, in ONE gesture. Pull down 100 px (the sheet follows 1:1
+     * from the touch-down point), then drag up 150 px: the first 100 px lift the sheet back to its top
+     * and only the remaining 50 px scroll the list. (If the list scrolled first, the sheet would stay
+     * lifted and the list would take all 95 px of its scroll range.)
+     */
+    @Test
+    fun draggingBackUpLiftsTheSheetFirstThenScrollsTheList() {
+        clearPrefs()
+        val preferences = NativePreferences(ApplicationProvider.getApplicationContext())
+        var dismissed = 0
+        render(preferences, onDismiss = { dismissed++ })
+        compose.waitForIdle()
+        val restTop = boundsPx("model_menu_sheet").top
+        val effortBefore = boundsPx("model_menu_effort_row").top
+
+        compose.onNodeWithTag("model_menu_main_page", useUnmergedTree = true).performTouchInput {
+            down(Offset(540f, 500f))
+            // pull the sheet down 100 px from the list's top (1:1 with the finger)
+            moveBy(Offset(0f, 100f), delayMillis = 300)
+            // drag back up 150 px: 100 px lift the sheet to its top, the remaining 50 px scroll the list
+            moveBy(Offset(0f, -150f), delayMillis = 300)
+            up()
+        }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(200)
+        compose.waitForIdle()
+        assertNear("the sheet is back at its top (the up drag lifted it first)", restTop, boundsPx("model_menu_sheet").top, 4f)
+        val effortAfter = boundsPx("model_menu_effort_row").top
+        val scrolled = effortBefore - effortAfter
+        assertTrue(
+            "only the leftover ~50 px of the up drag may scroll the list (effort row moved $scrolled px)",
+            scrolled in 30f..70f
+        )
+        assertEquals("no close from that gesture", 0, dismissed)
     }
 
     /**
