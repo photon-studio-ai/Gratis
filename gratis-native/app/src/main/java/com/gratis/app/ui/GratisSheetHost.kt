@@ -172,6 +172,8 @@ internal val SheetGlyphColorKey = SemanticsPropertyKey<Long>("GratisSheetGlyphCo
 internal val SheetSwitchTrackKey = SemanticsPropertyKey<Long>("GratisSheetSwitchTrack")
 /** ROUND 16 ITEM A: the visible ink size (px) of the header's X / back arrow; 0 = the shared glyph box. */
 internal val SheetHeaderInkKey = SemanticsPropertyKey<Float>("GratisSheetHeaderInkPx")
+/** ROUND 16 "Also": the current 0..1 sweep of a sheet row's left-to-right press highlight. */
+internal val SheetRowSweepKey = SemanticsPropertyKey<() -> Float>("GratisSheetRowSweep")
 
 // ---- THE OPEN CURVE, AS A PURE MAP AND AS THE KEYFRAMES BUILT FROM IT ------------------------------
 
@@ -812,15 +814,16 @@ internal fun Modifier.sheetRowTap(
         animationSpec = tween(durationMillis = if (pressed) 90 else 160),
         label = "sheet row press alpha",
     )
-    val p = sweepProgress.value
     return this
         .scale(scale)
         .alpha(contentAlpha)
-        .then(
-            if (p > 0f) Modifier.drawWithContent {
-                drawContent()
-                // The highlight band travels from the row's left edge (p=0) to its right edge (p=1);
-                // the band is 60 % of the width wide, so it enters from the left and leaves at the right.
+        .drawWithContent {
+            drawContent()
+            // The highlight band travels from the row's LEFT edge (p=0) to its RIGHT edge (p=1); the band
+            // is 60 % of the width wide, so it enters from the left and leaves at the right. The value is
+            // read in the draw pass, so the sweep never recomposes the row.
+            val p = sweepProgress.value
+            if (p > 0f) {
                 val w = size.width
                 val bandStart = (p * 1.6f - 0.6f) * w
                 val bandEnd = bandStart + 0.6f * w
@@ -837,8 +840,9 @@ internal fun Modifier.sheetRowTap(
                     ),
                     size = size,
                 )
-            } else Modifier
-        )
+            }
+        }
+        .semantics { this[SheetRowSweepKey] = { sweepProgress.value } }
         .clickable(
             interactionSource = interaction,
             indication = null,

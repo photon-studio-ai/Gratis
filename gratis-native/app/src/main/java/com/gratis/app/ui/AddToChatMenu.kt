@@ -482,7 +482,7 @@ private fun AddTile(
             .height(sheetDp(ADD_TILE_H_PX))
             .clip(RoundedCornerShape(sheetDp(ADD_CARD_RADIUS_PX)))
             .background(SheetCard)
-            .gratisTap(onClick = onClick)
+            .sheetRowTap(onClick = onClick)
             .testTag(tag)
             .padding(top = sheetDp(43f)),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -523,7 +523,7 @@ private fun AddRow(
             .height(sheetDp(ADD_ROW_PX))
             .clip(RoundedCornerShape(sheetDp(ADD_CARD_RADIUS_PX)))
             .background(SheetCard)
-            .gratisTap(onClick = onClick)
+            .sheetRowTap(onClick = onClick)
             .padding(horizontal = sheetDp(ADD_ROW_SIDE_PAD_PX))
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
@@ -559,7 +559,7 @@ private fun ProjectRow(
             .height(sheetDp(ADD_PROJECT_ROW_PX))
             .clip(RoundedCornerShape(sheetDp(ADD_CARD_RADIUS_PX)))
             .background(SheetCard)
-            .gratisTap(onClick = onClick)
+            .sheetRowTap(onClick = onClick)
             .padding(horizontal = sheetDp(ADD_ROW_SIDE_PAD_PX))
             .testTag("add_menu_project_row"),
         verticalAlignment = Alignment.CenterVertically,
@@ -637,42 +637,6 @@ private fun RowPlate(glyph: SheetGlyph) {
     }
 }
 
-@Composable
-private fun ProjectChoiceRow(
-    label: String,
-    selected: Boolean,
-    tag: String,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(sheetDp(ADD_ROW_PX))
-            .clip(RoundedCornerShape(sheetDp(ADD_CARD_RADIUS_PX)))
-            .background(SheetCard)
-            .gratisTap(onClick = onClick)
-            .padding(horizontal = sheetDp(42f))
-            .testTag(tag),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            label,
-            modifier = Modifier.weight(1f),
-            color = if (selected) SheetBlue else SheetBodyInk,
-            fontFamily = InterTight,
-            fontWeight = FontWeight.Medium,
-            fontSize = 19.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (selected) SheetTick(tag = tag + "_tick")
-    }
-}
-
-/**
- * The Web search switch: the owner asked for a BLUE switch. Track 120 x 66 px, 52 px white thumb; ON
- * track #2977D5, OFF #373735; the thumb slides over 180 ms. The touch target is 48 dp (132 px) around it.
- */
 @Composable
 private fun AddSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     val thumbOffset by animateDpAsState(
