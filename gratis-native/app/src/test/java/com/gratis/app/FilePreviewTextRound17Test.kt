@@ -153,24 +153,27 @@ class FilePreviewRound17Test {
         assertTrue("the markdown body must be there", exists("preview_file_content_markdown"))
         // Every markdown element the owner lists has a text node whose LEFT edge is 67 px in:
         // heading, body, both bullets, both numbers, the table row.
-        val texts = listOf(
+        val texts46 = listOf(
             "Small heading",
             "The body paragraph has words",
-            "first bullet",
-            "second bullet",
-            "first number",
-            "second number",
             "| a | b |",
         )
-        for (t in texts) {
+        // ROUND 18 ITEM 3: the side padding is 46 px (it was 67 in round 17).
+        for (t in texts46) {
             val b = textBounds(t, substring = true)
-            assertEquals("left edge of \"$t\" must be 67 px in", 67f, b.left, 2.5f)
+            assertEquals("left edge of \"$t\" must be 46 px in", 46f, b.left, 2.5f)
             assertTrue("\"$t\" must not run past the right edge (right ${b.right})", b.right <= 1080f - 40f)
         }
-        // The code line lives inside the code card (12 dp card padding): it is also at least 67 px in.
+        // ROUND 18 ITEM 3: the list text sits at x=103 (bullet dot at x=78, text 57 px in from the 46 px margin).
+        for (t in listOf("first bullet", "second bullet", "first number", "second number")) {
+            val b = textBounds(t, substring = true)
+            assertEquals("left edge of \"$t\" must be 103 px in", 46f + 57f, b.left, 2.5f)
+            assertTrue("\"$t\" must not run past the right edge (right ${b.right})", b.right <= 1080f - 40f)
+        }
+        // The code line lives inside the code card (12 dp card padding): it is also at least 46 px in.
         val codeLine = textBounds("val total = 42", substring = true)
-        assertTrue("the code line must be at least 67 px in (left ${codeLine.left})", codeLine.left >= 67f)
-        assertTrue("the code line must end before the right padding (right ${codeLine.right})", codeLine.right <= 1080f - 67f + 1f)
+        assertTrue("the code line must be at least 46 px in (left ${codeLine.left})", codeLine.left >= 46f)
+        assertTrue("the code line must end before the right padding (right ${codeLine.right})", codeLine.right <= 1080f - 46f + 1f)
 
         // The pixels prove the ink is the SAME LIGHT COLOUR as chat replies (dark theme onBackground
         // #FAF8F7); before the fix the body area had ZERO light pixels (black on the dark sheet).
@@ -206,12 +209,12 @@ class FilePreviewRound17Test {
                 }
             }
         }
-        assertTrue("no markdown ink may touch the left edge (leftmost light x $leftmost)", leftmost >= 26)
-        assertTrue("no markdown ink may cross the right padding (rightmost light x $maxInk)", maxInk <= 1015)
-        assertTrue("the wrapped body must use the text column up to the right padding (rightmost light x $maxInk)", maxInk >= 880)
+        assertTrue("no markdown ink may touch the left edge (leftmost light x $leftmost)", leftmost >= 42)
+        assertTrue("no markdown ink may cross the right padding (rightmost light x $maxInk)", maxInk <= 1080f - 46f + 2f)
+        assertTrue("the wrapped body must use the text column up to the right padding (rightmost light x $maxInk)", maxInk >= 930)
 
         // The Code view (raw text) is the same light ink too, and its first glyph starts 67 px in.
-        compose.onNodeWithTag("preview_toggle_code", useUnmergedTree = true).performClick()
+        compose.onNodeWithTag("preview_code_toggle", useUnmergedTree = true).performClick()
         compose.waitForIdle()
         val code = boundsPx("preview_file_content")
         val shot2 = capture()
@@ -227,6 +230,6 @@ class FilePreviewRound17Test {
                 }
             }
         }
-        assertTrue("the code text must start 67 px in (leftmost light x $codeLeft)", codeLeft in 64..72)
+        assertTrue("the code text must start 46 px in (leftmost light x $codeLeft)", codeLeft in 43..50)
     }
 }

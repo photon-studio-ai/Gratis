@@ -271,8 +271,8 @@ class AttachmentPreviewTest {
         compose.onNodeWithTag("preview_file_content_markdown", useUnmergedTree = true).assertExists()
         compose.onNodeWithText("hello from notes", useUnmergedTree = true).assertExists()
         assertTrue("X must be shown", exists("preview_close"))
-        assertTrue("code toggle must be shown for a text file", exists("preview_toggle_code"))
-        assertTrue("rendered toggle must be shown for a text file", exists("preview_toggle_rendered"))
+        // ROUND 18 ITEM 3: the Code Render pill is one </> icon (preview_code_toggle) at 843, 235.
+        assertTrue("the </> code toggle must be shown for a text file", exists("preview_code_toggle"))
         assertTrue("copy must be shown for a text file", exists("preview_copy"))
         // ROUND 17 ITEM 3: the Download button is gone (the reference has none) and the sheet covers to
         // the bottom of the screen.
@@ -280,13 +280,18 @@ class AttachmentPreviewTest {
         assertTrue("the bottom fade must be there", exists("preview_file_fade"))
         assertNear("file sheet bottom reaches the screen bottom", 2400f, boundsPx("preview_file_page").bottom, 1f)
         // Switch to Code: the raw text is shown in the code view.
-        compose.onNodeWithTag("preview_toggle_code", useUnmergedTree = true).performClick()
+        compose.onNodeWithTag("preview_code_toggle", useUnmergedTree = true).performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("preview_file_content", useUnmergedTree = true).assertExists()
         compose.onNodeWithText("hello from notes", useUnmergedTree = true).assertExists()
-        // The name is centred on the header (X at 105, controls at the right).
+        // ROUND 18 ITEM 3: the name is centred in the space between the X and the </> icon.
         val name = boundsPx("preview_name")
-        assertNear("file name centre x", (180f + 760f) / 2f, name.center.x, 3f)
+        assertNear("file name centre x", (180f + 800f) / 2f, name.center.x, 3f)
+        // The code toggle is the </> icon with its centre at (843, 235) and the copy at (980, 235).
+        assertNear("</> icon centre x", 843f, boundsPx("preview_code_toggle").center.x, 2f)
+        assertNear("</> icon centre y", 235f, boundsPx("preview_code_toggle").center.y, 2f)
+        assertNear("copy icon centre x", 980f, boundsPx("preview_copy").center.x, 2f)
+        assertNear("copy icon centre y", 235f, boundsPx("preview_copy").center.y, 2f)
 
         compose.onNodeWithTag("preview_close", useUnmergedTree = true).performClick()
         compose.waitForIdle()
@@ -311,8 +316,7 @@ class AttachmentPreviewTest {
         compose.onNodeWithText("PDF", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("preview_file_content", useUnmergedTree = true).assertDoesNotExist()
         // ROUND 16 ITEM C: only text files have the code/rendered toggle and copy.
-        assertTrue("a binary file must hide the code toggle", !exists("preview_toggle_code"))
-        assertTrue("a binary file must hide the rendered toggle", !exists("preview_toggle_rendered"))
+        assertTrue("a binary file must hide the </> code toggle", !exists("preview_code_toggle"))
         assertTrue("a binary file must hide copy", !exists("preview_copy"))
         // ROUND 17 ITEM 3: no Download button, and the sheet reaches the screen bottom.
         assertTrue("the file sheet must NOT have a Download button", !exists("preview_download"))

@@ -236,6 +236,8 @@ private const val IMAGE_PREVIEW_NAME_SIZE_SP = 16.128f
 private val PreviewPageFill = Color(0xFF181818)
 private val PreviewInk = Color(0xFFF0F0EE)
 private val PreviewMuted = Color(0xFFA5A5A0)
+/** ROUND 18 ITEM 3: true while the file preview shows the raw CODE view (the </> toggle). */
+internal val PreviewCodeModeKey = SemanticsPropertyKey<Boolean>("PreviewCodeMode")
 private val PreviewOrange = Color(0xFFDB6B4A)
 private val PreviewChip = Color(0xE6111111)
 private val PreviewTrackRest = Color(0xFF3A3A38)
@@ -1393,18 +1395,22 @@ private fun DrawScope.drawDownloadVector(tint: Color, glyphPx: Float) {
 private const val FILE_SHEET_TOP_PX = 132f
 private const val FILE_SHEET_H_PX = 2400f - FILE_SHEET_TOP_PX
 private const val FILE_HEADER_H_PX = 190f
-private const val FILE_HEADER_CENTRE_PX = 104f
+// ROUND 18 ITEM 3 (owner, 2026-12-28): the header row's centre is (105, 235) on the screen = 103 below
+// the sheet top (132). The X, the </> code icon (centre 843) and the copy icon (centre 980) all sit on
+// that one centre line; the file name is centred between the X and the code icon.
+private const val FILE_HEADER_CENTRE_PX = 103f
 private const val FILE_X_INK_PX = 45f
 private const val FILE_TITLE_LEFT_PX = 180f
-private const val FILE_TITLE_RIGHT_PX = 760f
-private const val FILE_TOGGLE_LEFT_PX = 766f
-private const val FILE_TOGGLE_W_PX = 220f
-private const val FILE_TOGGLE_H_PX = 62f
-private const val FILE_COPY_LEFT_PX = 992f
-private const val FILE_COPY_SIZE_PX = 66f
+private const val FILE_TITLE_RIGHT_PX = 800f
+private const val FILE_CODE_CENTRE_X_PX = 843f
+private const val FILE_CODE_INK_W_PX = 53f
+private const val FILE_CODE_INK_H_PX = 38f
+private const val FILE_COPY_CENTRE_X_PX = 980f
+private const val FILE_COPY_INK_PX = 48f
+private const val FILE_ICON_TOUCH_PX = 100f
 private const val FILE_FADE_H_PX = 140f
-// ROUND 17 ITEM 2 (owner, 2026-12-28): the text never touches the left edge: 67 px both sides.
-private const val FILE_TEXT_PAD_PX = 67f
+// ROUND 18 ITEM 3 (owner, 2026-12-28): side padding 46 px (replaces round 17's 67 px).
+private const val FILE_TEXT_PAD_PX = 46f
 
 /**
  * ROUND 16 ITEM C (owner, 2026-12-28): the file preview.
@@ -1484,6 +1490,8 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
                         .height(sheetDp(100f)),
                     contentAlignment = Alignment.Center,
                 ) {
+                    // ROUND 18 ITEM 3: the FULL file name WITH its extension, centred, on two lines,
+                    // and NO "..." (clipped at the box edge instead of ellipsized).
                     Text(
                         item.name,
                         color = PreviewInk,
@@ -1492,43 +1500,76 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
                         fontSize = 16.sp,
                         lineHeight = 20.sp,
                         maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                        overflow = TextOverflow.Clip,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.testTag("preview_name"),
                     )
                 }
                 if (isText) {
-                    // "Code | Rendered" toggle at the right.
-                    Row(
-                        Modifier
-                            .offset(x = sheetDp(FILE_TOGGLE_LEFT_PX), y = sheetDp(FILE_HEADER_CENTRE_PX - FILE_TOGGLE_H_PX / 2f))
-                            .width(sheetDp(FILE_TOGGLE_W_PX))
-                            .height(sheetDp(FILE_TOGGLE_H_PX))
-                            .clip(RoundedCornerShape(50))
-                            .background(Color(0xFF2A2A2A)),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        FileToggleSegment("Code", selected = !rendered, tag = "preview_toggle_code", modifier = Modifier.weight(0.9f)) {
-                            rendered = false
-                        }
-                        FileToggleSegment("Rendered", selected = rendered, tag = "preview_toggle_rendered", modifier = Modifier.weight(1.1f)) {
-                            rendered = true
-                        }
-                    }
-                    // Copy: our own two-sheet glyph, copies the text.
+                    // ROUND 18 ITEM 3: the "Code Render" pill is replaced by ONE </> icon: 53 x 38 px ink,
+                    // centre (843, 235); it toggles Rendered <-> Code (PreviewCodeModeKey publishes the
+                    // state for the tests).
                     Box(
                         Modifier
-                            .offset(x = sheetDp(FILE_COPY_LEFT_PX), y = sheetDp(FILE_HEADER_CENTRE_PX - FILE_COPY_SIZE_PX / 2f))
-                            .size(sheetDp(FILE_COPY_SIZE_PX))
+                            .offset(
+                                x = sheetDp(FILE_CODE_CENTRE_X_PX - FILE_ICON_TOUCH_PX / 2f),
+                                y = sheetDp(FILE_HEADER_CENTRE_PX - FILE_ICON_TOUCH_PX / 2f),
+                            )
+                            .size(sheetDp(FILE_ICON_TOUCH_PX))
+                            .clip(CircleShape)
+                            .gratisTap(onClick = { rendered = !rendered })
+                            .semantics {
+                                contentDescription = "Code"
+                                this[PreviewCodeModeKey] = !rendered
+                            }
+                            .testTag("preview_code_toggle"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        androidx.compose.foundation.Canvas(
+                            Modifier.size(width = sheetDp(FILE_CODE_INK_W_PX), height = sheetDp(FILE_CODE_INK_H_PX))
+                        ) {
+                            // Our own </> glyph in a 53 x 38 px box: "<", "/", ">", 4 px stroke, round caps.
+                            val w = size.width
+                            val h = size.height
+                            val stroke = h * 0.105f
+                            val pen = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                            val ink = if (rendered) PreviewInk else Color(0xFF6CA9EE)
+                            val pad = stroke / 2f
+                            // "<"
+                            val p1 = Path().apply {
+                                moveTo(w * 0.26f, h * 0.12f)
+                                lineTo(pad + w * 0.02f, h * 0.5f)
+                                lineTo(w * 0.26f, h * 0.88f)
+                            }
+                            drawPath(p1, ink, style = pen)
+                            // "/"
+                            drawLine(ink, Offset(w * 0.56f, h * 0.06f), Offset(w * 0.44f, h * 0.94f), strokeWidth = stroke, cap = StrokeCap.Round)
+                            // ">"
+                            val p2 = Path().apply {
+                                moveTo(w * 0.74f, h * 0.12f)
+                                lineTo(w - pad - w * 0.02f, h * 0.5f)
+                                lineTo(w * 0.74f, h * 0.88f)
+                            }
+                            drawPath(p2, ink, style = pen)
+                        }
+                    }
+                    // Copy: our own two-sheet glyph, 48 px ink, centre (980, 235), copies the text.
+                    Box(
+                        Modifier
+                            .offset(
+                                x = sheetDp(FILE_COPY_CENTRE_X_PX - FILE_ICON_TOUCH_PX / 2f),
+                                y = sheetDp(FILE_HEADER_CENTRE_PX - FILE_ICON_TOUCH_PX / 2f),
+                            )
+                            .size(sheetDp(FILE_ICON_TOUCH_PX))
                             .clip(CircleShape)
                             .gratisTap(onClick = { clipboard.setText(AnnotatedString(text ?: "")) })
                             .semantics { contentDescription = "Copy" }
                             .testTag("preview_copy"),
                         contentAlignment = Alignment.Center,
                     ) {
-                        androidx.compose.foundation.Canvas(Modifier.size(sheetDp(34f))) {
+                        androidx.compose.foundation.Canvas(Modifier.size(sheetDp(FILE_COPY_INK_PX))) {
                             val w = size.width
-                            val stroke = w * 0.09f
+                            val stroke = w * 0.085f
                             val pen = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
                             drawRoundRect(
                                 color = PreviewInk,
@@ -1573,7 +1614,11 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
                                     .padding(start = sheetDp(FILE_TEXT_PAD_PX), end = sheetDp(FILE_TEXT_PAD_PX), top = sheetDp(16f), bottom = sheetDp(FILE_FADE_H_PX))
                                     .testTag("preview_file_content_markdown")
                             ) {
-                                MarkdownContent(text ?: "")
+                                // ROUND 18 ITEM 3: the preview's own markdown style (weight 400 body with a
+                                // 66 px line height, big white headings with 110 px above, 18 px bullets at
+                                // x=78 / text at x=103, inline code as monospace light blue on a rounded
+                                // dark grey chip). The chat's MarkdownContent is untouched.
+                                FilePreviewMarkdown(text ?: "")
                             }
                         } else {
                             Text(

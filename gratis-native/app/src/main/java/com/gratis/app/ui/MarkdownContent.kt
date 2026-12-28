@@ -2,6 +2,7 @@ package com.gratis.app.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
@@ -24,6 +27,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.res.painterResource
 import com.gratis.app.ui.theme.GratisPalette
 import androidx.compose.ui.text.AnnotatedString
@@ -270,4 +281,235 @@ fun MarkdownContent(text: String, onCopyCode: (String) -> Unit = {}) {
             }
         }
     }
+}
+
+
+// ---- ROUND 18 ITEM 3: THE FILE PREVIEW'S MARKDOWN ------------------------------------------------
+//
+// The owner's numbers (px on the 1080 x 2400 screen; 1 dp = 2.75 px):
+//   - body: weight 400 (not light), line height 66 px;
+//   - H1: large, medium weight, line height 86 px; H2/H3 clearly bigger than body and WHITE, about
+//     110 px of space above;
+//   - bullets: an 18 px dot at x=78, the text at x=103 (the content column starts at the 46 px side
+//     padding, so relative to the column the dot is at 32 px and the text at 57 px);
+//   - inline code: monospace, light blue, on a rounded dark grey chip.
+// The CHAT reply markdown (MarkdownContent) is locked and unchanged.
+
+private const val PREVIEW_BODY_SIZE_SP = 17.3f
+private const val PREVIEW_BODY_LINE_HEIGHT_SP = 24f // 66 px
+// "H1 large medium weight, line height 86 px": 86 px = 31.3 sp; the font's own line box at 30 sp
+// (~36.7 sp with font padding) is TALLER than 86 px, so the line height could not be 86. 24 sp is
+// clearly large next to the 17.3 sp body and its line box (~29 sp) fits inside the 86 px line.
+private const val PREVIEW_H1_SIZE_SP = 24f // large
+private const val PREVIEW_H1_LINE_HEIGHT_SP = 31.3f // 86 px
+private const val PREVIEW_H2_SIZE_SP = 22f // clearly bigger than the 17.3 sp body
+private const val PREVIEW_H2_LINE_HEIGHT_SP = 28f
+private const val PREVIEW_HEADING_SPACE_ABOVE_PX = 110f
+private const val PREVIEW_BULLET_DOT_PX = 18f
+private const val PREVIEW_BULLET_DOT_LEFT_PX = 32f // 46 + 32 = 78 on the screen
+private const val PREVIEW_BULLET_TEXT_LEFT_PX = 57f // 46 + 57 = 103 on the screen
+private val PreviewInlineCodeInk = Color(0xFF6CA9EE)
+private val PreviewInlineCodeChip = Color(0xFF2E2E2E)
+private val PreviewHeadingInk = Color(0xFFFFFFFF)
+
+/** An inline-parsed preview line plus the [start..end] ranges of its inline code spans. */
+internal data class PreviewInline(val annotated: AnnotatedString, val codeRanges: List<IntRange>)
+
+/** ROUND 18 ITEM 3: inline markdown for the preview: **bold**, *italic*, and `code` as monospace light blue. */
+internal fun parseInlineMarkdownPreview(source: String): PreviewInline {
+    val token = Regex("""\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`""")
+    val ranges = mutableListOf<IntRange>()
+    val annotated = buildAnnotatedString {
+        var cursor = 0
+        token.findAll(source).forEach { match ->
+            append(source.substring(cursor, match.range.first))
+            val value = match.value
+            when {
+                value.startsWith("**") -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                    append(value.substring(2, value.length - 2))
+                }
+                value.startsWith("*") -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) {
+                    append(value.substring(1, value.length - 1))
+                }
+                else -> {
+                    val start = length
+                    withStyle(
+                        SpanStyle(
+                            fontFamily = JetBrainsMono,
+                            color = PreviewInlineCodeInk,
+                        )
+                    ) { append(value.substring(1, value.length - 1)) }
+                    ranges += start..(length - 1)
+                }
+            }
+            cursor = match.range.last + 1
+        }
+        append(source.substring(cursor))
+    }
+    return PreviewInline(annotated, ranges)
+}
+
+/**
+ * ROUND 18 ITEM 3: the file preview's markdown. Same block parser as the chat; the preview's own type
+ * scale, its 18 px bullet dot at 32 px (text at 57 px) and the rounded chip behind inline code.
+ */
+@Composable
+internal fun FilePreviewMarkdown(text: String, modifier: Modifier = Modifier) {
+    val blocks = parseMarkdownBlocks(text)
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        blocks.forEachIndexed { index, block ->
+            when (block) {
+                is MarkdownBlock.Paragraph -> {
+                    val isHeading = block.heading > 0
+                    val style = when (block.heading) {
+                        0 -> MaterialTheme.typography.bodyLarge.copy(
+                            fontFamily = InterTight,
+                            fontSize = PREVIEW_BODY_SIZE_SP.sp,
+                            lineHeight = PREVIEW_BODY_LINE_HEIGHT_SP.sp,
+                            fontWeight = FontWeight.Normal, // weight 400, not light
+                        )
+                        1 -> MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = InterTight,
+                            fontSize = PREVIEW_H1_SIZE_SP.sp,
+                            lineHeight = PREVIEW_H1_LINE_HEIGHT_SP.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = PreviewHeadingInk,
+                        )
+                        else -> MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = InterTight,
+                            fontSize = PREVIEW_H2_SIZE_SP.sp,
+                            lineHeight = PREVIEW_H2_LINE_HEIGHT_SP.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = PreviewHeadingInk,
+                        )
+                    }
+                    if (isHeading && block.heading >= 2 && index > 0) {
+                        // The Column gap (8 dp = 22 px) is added on BOTH sides of this Spacer, so the
+                        // spacer carries 110 - 44 = 66 px: the total space above the heading is 110 px.
+                        Spacer(Modifier.height(dpFromPx(PREVIEW_HEADING_SPACE_ABOVE_PX - 2f * 22f)))
+                    }
+                    val inline = parseInlineMarkdownPreview(block.text)
+                    PreviewInlineText(inline, style, Modifier.fillMaxWidth().testTag("preview_md_block_$index"))
+                }
+                is MarkdownBlock.ListItem -> {
+                    val inline = parseInlineMarkdownPreview(block.text)
+                    val bodyStyle = MaterialTheme.typography.bodyLarge.copy(
+                        fontFamily = InterTight,
+                        fontSize = PREVIEW_BODY_SIZE_SP.sp,
+                        lineHeight = PREVIEW_BODY_LINE_HEIGHT_SP.sp,
+                        fontWeight = FontWeight.Normal,
+                    )
+                    Box(Modifier.fillMaxWidth().testTag("preview_md_block_$index")) {
+                        if (block.marker == "•") {
+                            // 18 px dot at x=78 on the screen (32 px in the 46 px-padded column),
+                            // centred on the first line (66 px line height -> 24 px down).
+                            Box(
+                                Modifier
+                                    .offset(x = dpFromPx(PREVIEW_BULLET_DOT_LEFT_PX), y = dpFromPx((66f - PREVIEW_BULLET_DOT_PX) / 2f))
+                                    .size(dpFromPx(PREVIEW_BULLET_DOT_PX))
+                                    .background(PreviewHeadingInk, CircleShape)
+                                    .testTag("preview_md_bullet_$index"),
+                            )
+                        } else {
+                            Text(
+                                block.marker,
+                                style = bodyStyle,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.offset(x = dpFromPx(PREVIEW_BULLET_DOT_LEFT_PX)).testTag("preview_md_number_$index"),
+                            )
+                        }
+                        PreviewInlineText(
+                            inline,
+                            bodyStyle,
+                            Modifier.padding(start = dpFromPx(PREVIEW_BULLET_TEXT_LEFT_PX)).fillMaxWidth().testTag("preview_md_item_$index"),
+                        )
+                    }
+                }
+                is MarkdownBlock.Code -> {
+                    // The code block keeps the chat's code card (fenced, highlighted, scrollable).
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                GratisPalette.CodeCardFill,
+                                androidx.compose.foundation.shape.RoundedCornerShape(CodeCardSpec.RadiusDp.dp)
+                            )
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val hasLanguage = block.language.isNotBlank()
+                        if (hasLanguage) Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Text(
+                                block.language,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier.fillMaxWidth()
+                                .heightIn(max = 240.dp)
+                                .verticalScroll(rememberScrollState())
+                                .horizontalScroll(rememberScrollState())
+                        ) {
+                            Text(
+                                text = if (hasLanguage) MarkdownSyntax.highlight(block.text)
+                                       else MarkdownSyntax.plain(block.text),
+                                fontFamily = JetBrainsMono,
+                                fontSize = 14.sp,
+                                lineHeight = 21.sp,
+                                modifier = Modifier.testTag("preview_md_block_$index"),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** px -> dp through the project's one conversion (2.75 px per dp). */
+private fun dpFromPx(px: Float) = (px / 2.75f).dp
+
+/**
+ * A paragraph / list line of the preview. Inline code spans are drawn monospace light blue by the
+ * AnnotatedString; this composable draws the ROUNDED dark grey chip behind each of them (drawn behind
+ * the text from the real text layout, per line, so it follows wrapped lines).
+ */
+@Composable
+private fun PreviewInlineText(
+    inline: PreviewInline,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+) {
+    var layout by remember(inline.annotated) { mutableStateOf<TextLayoutResult?>(null) }
+    Text(
+        inline.annotated,
+        style = style,
+        onTextLayout = { layout = it },
+        modifier = modifier.drawBehind {
+            val l = layout ?: return@drawBehind
+            for (range in inline.codeRanges) {
+                if (range.last < range.first) continue
+                for (line in 0 until l.lineCount) {
+                    val lineStart = l.getLineStart(line)
+                    val lineEnd = l.getLineEnd(line, visibleEnd = true)
+                    val a = maxOf(lineStart, range.first)
+                    val b = minOf(lineEnd, range.last + 1)
+                    if (a >= b) continue
+                    val first = l.getBoundingBox(a)
+                    val last = l.getBoundingBox(b - 1)
+                    val top = l.getLineTop(line)
+                    val bottom = l.getLineBottom(line)
+                    val padX = 6f
+                    val padY = 8f
+                    drawRoundRect(
+                        color = PreviewInlineCodeChip,
+                        topLeft = Offset(first.left - padX, top + padY),
+                        size = Size((last.right - first.left) + padX * 2f, (bottom - top) - padY * 2f),
+                        cornerRadius = CornerRadius(10f, 10f),
+                    )
+                }
+            }
+        },
+    )
 }
