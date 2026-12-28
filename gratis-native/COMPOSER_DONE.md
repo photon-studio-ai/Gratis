@@ -2950,3 +2950,52 @@ happened twice in a row with a 0:10 video.
   setup (token cannot write secrets); the new chat-visible-above-sheet look is proven in JVM pixels, not
   yet on the owner's glass; the setup workflow itself could not be executed by the agent (YAML + bash -n
   checked only).
+
+## ROUND 16 (owner, 2026-12-28) — model sheet, model motion, file attach, add to project, row highlight
+
+Owner's order: change only the listed items (A model sheet, B model motion, C file attach, D add to
+project, plus the shared left-to-right row highlight); the "Add to chat" sheet stays LOCKED; one commit
+per item; never weaken a test; log the cause before fixing; release APK with the same key, key never
+committed. Full cause/fix table and the owner's px numbers: `ROUND16_CAUSE_LOG.md`.
+
+- **Item A — model sheet (`6633a35`):** top y=964 `#181818`; title "Model" + X/back arrow at 45 px ink,
+  centre (105, 1068); rows x 33..1047 from y=1172, 167 px, 6 px gaps, `#1F1F1F`, only group ends rounded;
+  text x=67; name 17 sp / description 14 sp grey; selected name+desc `#6CA9EE` + 50x46 tick; blue pill
+  badges (Offline/Built in, Google key/Quick replies, Google key/Deeper reasoning, OpenRouter key/General
+  chat); footnote 1885..1976 with underlined "Learn more" -> in-sheet "Your own key" note; Effort row
+  2015..2169; More models row 2201..2355; scrolls, bottom fade from ~2260. More models page: top 222,
+  back arrow, title, ONLY 3 Flash / 4 Lean / 4 Pro with badges (rows from 430). Effort page: top 1229,
+  rows 154 px / 6 px gaps from 1438: Low, Medium (grey "Recommended"), High, Extra, Max (amber "Uses more
+  of your key"); grey note below.
+- **Item B — model motion (`a810ffc`):** open 22,46,88,96,99,100 % at 33 ms steps from the bottom with the
+  dim fading with it; page glide ~250 ms (74,87,92,95..100 %), old fades ~33 ms, new in by ~100 ms, no
+  sideways slide; pick: row blue at once, tick slides ~130 ms, row highlight sweeps, sheet drops ~100 ms,
+  callback at ~200 ms so the pill name (and effort label) rolls old-out-up / new-in-from-below ~150 ms.
+- **Item C — file attach (`65de32e`):** FILE card 264x264, 22 px inside the box (x=67), radius 48, 2 px
+  #555 outline, no fill, type badge in thin outlined pill top-left, name white 3 lines no extension, X
+  66 px circle centre 50 px from top/right; card scales from 0.28 at bottom-left ~170 ms then X fades
+  ~100 ms; file sheet top y=132, X left, name centred 2 lines, Code|Rendered toggle + copy at right
+  (text files only), markdown rendered / code raw, scrolls, bottom fade, Download kept.
+- **Item D — add to project (`d8863bc`):** tall sheet top y=132, handle, X, title "Add to project";
+  search field x 32..1047 y 340..460 "Search projects" filtering the saved projects; grouped 157 px / 6 px
+  rows: blue "+ New project" (name prompt, saved through `createProject` -> ChatScreen), then saved
+  projects with box icon; pick returns to the main page with the name on the "Add to project" row. Add
+  to chat main page layout/size/rows untouched.
+- **Also — row highlight (`65fcc24`):** `sheetRowTap` = 0.96 scale + 0.82 alpha + one white band left to
+  right ~240 ms, fade ~120 ms, used by every row of the model sheet, the pill and the Add to chat sheet.
+- **CI run `52267792901` on `65fcc24` (all items), SUCCESS:** 476 total, 475 pass, 0 fail, 1 old skip;
+  `ADD-CLOSE`/`MODEL-*` frame prints OK; `AddToChatMenuTest 12/12`, `AttachmentPreviewTest 8/8`,
+  `ModelMenuSheetTest 20/20`, `ModelPillRollRound16Test 2/2`, `PressHighlightRound16Test 2/2`,
+  `FileCardRound16Test 3/3`; `minifyReleaseWithR8` ran; release not debuggable; `SIGNER: DEBUG KEY
+  FALLBACK` (the four `GRATIS_RELEASE_*` secrets are still not set) - `CN=Android Debug`, SHA-256
+  `5196a46566bf1005bb0bb3828eedebdbe25bcd2af2288a4db8730be017909c7c` (throw-away key of this run).
+- **APK:** `final-apk/gratis-composer-v1.20.apk`, 2,238,231 bytes, SHA-256
+  `83d2e7a00d1547949d030e58d6559c41d75e74b02290f1632234905893e827b5`, artifact `gratis-native-330`.
+  Dex scan: new round-16 strings present ("Uses more of your key", "Learn more", "Rendered", "Some models
+  need your own key", "Search projects"); banned names (Claude, Anthropic, Fable, Opus, Sonnet, Haiku) 0;
+  "Ask Gratis" present.
+- **Not proven / not working:** the permanent signing key is still not in place - the agent's token
+  cannot write repository secrets; the owner must run the one-time `release-key-setup` workflow
+  (`RELEASE_KEY_SETUP.md`, parts 1-5 on the phone). Every APK until then is debug-signed with a new key
+  each run, so uninstall the old app before installing. The new looks and motions are proven in JVM
+  tests/pixels, not yet on the owner's phone.
