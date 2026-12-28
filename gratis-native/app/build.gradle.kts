@@ -29,17 +29,46 @@ android {
     // ROUND 2 BUILD (owner, 2026-12-23): A RELEASE APK, debuggable=false, signed with ONE FIXED KEY kept
     // in CI secrets and NEVER committed. The key is staged by the workflow OUTSIDE the repository (the
     // path comes in through GRATIS_RELEASE_KEYSTORE, and the passwords/alias through the three other
-    // GRATIS_RELEASE_* environment variables fed from repository secrets). When those secrets are not
-    // set the release build falls back to the CI debug key, which is what this project can do today -
-    // the build tells the owner which key signed the APK in the CI log and summary.
+    // GRATIS_RELEASE_* environment variables fed from repository secrets).
+    //
+    // ROUND 15 ITEM 3 (owner, 2026-12-28): the key is now created once by the one-time "release-key-setup"
+    // workflow and stored in the four repository secrets (see RELEASE_KEY_SETUP.md):
+    //   GRATIS_RELEASE_KEYSTORE_BASE64  (the JKS file, base64)
+    //   GRATIS_RELEASE_STORE_PASSWORD   (the store/key password)
+    //   GRATIS_RELEASE_KEY_ALIAS        (gratis-release)
+    //   GRATIS_RELEASE_KEY_PASSWORD     (the same password)
+    // When ALL FOUR exist the release APK is signed with this one permanent key, so later builds install
+    // over earlier ones without an uninstall. When the key is absent the build falls back to the CI debug
+    // key (a NEW key every run, so an uninstall is needed); the workflow prints a loud warning and the
+    // verification step says which signer the APK really has. A STAGED KEY WITHOUT ITS PASSWORDS/ALIAS IS
+    // A CONFIGURATION ERROR, not a silent fallback.
     val releaseKeystorePath: String? = System.getenv("GRATIS_RELEASE_KEYSTORE")
+    val releaseStorePassword: String? = System.getenv("GRATIS_RELEASE_STORE_PASSWORD")
+    val releaseKeyAlias: String? = System.getenv("GRATIS_RELEASE_KEY_ALIAS")
+    val releaseKeyPassword: String? = System.getenv("GRATIS_RELEASE_KEY_PASSWORD")
     val hasReleaseKey = !releaseKeystorePath.isNullOrBlank() && file(releaseKeystorePath).exists()
     if (hasReleaseKey) {
+        val missingCredentials = buildList {
+            if (releaseStorePassword.isNullOrBlank()) add("GRATIS_RELEASE_STORE_PASSWORD")
+            if (releaseKeyAlias.isNullOrBlank()) add("GRATIS_RELEASE_KEY_ALIAS")
+            if (releaseKeyPassword.isNullOrBlank()) add("GRATIS_RELEASE_KEY_PASSWORD")
+        }
+        if (missingCredentials.isNotEmpty()) {
+            throw GradleException(
+                "The permanent release keystore is staged at $releaseKeystorePath but these repository " +
+                    "secrets are missing: ${missingCredentials.joinToString()}. Add all four " +
+                    "GRATIS_RELEASE_* secrets (RELEASE_KEY_SETUP.md), or remove the keystore secret to " +
+                    "build with the CI debug key."
+            )
+        }
         signingConfigs.create("release") {
             storeFile = file(releaseKeystorePath!!)
-            storePassword = System.getenv("GRATIS_RELEASE_STORE_PASSWORD")
-            keyAlias = System.getenv("GRATIS_RELEASE_KEY_ALIAS")
-            keyPassword = System.getenv("GRATIS_RELEASE_KEY_PASSWORD")
+            // The setup workflow creates a classic JKS keystore; state the type so it never depends on
+            // the JDK's default keystore type.
+            storeType = "JKS"
+            storePassword = releaseStorePassword
+            keyAlias = releaseKeyAlias
+            keyPassword = releaseKeyPassword
         }
     }
 
@@ -68,7 +97,6 @@ android {
 
     buildFeatures {
         compose = true
-        buildConfig = true
     }
 
     testOptions {

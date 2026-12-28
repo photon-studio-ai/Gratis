@@ -91,16 +91,43 @@ jobs:
           sys.exit(0 if bad == 0 else 1)
           PY
 
-      - name: Stage the fixed release key when its secret exists
-        # Written to $RUNNER_TEMP, outside the checkout, so `git clean` can never see it and nothing is
-        # committed. The three passwords/alias arrive as secrets on the build step below.
+      - name: Stage the fixed release key when its secrets exist
+        # ROUND 15 ITEM 3 (owner, 2026-12-28): the permanent key lives ONLY in the four repository secrets
+        # (created once by the one-time "release-key-setup" workflow; steps: RELEASE_KEY_SETUP.md). It is
+        # decoded to $RUNNER_TEMP, outside the checkout, so `git clean` can never see it and nothing is
+        # committed. ALL FOUR secrets are required: a keystore without its password/alias is an error, not
+        # a silent fallback. The password is never printed.
+        env:
+          GRATIS_RELEASE_STORE_PASSWORD: ${{ secrets.GRATIS_RELEASE_STORE_PASSWORD }}
+          GRATIS_RELEASE_KEY_ALIAS: ${{ secrets.GRATIS_RELEASE_KEY_ALIAS }}
+          GRATIS_RELEASE_KEY_PASSWORD: ${{ secrets.GRATIS_RELEASE_KEY_PASSWORD }}
         run: |
-          if [ -n "$GRATIS_RELEASE_KEYSTORE_B64" ]; then
-            echo "$GRATIS_RELEASE_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/gratis-release.jks"
-            echo "release keystore staged at $RUNNER_TEMP/gratis-release.jks"
-          else
-            echo "NO release keystore secret (GRATIS_RELEASE_KEYSTORE_BASE64): the release APK will be signed with the CI debug key"
+          if [ -z "$GRATIS_RELEASE_KEYSTORE_B64" ]; then
+            echo "::warning::SIGNER: DEBUG KEY FALLBACK - the permanent release key secrets are not set (GRATIS_RELEASE_KEYSTORE_BASE64). Every run gets a NEW debug key, so the phone must uninstall the old app before installing. One-time setup steps: gratis-native/RELEASE_KEY_SETUP.md"
+            exit 0
           fi
+          missing=""
+          [ -z "$GRATIS_RELEASE_STORE_PASSWORD" ] && missing="$missing GRATIS_RELEASE_STORE_PASSWORD"
+          [ -z "$GRATIS_RELEASE_KEY_ALIAS" ] && missing="$missing GRATIS_RELEASE_KEY_ALIAS"
+          [ -z "$GRATIS_RELEASE_KEY_PASSWORD" ] && missing="$missing GRATIS_RELEASE_KEY_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "::error::GRATIS_RELEASE_KEYSTORE_BASE64 is set but these repository secrets are missing:$missing - add all four (RELEASE_KEY_SETUP.md) or remove the keystore secret."
+            exit 1
+          fi
+          echo "$GRATIS_RELEASE_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/gratis-release.jks"
+          if [ ! -s "$RUNNER_TEMP/gratis-release.jks" ]; then
+            echo "::error::The release keystore secret did not decode to a keystore file."
+            exit 1
+          fi
+          # Prove the keystore opens with the stored password and holds the stored alias (never print the
+          # key or the password; keytool only prints the alias name on success).
+          if ! keytool -list -keystore "$RUNNER_TEMP/gratis-release.jks" -storetype JKS \
+                -storepass "$GRATIS_RELEASE_STORE_PASSWORD" -alias "$GRATIS_RELEASE_KEY_ALIAS" > /dev/null 2>&1; then
+            echo "::error::The release keystore could not be opened with GRATIS_RELEASE_STORE_PASSWORD / GRATIS_RELEASE_KEY_ALIAS (alias '$GRATIS_RELEASE_KEY_ALIAS'). Re-run release-key-setup or update the secrets."
+            exit 1
+          fi
+          echo "release keystore staged and readable at $RUNNER_TEMP/gratis-release.jks (alias=$GRATIS_RELEASE_KEY_ALIAS)"
+          echo "SIGNER: permanent release key staged - the release APK is signed with the one fixed key"
 
       - name: assembleDebug and assembleRelease
         # THE DELIVERABLE IS THE RELEASE APK (debuggable=false). It is signed with the one fixed key when
@@ -129,13 +156,44 @@ jobs:
           else
             echo "aapt2 not found under $ANDROID_HOME/build-tools; the manifest check was not run"
           fi
+          # ROUND 15 ITEM 3 (owner, 2026-12-28): read the BUILT APK's own signer and require the permanent
+          # key whenever the keystore was staged. A debug-signed APK after a staged keystore is a FAILURE,
+          # and the certificate fingerprint is printed so the owner can compare it with the setup run.
           if [ -x "$APKSIGNER" ]; then
             echo "--- signer certificate ---"
-            "$APKSIGNER" verify --print-certs "$APK" || true
+            CERTS=$("$APKSIGNER" verify --print-certs "$APK" 2>&1 || true)
+            echo "$CERTS"
             echo "--- signatures ---"
-            "$APKSIGNER" verify -v "$APK" | head -12 || true
+            "$APKSIGNER" verify -v "$APK" 2>&1 | head -12 || true
+            CERT_DN=$(echo "$CERTS" | grep -oE 'DN: .*' | head -1 | sed 's/^DN: //' || true)
+            CERT_SHA=$(echo "$CERTS" | grep -oiE 'SHA-256 digest: [0-9a-f:]+' | head -1 | sed 's/.*: //' || true)
+            STAGED=no
+            [ -f "$RUNNER_TEMP/gratis-release.jks" ] && STAGED=yes
+            if [ "$STAGED" = yes ]; then
+              case "$CERT_DN" in
+                *"Android Debug"*)
+                  echo "::error::SIGNER: the release APK was signed with the Android Debug key even though the permanent release keystore was staged (DN: $CERT_DN)."
+                  exit 1
+                  ;;
+              esac
+              SIGNER_LINE="SIGNER: permanent release key in use (CN=$CERT_DN)"
+            else
+              SIGNER_LINE="SIGNER: DEBUG KEY FALLBACK - the four GRATIS_RELEASE_* secrets are not set; this APK's key changes every run, so uninstall the old app before installing"
+              echo "::warning::$SIGNER_LINE"
+            fi
+            echo "$SIGNER_LINE"
+            echo "SIGNER_CERT_DN=$CERT_DN"
+            echo "SIGNER_CERT_SHA256=$CERT_SHA"
+            {
+              echo ""
+              echo "--- signing ---"
+              echo "$SIGNER_LINE"
+              echo "signer certificate DN: $CERT_DN"
+              echo "signer certificate SHA-256 fingerprint: $CERT_SHA"
+            } > "$RUNNER_TEMP/signer.txt"
           else
             echo "apksigner not found; the signer was not read back"
+            echo "SIGNER: unknown (apksigner missing)"
           fi
           echo "RELEASE APK: $APK ($(stat -c%s "$APK") bytes)"
           echo "release keystore staged: $([ -f "$RUNNER_TEMP/gratis-release.jks" ] && echo yes || echo 'no (debug key fallback)')"
@@ -367,6 +425,9 @@ jobs:
           open("summary.txt", "w", encoding="utf-8").write("\n".join(lines) + "\n")
           print("\n".join(lines))
           PY
+          # ROUND 15 ITEM 3: the built APK's real signer and certificate fingerprint, at the end of the
+          # summary, written by the verification step above.
+          if [ -f "$RUNNER_TEMP/signer.txt" ]; then cat "$RUNNER_TEMP/signer.txt" >> summary.txt; fi
       - name: Upload one artifact set (always)
         if: always()
         uses: actions/upload-artifact@v4

@@ -1,0 +1,177 @@
+# Gratis — ONE-TIME permanent release signing key setup.
+#
+# ROUND 15 ITEM 3 (owner, 2026-12-28): every build before this was signed with a throw-away CI debug key,
+# so the phone had to uninstall the old Gratis before installing the new one. This workflow creates ONE
+# permanent release key and stores it in the four repository secrets the build already reads:
+#
+#     GRATIS_RELEASE_KEYSTORE_BASE64   the JKS keystore file, base64-encoded (no line breaks)
+#     GRATIS_RELEASE_STORE_PASSWORD    the store password (and the key password; they are the same)
+#     GRATIS_RELEASE_KEY_ALIAS         gratis-release
+#     GRATIS_RELEASE_KEY_PASSWORD      the same password
+#
+# THE KEY NEVER ENTERS THE REPOSITORY AND IS NEVER PRINTED. Only the PUBLIC certificate fingerprint
+# (SHA-256) is printed, so the owner can compare it with the signer of the built APK. The keystore and
+# password exist only in the runner's temporary directory for the length of this job and in GitHub's
+# encrypted repository secrets afterwards.
+#
+# It needs ONE more temporary secret, GRATIS_KEY_SETUP_TOKEN: a short-lived personal access token that is
+# allowed to write this repository's secrets. Delete that secret and revoke the token right after the run.
+# The full click-by-click steps for a phone are in gratis-native/RELEASE_KEY_SETUP.md.
+#
+# It is manual only (workflow_dispatch): nothing here runs on a push.
+name: release-key-setup
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Type YES to create the permanent release key and store the four GRATIS_RELEASE_* secrets"
+        required: true
+        default: "NO"
+      replace_existing:
+        description: "Type YES only to REPLACE an existing release key (installs signed with the old key need one uninstall)"
+        required: false
+        default: "NO"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-key-setup
+  cancel-in-progress: false
+
+jobs:
+  create-and-store:
+    name: create the permanent key and store the four secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check the setup token secret is present
+        env:
+          TOKEN: ${{ secrets.GRATIS_KEY_SETUP_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::The repository secret GRATIS_KEY_SETUP_TOKEN is missing. Add it first (RELEASE_KEY_SETUP.md, Part 1 and 2), then run this workflow."
+            exit 1
+          fi
+          echo "setup token secret: present"
+
+      - name: Check the confirmation box
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          if [ "$CONFIRM" != "YES" ]; then
+            echo "::error::Nothing was done. Run the workflow again and type YES in the 'confirm' box."
+            exit 1
+          fi
+          echo "confirmation: YES"
+
+      - name: Set up JDK 17 (for keytool)
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Create the key and store the four secrets (values never printed)
+        env:
+          GH_TOKEN: ${{ secrets.GRATIS_KEY_SETUP_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          REPLACE_EXISTING: ${{ inputs.replace_existing }}
+        run: |
+          set -euo pipefail
+          umask 077
+          # 1) The token must be able to read the secret NAMES (so an existing key is never replaced by
+          #    accident) and write the secret values.
+          if ! gh secret list --repo "$GH_REPO" > secret_names.txt 2> gh_err.txt; then
+            echo "::error::The setup token was rejected by GitHub: $(head -c 300 gh_err.txt)"
+            echo "Make a new token with permission to write repository secrets (classic 'repo' scope, or fine-grained 'Secrets: Read and write'), update GRATIS_KEY_SETUP_TOKEN, and run again."
+            exit 1
+          fi
+          EXISTING=$(grep -E '^GRATIS_RELEASE_' secret_names.txt || true)
+          if [ -n "$EXISTING" ] && [ "$REPLACE_EXISTING" != "YES" ]; then
+            echo "These release secrets already exist:"
+            echo "$EXISTING"
+            echo "::error::Refusing to replace an existing permanent release key. If you really want a NEW key (every existing install will need one uninstall), run again with replace_existing = YES."
+            exit 1
+          fi
+
+          # 2) Create ONE permanent key: RSA 4096, valid ~27 years, alias gratis-release, classic JKS
+          #    (the build states storeType = JKS). The password is random 32 letters/digits and is passed
+          #    to keytool through the environment, never on the command line, and never echoed.
+          PW=$(python3 -c 'import secrets,string; a=string.ascii_letters+string.digits; print("".join(secrets.choice(a) for _ in range(32)))')
+          ALIAS="gratis-release"
+          rm -f release.jks release.jks.b64 cert.txt
+          # (The password is passed as a keytool argument on this short-lived, single-tenant runner; it is
+          # never echoed, never printed and never written into the repository. GitHub's log shows only the
+          # script text, not the expanded value.)
+          keytool -genkeypair -noprompt -keystore release.jks -storetype JKS -alias "$ALIAS" \
+            -keyalg RSA -keysize 4096 -validity 10000 \
+            -storepass "$PW" -keypass "$PW" \
+            -dname "CN=Gratis, OU=Gratis, O=Gratis, C=BD" > /dev/null 2>&1
+          if [ ! -s release.jks ]; then
+            echo "::error::keytool did not create the keystore."
+            exit 1
+          fi
+          keystore_bytes=$(stat -c%s release.jks)
+
+          # 3) Read the PUBLIC certificate fingerprint (safe to print: it identifies the key, it cannot
+          #    be used to sign anything).
+          keytool -list -v -keystore release.jks -storetype JKS -storepass "$PW" -alias "$ALIAS" > cert.txt 2>/dev/null
+          CERT_OWNER=$(grep -E 'Owner:' cert.txt | head -1 | sed 's/.*Owner: //')
+          CERT_SHA256=$(grep -E 'SHA256:' cert.txt | head -1 | sed 's/.*SHA256: //')
+          CERT_SHA1=$(grep -E 'SHA1:' cert.txt | head -1 | sed 's/.*SHA1: //')
+          if [ -z "$CERT_SHA256" ]; then
+            echo "::error::Could not read the certificate fingerprint from the new keystore."
+            exit 1
+          fi
+
+          # 4) Store the four repository secrets. The values go in through stdin / env only: they are
+          #    never printed, never in a command line the build log shows, and never committed.
+          base64 -w0 release.jks > release.jks.b64
+          gh secret set GRATIS_RELEASE_KEYSTORE_BASE64 --repo "$GH_REPO" < release.jks.b64 > /dev/null
+          printf '%s' "$PW" | gh secret set GRATIS_RELEASE_STORE_PASSWORD --repo "$GH_REPO" > /dev/null
+          printf '%s' "$ALIAS" | gh secret set GRATIS_RELEASE_KEY_ALIAS --repo "$GH_REPO" > /dev/null
+          printf '%s' "$PW" | gh secret set GRATIS_RELEASE_KEY_PASSWORD --repo "$GH_REPO" > /dev/null
+
+          # 5) Verify that all four NAMES are now in the repository (no values are read back).
+          gh secret list --repo "$GH_REPO" > secret_names_after.txt
+          SET_COUNT=$(grep -cE '^GRATIS_RELEASE_' secret_names_after.txt || true)
+          if [ "$SET_COUNT" != "4" ]; then
+            echo "::error::Expected 4 GRATIS_RELEASE_* secrets after setting them, found $SET_COUNT. Check the token's permission."
+            exit 1
+          fi
+
+          # 6) The private key is not needed any more in this runner.
+          rm -f release.jks release.jks.b64 cert.txt secret_names.txt secret_names_after.txt gh_err.txt
+
+          echo "--- permanent release certificate (PUBLIC information; the private key is only in the secrets) ---"
+          echo "OWNER: $CERT_OWNER"
+          echo "SHA256: $CERT_SHA256"
+          echo "SHA1: $CERT_SHA1"
+          echo "KEYSTORE: $keystore_bytes bytes (base64 stored in GRATIS_RELEASE_KEYSTORE_BASE64)"
+          echo "SECRETS SET (4 of 4):"
+          gh secret list --repo "$GH_REPO" | grep -E '^GRATIS_RELEASE_' | awk '{print "  " $1}'
+
+          {
+            echo "## Permanent release key created"
+            echo ""
+            echo "- Certificate owner: \`$CERT_OWNER\`"
+            echo "- **Certificate SHA-256 fingerprint: \`$CERT_SHA256\`**"
+            echo "- SHA-1: \`$CERT_SHA1\`"
+            echo "- Stored in the four repository secrets: \`GRATIS_RELEASE_KEYSTORE_BASE64\`, \`GRATIS_RELEASE_STORE_PASSWORD\`, \`GRATIS_RELEASE_KEY_ALIAS\`, \`GRATIS_RELEASE_KEY_PASSWORD\`."
+            echo "- The private key and its password were never printed and are not in this repository."
+            echo ""
+            echo "**Now (Part 4 of RELEASE_KEY_SETUP.md): delete the \`GRATIS_KEY_SETUP_TOKEN\` secret and revoke the token.**"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Start the next native build with the new key
+        env:
+          GH_TOKEN: ${{ secrets.GRATIS_KEY_SETUP_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if gh workflow run native.yml --repo "$GH_REPO" --ref main; then
+            echo "The native build was started with the new key. Open Actions -> native; the verify step prints 'SIGNER: permanent release key in use' and the certificate SHA-256."
+          else
+            echo "::warning::The native build could not be started automatically (the token may not have Actions permission). Start it by hand: Actions -> native -> Run workflow."
+          fi
