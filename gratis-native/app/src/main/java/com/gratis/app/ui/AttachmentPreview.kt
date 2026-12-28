@@ -62,8 +62,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -1401,6 +1404,8 @@ private const val FILE_COPY_LEFT_PX = 992f
 private const val FILE_COPY_SIZE_PX = 66f
 private const val FILE_FADE_H_PX = 140f
 private const val FILE_FOOTER_H_PX = 150f
+// ROUND 17 ITEM 2 (owner, 2026-12-28): the text never touches the left edge: 67 px both sides.
+private const val FILE_TEXT_PAD_PX = 67f
 
 /**
  * ROUND 16 ITEM C (owner, 2026-12-28): the file preview.
@@ -1555,7 +1560,16 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
                 }
             }
             // ---- body: scrolls, fades at the bottom (starts BELOW the header) ----
-            Column(Modifier.fillMaxSize().padding(top = sheetDp(FILE_HEADER_H_PX))) {
+            // ROUND 17 ITEM 2: ALL markdown text (body, bullets, small headings, numbers, tables, code)
+            // uses the SAME light ink as the chat replies. The chat reply inherits LocalContentColor
+            // from the app's Scaffold (onBackground = #FAF8F7 in dark, #121210 in light); this sheet
+            // is NOT inside that Scaffold (it is its own overlay), so LocalContentColor fell back to
+            // BLACK and every MarkdownContent Text with no explicit colour was black on the dark
+            // sheet. The body now provides the same colour here.
+            // ROUND 17 ITEM 3: the Download button and its footer are gone (the reference has none);
+            // the text area runs all the way down and fades out at the bottom.
+            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+                Column(Modifier.fillMaxSize().padding(top = sheetDp(FILE_HEADER_H_PX))) {
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -1567,7 +1581,7 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
                                 Modifier
                                     .fillMaxSize()
                                     .verticalScroll(rememberScrollState())
-                                    .padding(start = sheetDp(33f), end = sheetDp(33f), top = sheetDp(16f), bottom = sheetDp(FILE_FADE_H_PX))
+                                    .padding(start = sheetDp(FILE_TEXT_PAD_PX), end = sheetDp(FILE_TEXT_PAD_PX), top = sheetDp(16f), bottom = sheetDp(FILE_FADE_H_PX))
                                     .testTag("preview_file_content_markdown")
                             ) {
                                 MarkdownContent(text ?: "")
@@ -1575,14 +1589,16 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
                         } else {
                             Text(
                                 text ?: "",
-                                color = PreviewInk,
+                                // ROUND 17 ITEM 2: the code view uses the SAME light ink as the rest
+                                // of the markdown (inherits LocalContentColor = onBackground).
+                                color = Color.Unspecified,
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 13.sp,
                                 lineHeight = 19.sp,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .verticalScroll(rememberScrollState())
-                                    .padding(start = sheetDp(33f), end = sheetDp(33f), top = sheetDp(16f), bottom = sheetDp(FILE_FADE_H_PX))
+                                    .padding(start = sheetDp(FILE_TEXT_PAD_PX), end = sheetDp(FILE_TEXT_PAD_PX), top = sheetDp(16f), bottom = sheetDp(FILE_FADE_H_PX))
                                     .testTag("preview_file_content"),
                             )
                         }
@@ -1590,7 +1606,7 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
                         Column(
                             modifier = Modifier
                                 .align(Alignment.Center)
-                                .padding(horizontal = sheetDp(60f)),
+                                .padding(horizontal = sheetDp(FILE_TEXT_PAD_PX)),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(sheetDp(14f)),
                         ) {
@@ -1662,6 +1678,7 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
                             fontSize = 16.sp,
                         )
                     }
+                }
                 }
             }
         }
