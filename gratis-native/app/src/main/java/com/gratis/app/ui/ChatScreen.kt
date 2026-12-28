@@ -23,6 +23,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.defaultMinSize
@@ -2070,6 +2071,9 @@ private fun MessageAttachmentsRow(
             // ROUND 6: an IMAGE thumbnail shows a short grey press circle for ~60 ms, then the preview
             // cross-fades in. Video and file previews open at once.
             var pressCircle by remember(attachment.path) { mutableStateOf(false) }
+            // ROUND 18 ITEM 2: pressing a sent FILE card lights it grey (same as the composer's card).
+            val fileInteraction = remember { MutableInteractionSource() }
+            val filePressed by fileInteraction.collectIsPressedAsState()
             val tapScope = rememberCoroutineScope()
             fun previewTap() {
                 if (pressCircle) return
@@ -2087,13 +2091,25 @@ private fun MessageAttachmentsRow(
                     onPreview(attachment)
                 }
             }
+            // ROUND 18 ITEM 2: the sent FILE card is transparent behind (its own face draws the 2 px
+            // border and the press-grey); image and video tiles keep their grey backing.
+            val isFile = attachment.kind == com.gratis.app.data.ChatMessageAttachment.KIND_FILE
             Box(
                 modifier = Modifier
                     .size(tileDp)
-                    .clip(RoundedCornerShape(radiusDp))
-                    .background(Color(0xFF2A2A2A))
+                    .then(if (isFile) Modifier else Modifier.clip(RoundedCornerShape(radiusDp)).background(Color(0xFF2A2A2A)))
                     // ROUND 5 ITEM 4: a sent thumbnail previews on tap; a video opens the video preview.
-                    .gratisTap(onClick = { previewTap() })
+                    .then(
+                        if (isFile) {
+                            Modifier.clickable(
+                                interactionSource = fileInteraction,
+                                indication = null,
+                                onClick = { previewTap() },
+                            )
+                        } else {
+                            Modifier.gratisTap(onClick = { previewTap() })
+                        }
+                    )
                     .testTag("message_attachment_$index"),
                 contentAlignment = Alignment.Center,
             ) {
@@ -2140,30 +2156,21 @@ private fun MessageAttachmentsRow(
                             drawPath(path, Color(0xFFF0F0EE).copy(alpha = 0.85f))
                         }
                     }
-                    else -> Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.padding(horizontal = 10.dp),
-                    ) {
-                        Text(
-                            attachment.name,
-                            color = Color(0xFFF0F0EE),
-                            fontFamily = InterTight,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 13.sp,
-                            lineHeight = 16.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.testTag("message_attachment_name_$index"),
-                        )
-                        Text(
-                            attachment.mimeType.substringAfter('/', attachment.mimeType).uppercase().take(6),
-                            color = Color(0xFFA5A5A0),
-                            fontFamily = InterTight,
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            modifier = Modifier.testTag("message_attachment_type_$index"),
+                    // ROUND 18 ITEM 2 (owner, 2026-12-28): THE SENT FILE CARD IS THE COMPOSER'S FILE CARD
+                    // WITHOUT THE X - same 264 x 264 face, 48 px corners, 2 px #555 border, no fill (grey
+                    // while pressed), the 83 x 59 rounded-rectangle type badge at 21/20 and the LEFT
+                    // aligned 13.5 sp name at 22 px / y=90 (3 lines, no extension). The type badge now
+                    // reads the file's EXTENSION ("MD" for notes.md) - the old mime-derived label showed
+                    // "MARKDO" for text/markdown.
+                    else -> {
+                        val type = attachment.name.substringAfterLast('.', "").uppercase().take(5)
+                            .ifBlank { attachment.mimeType.substringAfter('/', "").uppercase().take(5) }
+                        FileCardFace(
+                            name = attachment.name,
+                            type = type,
+                            badgeTag = "message_attachment_badge_$index",
+                            nameTag = "message_attachment_name_$index",
+                            pressed = filePressed,
                         )
                     }
                 }

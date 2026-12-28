@@ -36,6 +36,11 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -99,6 +104,8 @@ private val AttachmentAccent = Color(0xFFDB6B4A)
 /** ROUND 16 ITEM C: the file card's 2 px #555 outline and its thin badge outline. */
 private val FileCardBorder = Color(0xFF555555)
 private val FileBadgeBorder = Color(0xFF8A8A8A)
+/** ROUND 18 ITEM 2: the grey the file card lights with while pressed. */
+private val FileCardPressedFill = Color(0xFF3A3A3A)
 
 /**
  * The row itself: 264 px tall, sideways-scrolling, placed by VoiceComposer 21 px from the box's left and
@@ -311,6 +318,11 @@ private fun AttachmentTile(
             xAlpha.animateTo(1f, tween(AttachmentMotion.FILE_X_FADE_MS, easing = FastOutSlowInEasing))
         }
     }
+    // ROUND 18 ITEM 2: pressing the FILE card lights it grey (one press state, no scale/alpha).
+    // A tiny NON-CONSUMING pointer observer (Initial pass) tracks the press: down -> grey, all pointers
+    // up / cancel -> back to normal. It runs next to the clickable, so the tap still opens the preview.
+    val filePressedState = remember(attachment.id) { mutableStateOf(false) }
+    val pressedNow = filePressedState.value
     // ROUND 6: an IMAGE thumbnail shows a short grey press circle for ~60 ms, then the preview
     // cross-fades in. Video and file previews keep the locked round-5 immediate open.
     var pressCircle by remember(attachment.id) { mutableStateOf(false) }
@@ -345,13 +357,42 @@ private fun AttachmentTile(
                 if (onBounds != null) Modifier.onGloballyPositioned { onBounds(attachment.id, it.boundsInRoot()) }
                 else Modifier
             )
-            .semantics { this[AttachmentEnterScaleKey] = enterScale.value }
+            .semantics {
+                this[AttachmentEnterScaleKey] = enterScale.value
+                this[AttachmentFilePressedKey] = { filePressedState.value }
+            }
             // ROUND 5 ITEM 4: tapping the thumbnail (anywhere but the X, which is a child and consumes
             // its own tap) opens the preview; the shared press state gives the tap its visible response.
-            .gratisTap(onClick = { previewTap() })
+            // ROUND 18 ITEM 2: the FILE card's press response is the grey fill (filePressed), so it uses
+            // a plain clickable with no scale/alpha of its own.
+            .then(
+                if (attachment.kind == ComposerAttachmentKind.FILE) {
+                    Modifier
+                        .pointerInput(attachment.id) {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                filePressedState.value = true
+                                try {
+                                    do {
+                                        val event = awaitPointerEvent(PointerEventPass.Final)
+                                    } while (event.changes.any { it.pressed })
+                                } finally {
+                                    filePressedState.value = false
+                                }
+                            }
+                        }
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { previewTap() },
+                        )
+                } else {
+                    Modifier.gratisTap(onClick = { previewTap() })
+                }
+            )
             .testTag("attachment_tile_${attachment.id}")
     ) {
-        AttachmentThumbnail(attachment, dpOf)
+        AttachmentThumbnail(attachment, dpOf, filePressed = pressedNow)
 
         if (pressCircle) {
             Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
@@ -431,6 +472,7 @@ private fun RemoveCircle() {
 private fun AttachmentThumbnail(
     attachment: ComposerAttachment,
     dpOf: (Float) -> Dp,
+    filePressed: Boolean = false,
 ) {
     val isFile = attachment.kind == ComposerAttachmentKind.FILE
     val shape = RoundedCornerShape(dpOf(if (isFile) AttachmentMotion.FILE_TILE_RADIUS_PX else AttachmentMotion.TILE_RADIUS_PX))
@@ -523,71 +565,99 @@ private fun AttachmentThumbnail(
                 }
             }
             ComposerAttachmentKind.FILE -> {
-                // ROUND 16 ITEM C (owner, 2026-12-28): 264 x 264, 48 px corners, 2 px #555 outline, no
-                // fill; the type badge ("MD", "PDF") in a thin outlined pill at the top-left; the name in
-                // white, 3 lines, WITHOUT its extension.
-                Box(Modifier.fillMaxSize()) {
-                    val type = attachment.typeLabel.ifBlank {
-                        attachment.name.substringAfterLast('.', "").uppercase().take(5)
-                    }
-                    if (type.isNotBlank()) {
-                        // ROUND 17 ITEM 4: the badge's own node sits exactly 22 px in from the top-left
-                        // (offset, so the measured bounds ARE the badge's real place on the card).
-                        Box(
-                            Modifier
-                                .align(Alignment.TopStart)
-                                .offset(
-                                    x = dpOf(AttachmentMotion.FILE_BADGE_INSET_PX),
-                                    y = dpOf(AttachmentMotion.FILE_BADGE_INSET_PX),
-                                )
-                                .clip(RoundedCornerShape(50))
-                                .border(dpOf(1.5f), FileBadgeBorder, RoundedCornerShape(50))
-                                // ROUND 17 ITEM 4: the tag sits BEFORE the inner padding so the measured
-                                // node is the badge's OUTER rectangle (22 px in from the card's top-left),
-                                // not the inner text box.
-                                .testTag("attachment_file_type_${attachment.id}")
-                                // ROUND 17 ITEM 4: a thin pill - 2 px above/below the 11 sp type keeps its
-                                // bottom edge at ~88 px inside the card, above the name's first line (90).
-                                .padding(horizontal = dpOf(12f), vertical = dpOf(2f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                type,
-                                color = AttachmentInk,
-                                fontFamily = InterTight,
-                                fontSize = 11.sp,
-                                letterSpacing = 1.0.sp,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                    // ROUND 17 ITEM 4 (owner, 2026-12-28): THE NAME SITS BELOW THE BADGE AND THE X.
-                    // It used to be centred in the whole card, so the "MD" badge and the remove X were
-                    // painted over the top lines of a 3-line name. Now it is LEFT aligned, 22 px from
-                    // the card's left edge, first line ~90 px down (badge ends ~88, X ends 83) and
-                    // wraps over 3 lines with "..." after that.
-                    Text(
-                        attachment.name.substringBeforeLast('.'),
-                        color = Color.White,
-                        fontFamily = InterTight,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 15.sp,
-                        lineHeight = 19.sp,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Start,
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .offset(
-                                x = dpOf(AttachmentMotion.FILE_NAME_SIDE_PX),
-                                y = dpOf(AttachmentMotion.FILE_NAME_TOP_PX),
-                            )
-                            .width(dpOf(AttachmentMotion.TILE_PX - AttachmentMotion.FILE_NAME_SIDE_PX * 2f))
-                            .testTag("attachment_file_name_${attachment.id}"),
-                    )
+                // ROUND 16 ITEM C / ROUND 17 ITEM 4 / ROUND 18 ITEM 2: the shared file card face - 264 x
+                // 264, 48 px corners, 2 px #555 outline, no fill (grey while pressed); the type badge is a
+                // ROUNDED RECTANGLE 83 x 59 px, radius 22, at 21 px left / 20 px top; the name is LEFT
+                // aligned at 22 px left, 22 px right, first line at y=90 (below the badge and the X),
+                    // 13.5 sp with a 51 px line height, 3 lines and "...".
+                val type = attachment.typeLabel.ifBlank {
+                    attachment.name.substringAfterLast('.', "").uppercase().take(5)
                 }
+                FileCardFace(
+                    name = attachment.name,
+                    type = type,
+                    badgeTag = "attachment_file_type_${attachment.id}",
+                    nameTag = "attachment_file_name_${attachment.id}",
+                    pressed = filePressed,
+                )
             }
         }
+    }
+}
+
+/**
+ * ROUND 18 ITEM 2 (owner, 2026-12-28): THE FILE CARD FACE, shared by the composer's file card and the
+ * sent-message file card (which has no X). 264 x 264, 48 px corners, 2 px #555 border, NO fill (a grey
+ * fill while pressed); the type badge is a rounded rectangle 83 x 59 px, radius 22, at 21 px left and
+ * 20 px top; the name is LEFT aligned, 22 px from the left edge, 220 px wide, first line at y=90 (below
+ * the badge and the X), 13.5 sp with a 51 px line height, max 3 lines with "..." and WITHOUT the
+ * extension.
+ */
+@Composable
+internal fun FileCardFace(
+    name: String,
+    type: String,
+    badgeTag: String,
+    nameTag: String,
+    pressed: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val dpOf: (Float) -> Dp = { px -> composerDpFromPx(px).dp }
+    val shape = RoundedCornerShape(dpOf(AttachmentMotion.FILE_TILE_RADIUS_PX))
+    val badgeShape = RoundedCornerShape(dpOf(AttachmentMotion.FILE_BADGE_RADIUS_PX))
+    Box(
+        modifier
+            .size(dpOf(AttachmentMotion.TILE_PX))
+            .clip(shape)
+            .background(if (pressed) FileCardPressedFill else Color.Transparent)
+            .border(dpOf(AttachmentMotion.FILE_BORDER_PX), FileCardBorder, shape)
+    ) {
+        if (type.isNotBlank()) {
+            Box(
+                Modifier
+                    .align(Alignment.TopStart)
+                    .offset(
+                        x = dpOf(AttachmentMotion.FILE_BADGE_LEFT_PX),
+                        y = dpOf(AttachmentMotion.FILE_BADGE_TOP_PX),
+                    )
+                    .size(
+                        width = dpOf(AttachmentMotion.FILE_BADGE_W_PX),
+                        height = dpOf(AttachmentMotion.FILE_BADGE_H_PX),
+                    )
+                    .clip(badgeShape)
+                    .border(dpOf(AttachmentMotion.FILE_BADGE_BORDER_PX), FileBadgeBorder, badgeShape)
+                    .testTag(badgeTag),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    type,
+                    color = AttachmentInk,
+                    fontFamily = InterTight,
+                    fontSize = 11.sp,
+                    letterSpacing = 1.0.sp,
+                    maxLines = 1,
+                )
+            }
+        }
+        Text(
+            name.substringBeforeLast('.'),
+            color = Color.White,
+            fontFamily = InterTight,
+            fontWeight = FontWeight.Medium,
+            fontSize = AttachmentMotion.FILE_NAME_SIZE_SP.sp,
+            lineHeight = composerDpFromPx(AttachmentMotion.FILE_NAME_LINE_HEIGHT_PX).sp,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Start,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .offset(
+                    x = dpOf(AttachmentMotion.FILE_NAME_SIDE_PX),
+                    y = dpOf(AttachmentMotion.FILE_NAME_TOP_PX),
+                )
+                .width(dpOf(AttachmentMotion.TILE_PX - AttachmentMotion.FILE_NAME_SIDE_PX * 2f))
+                .testTag(nameTag),
+        )
     }
 }
 

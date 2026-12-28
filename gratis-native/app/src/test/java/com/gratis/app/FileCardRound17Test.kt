@@ -79,11 +79,11 @@ class FileCardRound17Test {
         val x = bounds("attachment_remove_f")
         val name = bounds("attachment_file_name_f")
 
-        // Card 264 x 264; badge at the top-left, 22 px in.
+        // Card 264 x 264; ROUND 18 ITEM 2 moved the badge to 21 px left / 20 px top, 83 x 59 px.
         assertEquals("card width", 264f, tile.width, 2f)
         assertEquals("card height", 264f, tile.height, 2f)
-        assertEquals("badge left is 22 px in", tile.left + 22f, badge.left, 2.5f)
-        assertEquals("badge top is 22 px in", tile.top + 22f, badge.top, 2.5f)
+        assertEquals("badge left is 21 px in", tile.left + 21f, badge.left, 2.5f)
+        assertEquals("badge top is 20 px in", tile.top + 20f, badge.top, 2.5f)
         // X: 66 px circle, centre 50 px from the top and the right.
         assertEquals("X centre from top", tile.top + 50f, x.center.y, 1.5f)
         assertEquals("X centre from right", tile.right - 50f, x.center.x, 1.5f)

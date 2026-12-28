@@ -68,6 +68,11 @@ data class AttachmentRemovalEvent(
 /** ROUND 16 ITEM C (owner, 2026-12-28): the file card's entrance and its X fade, published for tests. */
 internal val AttachmentEnterScaleKey = SemanticsPropertyKey<Float>("AttachmentEnterScale")
 internal val AttachmentRemoveAlphaKey = SemanticsPropertyKey<Float>("AttachmentRemoveAlpha")
+/**
+ * ROUND 18 ITEM 2: returns true while the FILE card is pressed (its fill turns grey). A lambda, so a
+ * test reads the LIVE press state (like SheetRowSweepKey), not a value cached at the last composition.
+ */
+internal val AttachmentFilePressedKey = SemanticsPropertyKey<() -> Boolean>("AttachmentFilePressed")
 
 /**
  * The owner's motion tables for attachments, in one place so the composables and the timed tests read
@@ -115,11 +120,22 @@ internal object AttachmentMotion {
     const val FILE_TILE_LEFT_PX = 22f // 22 px inside the box (x=67 with the box at 44)
     const val FILE_TILE_RADIUS_PX = 48f
     const val FILE_BORDER_PX = 2f
-    // ROUND 17 ITEM 4: badge 22 px in from the top-left (owner number); the name starts 22 px from the
-    // LEFT edge and its first line sits ~90 px down, BELOW the badge and the X (X bottom is 83 px).
+    // ROUND 17 ITEM 4: the name starts 22 px from the LEFT edge and its first line sits ~90 px down,
+    // BELOW the badge and the X (X bottom is 83 px).
     const val FILE_BADGE_INSET_PX = 22f
     const val FILE_NAME_TOP_PX = 90f
     const val FILE_NAME_SIDE_PX = 22f
+    // ROUND 18 ITEM 2 (owner, 2026-12-28): the type badge is a ROUNDED RECTANGLE 83 x 59 px, radius 22
+    // (not a circle/oval), at 21 px left and 20 px top; the name is ~10 % smaller (13.5 sp) with a
+    // 51 px line height; pressing the card lights it grey.
+    const val FILE_BADGE_W_PX = 83f
+    const val FILE_BADGE_H_PX = 59f
+    const val FILE_BADGE_RADIUS_PX = 22f
+    const val FILE_BADGE_LEFT_PX = 21f
+    const val FILE_BADGE_TOP_PX = 20f
+    const val FILE_BADGE_BORDER_PX = 1.5f
+    const val FILE_NAME_SIZE_SP = 13.5f
+    const val FILE_NAME_LINE_HEIGHT_PX = 51f
 
     // ROUND 11 ITEM 1 (owner, 2026-12-25): REMOVE. The owner's table, shared by the composables and the
     // timed tests so both read the SAME numbers:
