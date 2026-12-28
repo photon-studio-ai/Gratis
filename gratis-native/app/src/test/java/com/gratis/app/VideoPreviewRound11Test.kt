@@ -303,13 +303,16 @@ class VideoPreviewRound11Test {
         assertNear("download icon visible ink width", 40f, dlInk.width, 3f)
         assertNear("download icon visible ink height", 40f, dlInk.height, 3f)
 
-        // black sides of the video area, opaque page fill, opaque black above the sheet
+        // black sides of the video area, opaque page fill, and (ROUND 15 ITEM 2) the CHAT above the sheet
         val side = rgb(bmp, 6, 1500)
         assertTrue("the video area's side must be black, got $side", side.first < 8 && side.second < 8 && side.third < 8)
         val pageFill = rgb(bmp, 540, 140)
         assertTrue("the sheet header fill must be the opaque #181818, got $pageFill", pageFill.first in 22..27 && pageFill.second in 22..27 && pageFill.third in 22..27)
         val above = rgb(bmp, 10, 10)
-        assertTrue("the area above the sheet must be OPAQUE black, got $above", above.first < 8 && above.second < 8 && above.third < 8)
+        assertTrue(
+            "ROUND 15 ITEM 2: the area above the settled sheet must be the CHAT (#101010), not a black layer, got $above",
+            above.first in 14..18 && above.second in 14..18 && above.third in 14..18,
+        )
         val footer = rgb(bmp, 100, 2350)
         assertTrue("the footer must be the opaque page fill, got $footer", footer.first in 22..27 && footer.second in 22..27 && footer.third in 22..27)
     }
@@ -370,13 +373,14 @@ class VideoPreviewRound11Test {
     }
 
     @Test
-    fun theSheetIsFullyOpaqueSoTheChatNeverShowsThrough() {
+    fun theChatStaysVisibleAboveTheMovingSheetAndTheSheetItselfIsOpaque() {
         compose.mainClock.autoAdvance = false
         render()
         compose.waitForIdle()
-        // Advance to a mid-slide position with NO screenshot beforehand (so the capture cannot disturb
-        // the animation's clock), then read the drawn pixels: the backdrop is solid black and whatever
-        // part of the moving sheet is on screen is solid #181818 — never a blend with the chat behind.
+        // ROUND 15 ITEM 2 (owner, 2026-12-28): while the sheet slides up the chat stays visible ABOVE it
+        // (no black layer over the whole screen) and the moving sheet itself is solid #181818 — never a
+        // blend with the chat behind. Advance to a mid-slide position with NO screenshot beforehand (so
+        // the capture cannot disturb the animation's clock), then read the drawn pixels.
         var mid = 2400f
         var frames = 0
         while (frames < 40 && (mid >= 2300f || mid <= 130f)) {
@@ -388,18 +392,61 @@ class VideoPreviewRound11Test {
         assertTrue("the sheet must be seen sliding (mid top $mid after $frames frames)", mid > 130f && mid < 2300f)
         val bmp = capture()
         val above = rgb(bmp, 10, 10)
-        assertTrue("the backdrop above the sheet must be OPAQUE black, got $above", above.first < 8 && above.second < 8 && above.third < 8)
+        assertTrue("the chat must be visible above the moving sheet (no black layer), got $above", above.first in 14..18 && above.second in 14..18 && above.third in 14..18)
         val fill = rgb(bmp, 540, (mid + 50f).toInt())
         assertTrue("the moving sheet must be fully opaque #181818, got $fill", fill.first in 22..27 && fill.second in 22..27 && fill.third in 22..27)
-        // The chat's own #101010 must not be visible anywhere in the top band above the sheet.
         var chatPixels = 0
+        var blackPixels = 0
         for (y in 0 until (mid - 2f).toInt().coerceAtMost(1200)) {
             for (x in 0 until 1080 step 40) {
                 val c = rgb(bmp, x, y)
                 if (c.first in 14..18 && c.second in 14..18 && c.third in 14..18) chatPixels++
+                if (c.first < 4 && c.second < 4 && c.third < 4) blackPixels++
             }
         }
-        assertEquals("the chat colour (#101010) must not show through the backdrop", 0, chatPixels)
+        assertTrue("the chat colour (#101010) must be visible above the moving sheet (got $chatPixels chat pixels)", chatPixels > 0)
+        assertEquals("no black layer may sit above the moving sheet", 0, blackPixels)
+        // A hard edge: just above the sheet's top edge is the chat, just below it the opaque sheet.
+        val edge = (mid - 1f).toInt().coerceAtLeast(1)
+        val aboveEdge = rgb(bmp, 540, (edge - 3).coerceAtLeast(0))
+        assertTrue("just above the sheet edge must be the chat, got $aboveEdge", aboveEdge.first in 14..18 && aboveEdge.second in 14..18 && aboveEdge.third in 14..18)
+        val belowEdge = rgb(bmp, 540, (edge + 6).coerceAtMost(2399))
+        assertTrue("just below the sheet edge must be the opaque sheet, got $belowEdge", belowEdge.first in 22..27 && belowEdge.second in 22..27 && belowEdge.third in 22..27)
+    }
+
+    @Test
+    fun theChatStaysVisibleAboveTheSheetWhileItSlidesDown() {
+        compose.mainClock.autoAdvance = false
+        render()
+        compose.waitForIdle()
+        settle()
+        // ROUND 15 ITEM 2: the close slide (200 ms) also moves over a VISIBLE chat, with no black layer.
+        // Start the close BEFORE any capture (so the capture cannot disturb the clock), advance to a mid
+        // position, then read the drawn pixels once.
+        compose.onNodeWithTag("preview_close", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        var mid = 126f
+        var frames = 0
+        while (frames < 40 && (mid <= 130f || mid >= 2300f)) {
+            compose.mainClock.advanceTimeBy(16)
+            compose.waitForIdle()
+            mid = boundsPx("preview_video_page").top
+            frames++
+        }
+        assertTrue("the sheet must be seen sliding down (mid top $mid after $frames frames)", mid > 130f && mid < 2300f)
+        val bmp = capture()
+        val above = rgb(bmp, 10, 10)
+        assertTrue("the chat must be visible above the sheet sliding down (no black layer), got $above", above.first in 14..18 && above.second in 14..18 && above.third in 14..18)
+        val fill = rgb(bmp, 540, (mid + 50f).toInt())
+        assertTrue("the sheet sliding down must stay fully opaque #181818, got $fill", fill.first in 22..27 && fill.second in 22..27 && fill.third in 22..27)
+        var blackPixels = 0
+        for (y in 0 until (mid - 2f).toInt().coerceAtMost(1200)) {
+            for (x in 0 until 1080 step 40) {
+                val c = rgb(bmp, x, y)
+                if (c.first < 4 && c.second < 4 && c.third < 4) blackPixels++
+            }
+        }
+        assertEquals("no black layer may sit above the sheet while it slides down", 0, blackPixels)
     }
 
     @Test

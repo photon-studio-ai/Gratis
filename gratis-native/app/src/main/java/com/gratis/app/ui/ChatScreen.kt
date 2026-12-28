@@ -456,9 +456,11 @@ fun ChatScreen(
     // 100 ms open fade. The overlay itself is shown by the top-level image host (or this screen's local
     // fallback host), so it sits above the tab bar, composer, header and system bars.
     fun openPreview(item: PreviewAttachment) {
-        // ONLY the image preview freezes the page (round 6). Video and file previews are locked and keep
-        // their round-5 behavior exactly: the keyboard closes and the chat follows it as before.
-        if (item.kind == ComposerAttachmentKind.IMAGE) {
+        // ROUND 15 ITEM 2: the video sheet now slides over a VISIBLE chat (no black backdrop), so the chat
+        // must not move while it slides: IMAGE and VIDEO previews both hold the page at the IME it is
+        // currently laid out with (the keyboard closes under the sheet, released once the sheet has
+        // landed). The FILE preview (locked round-5 Dialog) keeps its old behaviour.
+        if (item.kind == ComposerAttachmentKind.IMAGE || item.kind == ComposerAttachmentKind.VIDEO) {
             previewFreezeImePx = imeNowPx
             previewCovered = false
             previewClosing = false

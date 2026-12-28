@@ -11,14 +11,16 @@
 //          caps/joins, no fill, no circle): 50 px at (832,165) and 46 px at (976,165), 130 px targets.
 //          Pinch/double-tap zoom stays clipped inside the image area. Whole preview cross-fades 100 ms
 //          in / 130 ms out; a 60 ms grey press circle precedes the open; the pencil shows "Coming soon".
-//   VIDEO (ROUND 11 ITEM 4): an in-window, fully opaque sheet from y=126 to y=2400 that slides up and
-//          down in 200 ms; opens PAUSED; the owner's exact px header (X 45 px at 105,231; title 17.6 sp
-//          at y=231; share tray+arrow 50 px at 975,231), video area y 302..2114 contain-fit with black
-//          sides, 175 px play circle at (540,1208), and the time pill / fullscreen / 39 px seek thumb
-//          drawn OVER the video; Download is the 414 x 152 px button at x 333..747, y 2159..2311. It
-//          really plays (android.widget.VideoView on the saved bytes, in a temp cache file).
+//   VIDEO (ROUND 11 ITEM 4): an in-window sheet from y=126 to y=2400 that slides up and down in 200 ms;
+//          opens PAUSED; the owner's exact px header (X 45 px at 105,231; title 17.6 sp at y=231; share
+//          tray+arrow 50 px at 975,231), video area y 302..2114 contain-fit with black sides, 175 px play
+//          circle at (540,1208), and the time pill / fullscreen / 39 px seek thumb drawn OVER the video;
+//          Download is the 414 x 152 px button at x 333..747, y 2159..2311. It really plays
+//          (android.widget.VideoView on the picked URI / recorded file, never on a copy of the bytes).
+//          ROUND 15 ITEM 2: the white page is opaque, but there is NO full-screen black backdrop — the
+//          chat stays visible above the moving sheet during both 200 ms slides and does not move.
 //   FILE:  the same page as the video with the text content (or the name and type) and "Download".
-// X or Back closes; video and file slide down in ~100 ms, the image cross-fades out in 130 ms.
+// X or Back closes; video and file slide down, the image cross-fades out in 130 ms.
 //
 // Everything is our own drawing (play/pause, ring spinner, fullscreen corners, X, pencil, share) and no
 // other product's name or mark is used. All px are the owner's 1080 x 2400 screen px (1 dp = 2.75 px).
@@ -742,9 +744,11 @@ private const val VIDEO_DOWNLOAD_TEXT_SP = 17.28f
 private const val VIDEO_DOWNLOAD_ICON_PX = 40f
 
 /**
- * ROUND 11 ITEM 4: the video preview. A fully opaque sheet from y=126 to y=2400 that slides up on open
- * (200 ms) and down on close (200 ms, X or Back), in the activity's own window (no Dialog, no scrim
- * alpha). The player OPENS PAUSED: onPrepared never calls start() unless the owner already tapped play.
+ * ROUND 11 ITEM 4: the video preview. A sheet from y=126 to y=2400 that slides up on open (200 ms) and
+ * down on close (200 ms, X or Back), in the activity's own window (no Dialog). ROUND 15 ITEM 2: only the
+ * sheet is opaque (page #181818, video area black); the root is transparent so the chat stays visible
+ * above the moving sheet. The player OPENS PAUSED: onPrepared never calls start() unless the owner
+ * already tapped play.
  */
 @Composable
 private fun VideoSheetPreview(
@@ -914,10 +918,10 @@ private fun VideoSheetPreview(
     Box(
         Modifier
             .fillMaxSize()
-            // ROUND 11 ITEM 4: FULLY OPAQUE. The root is solid black and the sheet is solid #181818;
-            // nothing fades its alpha, so the chat never shows through while the sheet slides.
-            .background(Color.Black)
-            // Taps never reach the chat behind (the buttons are children and take their own taps).
+            // ROUND 15 ITEM 2 (owner, 2026-12-28): NO BLACK BACKDROP. The root is transparent, so the chat
+            // stays visible above the moving sheet during BOTH 200 ms slides (up and down); black lives
+            // only inside the sheet (the opaque #181818 page and its black video area). The full-screen
+            // pointerInput still swallows taps so nothing behind the sheet moves or reacts.
             .pointerInput(Unit) { detectTapGestures { } }
             .testTag("preview_overlay")
     ) {
