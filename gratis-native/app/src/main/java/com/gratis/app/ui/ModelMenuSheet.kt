@@ -22,6 +22,9 @@
 // name — the effort label rolls the same way — over 150 ms, see VoiceComposer's ModelChip).
 package com.gratis.app.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -45,6 +48,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +73,8 @@ import com.gratis.app.data.ModelOption
 import com.gratis.app.data.NativePreferences
 import com.gratis.app.data.ProviderCatalog
 import com.gratis.app.ui.theme.InterTight
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private enum class ModelPage { MAIN, EFFORT, MORE }
 
@@ -130,9 +136,12 @@ internal fun ModelMenuSheet(
     val allModels = ProviderCatalog.modelOptions
     val mainModels = allModels.take(4)
     val moreModels = allModels.drop(4)
-    val selectedProvider = preferences.selectedProvider()
-    val selectedModel = preferences.selectedModel()
     var showKeyNote by remember { mutableStateOf(false) }
+    // ROUND 16 ITEM B: the picked row (blue at once, tick slides to it, one highlight sweep) and the
+    // pill-label callback that runs ~200 ms after the pick.
+    var pickSweepToken by remember { mutableStateOf(0) }
+    var pickSweepId by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
 
     val pageTop = when (page) {
         ModelPage.MAIN -> MODEL_TOP_PX
@@ -159,9 +168,21 @@ internal fun ModelMenuSheet(
             }
         },
         onDismiss = onDismiss,
+        openMs = MODEL_OPEN_MS,
+        openP = MODEL_OPEN_P,
+        pageSpec = { from, to -> modelPageSpec(from, to) },
         heightFollowsTop = true,
     ) { controller ->
-        SheetPageSwitcher(target = page, modifier = Modifier.fillMaxSize()) { shown ->
+        SheetPageSwitcher(
+            target = page,
+            modifier = Modifier.fillMaxSize(),
+            fadeOutMs = MODEL_PAGE_FADE_OUT_MS,
+            fadeInMs = MODEL_PAGE_FADE_IN_MS,
+        ) { shown ->
+            // ROUND 16 ITEM B: read the selected model HERE (inside the page content) so the row colours
+            // update on the very frame the pick is made (the pick state is read in this same scope).
+            val selectedProvider = preferences.selectedProvider()
+            val selectedModel = preferences.selectedModel()
             val shownPage = shown as ModelPage
             Box(Modifier.fillMaxSize()) {
                 SheetHeader(
@@ -185,10 +206,20 @@ internal fun ModelMenuSheet(
                         selectedProvider = selectedProvider,
                         selectedModel = selectedModel,
                         effort = currentEffort,
+                        sweepId = pickSweepId,
+                        sweepToken = pickSweepToken,
                         onPickModel = { model ->
-                            preferences.setModel(model.provider, model.id)
-                            onSelectionChanged()
-                            controller.close()
+                            if (pickSweepId.isEmpty()) {
+                                pickSweepId = model.id
+                                pickSweepToken++
+                                preferences.setModel(model.provider, model.id)
+                                scope.launch {
+                                    delay(PICK_TICK_MS.toLong())
+                                    controller.close(PICK_DROP_MS)
+                                    delay((CALLBACK_MS - PICK_TICK_MS).toLong())
+                                    onSelectionChanged()
+                                }
+                            }
                         },
                         onOpenEffort = { page = ModelPage.EFFORT },
                         onOpenMore = { page = ModelPage.MORE },
@@ -199,17 +230,32 @@ internal fun ModelMenuSheet(
                         onPick = { level ->
                             preferences.setEffort(level)
                             currentEffort = level
-                            onSelectionChanged()
+                            // ROUND 16 ITEM B: the effort label in the pill rolls the same way, ~200 ms
+                            // after the pick.
+                            scope.launch {
+                                delay(CALLBACK_MS.toLong())
+                                onSelectionChanged()
+                            }
                         },
                     )
                     ModelPage.MORE -> MoreModelsPage(
                         models = moreModels,
                         selectedProvider = selectedProvider,
                         selectedModel = selectedModel,
+                        sweepId = pickSweepId,
+                        sweepToken = pickSweepToken,
                         onPickModel = { model ->
-                            preferences.setModel(model.provider, model.id)
-                            onSelectionChanged()
-                            controller.close()
+                            if (pickSweepId.isEmpty()) {
+                                pickSweepId = model.id
+                                pickSweepToken++
+                                preferences.setModel(model.provider, model.id)
+                                scope.launch {
+                                    delay(PICK_TICK_MS.toLong())
+                                    controller.close(PICK_DROP_MS)
+                                    delay((CALLBACK_MS - PICK_TICK_MS).toLong())
+                                    onSelectionChanged()
+                                }
+                            }
                         },
                     )
                 }
@@ -235,6 +281,8 @@ private fun ModelMainPage(
     selectedProvider: String,
     selectedModel: String,
     effort: String,
+    sweepId: String,
+    sweepToken: Int,
     onPickModel: (ModelOption) -> Unit,
     onOpenEffort: () -> Unit,
     onOpenMore: () -> Unit,
@@ -260,6 +308,7 @@ private fun ModelMainPage(
                             model = model,
                             selected = model.provider == selectedProvider && model.id == selectedModel,
                             shape = groupShape(index, models.size),
+                            sweep = if (sweepId == model.id) sweepToken else 0,
                             onClick = { onPickModel(model) },
                         )
                         if (index != models.lastIndex) Spacer(Modifier.height(sheetDp(ROW_GAP_PX)))
@@ -310,6 +359,11 @@ private fun ModelMainPage(
         )
     }
 }
+
+/** ROUND 16 ITEM B: pick timing — tick slide 130 ms, sheet drop 100 ms, pill roll starts at ~200 ms. */
+internal const val PICK_TICK_MS = 130
+internal const val PICK_DROP_MS = 100
+internal const val CALLBACK_MS = 200
 
 // Vertical gaps derived from the owner's numbers (rel, from the sheet top):
 //   rows end at 208 + 4*167 + 3*6 = 894; footnote top 921 -> gap 27; footnote ends 1012; effort top
@@ -364,12 +418,26 @@ private fun ModelFloatingTick(
 ) {
     val index = models.indexOfFirst { it.provider == selectedProvider && it.id == selectedModel }
     val rowTop = { i: Int -> i * (MODEL_ROW_PX + ROW_GAP_PX) }
-    val tickY = if (index >= 0) rowTop(index) + (MODEL_ROW_PX - TICK_H_PX) / 2f else -1000f
+    val tickY = remember {
+        Animatable(if (index >= 0) rowTop(index) + (MODEL_ROW_PX - TICK_H_PX) / 2f else -1000f)
+    }
+    var lastIndex by remember { mutableStateOf(index) }
+    LaunchedEffect(index) {
+        if (index >= 0) {
+            val target = rowTop(index) + (MODEL_ROW_PX - TICK_H_PX) / 2f
+            if (lastIndex >= 0) {
+                tickY.animateTo(target, tween(PICK_TICK_MS, easing = FastOutSlowInEasing))
+            } else {
+                tickY.snapTo(target)
+            }
+        }
+        lastIndex = index
+    }
     if (index >= 0) {
         val model = models[index]
         Box(
             Modifier
-                .offset(x = sheetDp(1047f - 34f - TICK_W_PX - SIDE_PX), y = sheetDp(tickY))
+                .offset(x = sheetDp(1047f - 34f - TICK_W_PX - SIDE_PX), y = sheetDp(tickY.value))
                 .size(width = sheetDp(TICK_W_PX), height = sheetDp(TICK_H_PX))
                 .semantics { this[ModelBadgeTextKey] = "tick" }
                 .testTag("model_menu_tick_${modelTagId(model.id)}"),
@@ -496,6 +564,8 @@ private fun MoreModelsPage(
     models: List<ModelOption>,
     selectedProvider: String,
     selectedModel: String,
+    sweepId: String,
+    sweepToken: Int,
     onPickModel: (ModelOption) -> Unit,
 ) {
     Box(Modifier.fillMaxSize().testTag("model_menu_more_page")) {
@@ -509,6 +579,7 @@ private fun MoreModelsPage(
                     model = model,
                     selected = model.provider == selectedProvider && model.id == selectedModel,
                     shape = groupShape(index, models.size),
+                    sweep = if (sweepId == model.id) sweepToken else 0,
                     onClick = { onPickModel(model) },
                 )
                 if (index != models.lastIndex) Spacer(Modifier.height(sheetDp(ROW_GAP_PX)))
@@ -534,6 +605,7 @@ private fun ModelRow(
     model: ModelOption,
     selected: Boolean,
     shape: RoundedCornerShape,
+    sweep: Int,
     onClick: () -> Unit,
 ) {
     Row(
@@ -542,7 +614,7 @@ private fun ModelRow(
             .height(sheetDp(MODEL_ROW_PX))
             .clip(shape)
             .background(SheetCard)
-            .sheetRowTap(onClick = onClick)
+            .sheetRowTap(sweep = sweep, onClick = onClick)
             .padding(start = sheetDp(ROW_TEXT_INSET_PX), end = sheetDp(ROW_TEXT_INSET_PX))
             .testTag("model_menu_row_${modelTagId(model.id)}"),
         verticalAlignment = Alignment.CenterVertically,

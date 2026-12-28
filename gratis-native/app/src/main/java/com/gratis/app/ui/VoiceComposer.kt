@@ -31,6 +31,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.animateDpAsState
@@ -497,6 +498,8 @@ private val Dim = Color(0xFFA2A29C)         // the effort word in the pill (olde
 /** Item 11: the model name is #F1F1F1 and the effort word beside it is #C2C2C2, both measured. */
 internal val PillText = Color(0xFFF1F1F1)
 internal val PillEffort = Color(0xFFC2C2C2)
+/** ROUND 16 ITEM B: the pill roll's current progress (0 = old text leaving, 1 = new text in place). */
+internal val PillRollProgressKey = SemanticsPropertyKey<Float>("PillRollProgress")
 private val DiscWhite = Color(0xFFEFEFEF)   // the waveform disc
 // Item 8: the bars inside the white disc are #181818, two steps below the card's own #1F1F1F, so the
 // glyph reads as ink on paper. It is its own constant because the send arrow keeps #1F1F1F.
@@ -2479,6 +2482,11 @@ private fun TypedWaveformCircle(
 /**
  * The model + effort pill. It is exactly as tall as the circles beside it, is a full capsule, and its
  * text is TWO-TONE: the model name in bright off-white and the effort word in a dimmer grey.
+ *
+ * ROUND 16 ITEM B (owner, 2026-12-28): TAPPING THE PILL shows the shared left-to-right press highlight
+ * (sheetRowTap) while the keyboard goes and the sheet rises. When the name or the effort word changes
+ * (after a model / effort pick, ~200 ms later) each part ROLLS: the old text slides up and out, the new
+ * text comes from below, ~150 ms (RollingPillText). The effort word rolls the same way.
  */
 @Composable
 private fun ModelChip(label: String, onClick: () -> Unit, enabled: Boolean = true) {
@@ -2492,10 +2500,9 @@ private fun ModelChip(label: String, onClick: () -> Unit, enabled: Boolean = tru
             .clip(RoundedCornerShape(50))
             .background(Btn)
             // A HIDDEN PILL MUST NOT TOUCH. While the composer is collapsed this row is at alpha 0 but
-            // still laid out over the left half of the bar; a disabled clickable is not enough, so the
-            // modifier is not attached at all until the pill is really visible. Nothing about the
-            // animation changes: the row exists either way and only its alpha and scale move.
-            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
+            // still laid out over the left half of the bar; a disabled tap is not enough, so no click
+            // is attached at all until the pill is really visible.
+            .sheetRowTap(enabled = enabled, onClick = onClick)
             .testTag("model_picker")
             // 46 px of space before the model name and 44 px after the effort word, so the two glyph
             // edges sit where the reference puts them (16.727 dp and 16 dp).
@@ -2507,18 +2514,58 @@ private fun ModelChip(label: String, onClick: () -> Unit, enabled: Boolean = tru
     ) {
         // ITEM 11: the font is 0.93 of the old 13.8 sp, which takes the glyph height from 29 px to 27 px.
         // The two tags are there so a test can measure the 46 px and 44 px paddings on the real nodes.
-        Text(
-            name, color = PillText, fontSize = COMPOSER_PILL_TEXT_SP.sp,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.testTag("model_pill_name"),
-        )
+        RollingPillText(name, PillText, "model_pill_name")
         if (effort.isNotEmpty()) {
             Spacer(Modifier.width(5.dp))
+            RollingPillText(effort, PillEffort, "model_pill_effort")
+        }
+    }
+}
+
+/**
+ * ROUND 16 ITEM B: one rolling text in the pill. When [text] changes the old text slides UP and out
+ * while the new text comes from BELOW, ~150 ms. At rest only one text is composed and it carries [tag].
+ */
+@Composable
+private fun RollingPillText(text: String, color: Color, tag: String) {
+    var current by remember { mutableStateOf(text) }
+    var previous by remember { mutableStateOf(text) }
+    val roll = remember { Animatable(1f) }
+    LaunchedEffect(text) {
+        if (text != current) {
+            previous = current
+            current = text
+            roll.snapTo(0f)
+            roll.animateTo(1f, tween(150, easing = FastOutSlowInEasing))
+        }
+    }
+    val p = roll.value
+    Box(Modifier.clipToBounds()) {
+        if (p < 1f) {
             Text(
-                effort, color = PillEffort, fontSize = COMPOSER_PILL_TEXT_SP.sp, maxLines = 1,
-                modifier = Modifier.testTag("model_pill_effort"),
+                previous,
+                color = color.copy(alpha = 1f - p),
+                fontSize = COMPOSER_PILL_TEXT_SP.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.graphicsLayer {
+                    translationY = -p * size.height
+                },
             )
         }
+        Text(
+            current,
+            color = if (p < 1f) color.copy(alpha = p) else color,
+            fontSize = COMPOSER_PILL_TEXT_SP.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .graphicsLayer {
+                    translationY = if (p < 1f) (1f - p) * size.height else 0f
+                }
+                .semantics { this[PillRollProgressKey] = p }
+                .testTag(tag),
+        )
     }
 }
 

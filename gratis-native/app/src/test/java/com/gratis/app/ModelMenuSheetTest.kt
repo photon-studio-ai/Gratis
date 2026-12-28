@@ -30,6 +30,8 @@ import com.gratis.app.ui.ModelBadgeTextKey
 import com.gratis.app.ui.ModelMenuSheet
 import com.gratis.app.ui.ModelTextColorKey
 import com.gratis.app.ui.ModelTextSizeSpKey
+import com.gratis.app.ui.modelOpenProgressAt
+import com.gratis.app.ui.modelPageProgressAt
 import com.gratis.app.ui.SHEET_BODY_ARGB
 import com.gratis.app.ui.SHEET_FILL_ARGB
 import com.gratis.app.ui.SHEET_SCRIM_ALPHA
@@ -211,21 +213,24 @@ class ModelMenuSheetTest {
      * page, and 90 ms after the swap the new page is present and the old page is still absent.
      */
     private fun assertSequentialSwap(what: String, frames: List<PageFrame>): PageFrame {
+        // ROUND 16 ITEM B (model pages): the OLD page fades out in ~33 ms, the NEW page is in by ~100 ms.
+        // The two pages are never in the tree at the same time.
         println("$what frames=${frames.joinToString { "${it.ms}:${if (it.old) "OLD" else ""}${if (it.now) "NEW" else ""}" }}")
         for (f in frames) {
             assertTrue("$what: both pages are composed at ${f.ms} ms", !(f.old && f.now))
             assertTrue("$what: neither page is composed at ${f.ms} ms", f.old || f.now)
         }
-        val at40 = frames.first { it.ms == 48 }
-        assertTrue("$what: the OLD page must be drawn at ~40 ms", at40.old)
-        assertTrue("$what: the NEW page must be absent at ~40 ms", !at40.now)
+        val at16 = frames.first { it.ms == 16 }
+        assertTrue("$what: the OLD page must still be drawn at ~16 ms", at16.old)
+        assertTrue("$what: the NEW page must be absent at ~16 ms", !at16.now)
+        // The fade-out is 33 ms; with a 16 ms frame clock and one recomposition frame for the swap the
+        // new page is first composed by ~96 ms (the owner's "new fades in by ~100 ms").
         val swap = frames.first { it.now }
+        assertTrue("$what: the NEW page must be in by ~112 ms (was ${swap.ms} ms)", swap.ms <= 112)
         assertTrue("$what: the swap frame (${swap.ms} ms) must not draw the old page", !swap.old)
-        val after = frames.firstOrNull { it.ms >= swap.ms + 90 }
-        assertTrue("$what: need a frame about 90 ms after the swap", after != null)
-        val afterFrame = after!!
-        assertTrue("$what: the NEW page must be present 90 ms after the swap (${afterFrame.ms} ms)", afterFrame.now)
-        assertTrue("$what: the OLD page must stay absent after the swap (${afterFrame.ms} ms)", !afterFrame.old)
+        val after = frames.first { it.ms == 128 }
+        assertTrue("$what: the NEW page must be present at ~128 ms", after.now)
+        assertTrue("$what: the OLD page must stay absent after the swap", !after.old)
         return swap
     }
 
@@ -304,15 +309,16 @@ class ModelMenuSheetTest {
     }
 
     @Test
-    fun theOpenSlideFollowsTheOwnersFiveFrames() {
-        // The owner's table, tested exactly (the keyframe spec is built from these arrays): 78, 88, 96,
-        // 98, 100 % at 0 / 33 / 66 / 99 / 132 ms of the 2400 -> 961 travel.
-        assertEquals("progress at 0 ms", 0.78f, sheetProgressAt(0), 0.001f)
-        assertEquals("progress at 33 ms", 0.88f, sheetProgressAt(33), 0.001f)
-        assertEquals("progress at 66 ms", 0.96f, sheetProgressAt(66), 0.001f)
-        assertEquals("progress at 99 ms", 0.98f, sheetProgressAt(99), 0.001f)
-        assertEquals("progress at 132 ms", 1.00f, sheetProgressAt(132), 0.001f)
-        assertNear("78 % top", 1279.9f, sheetTopAt(2400f, 964f, 0.78f), 0.2f)
+    fun theOpenSlideFollowsTheModelCurve() {
+        // ROUND 16 ITEM B (owner, 2026-12-28): the model sheet rises from the bottom with the curve
+        // 22, 46, 88, 96, 99, 100 % at 33 ms steps of the 2400 -> 964 travel.
+        assertEquals("progress at 0 ms", 0.22f, modelOpenProgressAt(0), 0.001f)
+        assertEquals("progress at 33 ms", 0.46f, modelOpenProgressAt(33), 0.001f)
+        assertEquals("progress at 66 ms", 0.88f, modelOpenProgressAt(66), 0.001f)
+        assertEquals("progress at 99 ms", 0.96f, modelOpenProgressAt(99), 0.001f)
+        assertEquals("progress at 132 ms", 0.99f, modelOpenProgressAt(132), 0.001f)
+        assertEquals("progress at 165 ms", 1.00f, modelOpenProgressAt(165), 0.001f)
+        assertNear("22 % top", 2084.1f, sheetTopAt(2400f, 964f, 0.22f), 0.5f)
         assertNear("100 % top", 964f, sheetTopAt(2400f, 964f, 1f), 0.2f)
 
         clearPrefs()
@@ -321,12 +327,12 @@ class ModelMenuSheetTest {
         render(preferences)
         compose.waitForIdle()
 
-        // The very first drawn frame is already 78 % of the way up (not the closed position).
+        // The very first drawn frame is already 22 % of the way up (not the closed position).
         val first = boundsPx("model_menu_sheet").top
-        assertNear("first frame is at 78 % of the travel", 1279.9f, first, 6f)
+        assertNear("first frame is at 22 % of the travel", 2084.1f, first, 6f)
         assertNear(
             "scrim at the first frame",
-            0.6f * 0.78f,
+            0.6f * 0.22f,
             compose.onNodeWithTag("model_menu_scrim", useUnmergedTree = true).fetchSemanticsNode().config[SheetScrimAlphaKey],
             0.02f,
         )
@@ -349,8 +355,13 @@ class ModelMenuSheetTest {
         }
         assertNear("the sheet settles at 964", 964f, tops.last(), 3f)
         assertNear("the scrim settles at 60 %", 0.6f, scrims.last(), 0.01f)
+        // The dim and the slide are read from the same progress on every frame.
+        for (i in tops.indices) {
+            val progress = (2400f - tops[i]) / 1436f
+            assertNear("scrim/slide ratio at frame $i", 0.6f * progress, scrims[i], 0.03f)
+        }
         // Each stop is crossed near its 33 ms step (16 ms clock and one-frame quantisation allow 3 frames).
-        for ((progress, nominalMs) in listOf(0.88f to 33, 0.96f to 66, 0.98f to 99, 1f to 132)) {
+        for ((progress, nominalMs) in listOf(0.46f to 33, 0.88f to 66, 0.96f to 99, 0.99f to 132, 1f to 165)) {
             val target = 2400f - 1436f * progress
             val idx = tops.indexOfFirst { it <= target + 2f }
             assertTrue("open stop $progress must be reached", idx >= 0)
@@ -379,7 +390,7 @@ class ModelMenuSheetTest {
     }
 
     @Test
-    fun theEffortPageGlidesTo1228AndMovesTheTickWithoutClosing() {
+    fun theEffortPageGlidesTo1229AndMovesTheTickWithoutClosing() {
         clearPrefs()
         val preferences = NativePreferences(ApplicationProvider.getApplicationContext())
         var dismissed = 0
@@ -395,7 +406,7 @@ class ModelMenuSheetTest {
         compose.mainClock.advanceTimeBy(100)
         compose.waitForIdle()
         val midway = boundsPx("model_menu_sheet").top
-        compose.mainClock.advanceTimeBy(120)
+        compose.mainClock.advanceTimeBy(180)
         compose.waitForIdle()
         val atEnd = boundsPx("model_menu_sheet").top
         println("MODEL-EFFORT tops start=$atStart mid=$midway end=$atEnd")
@@ -426,8 +437,12 @@ class ModelMenuSheetTest {
         // Pick High: the tick moves, the sheet stays, the stored value changes.
         compose.onNodeWithTag("model_menu_effort_high", useUnmergedTree = true).performClick()
         compose.waitForIdle()
-        // autoAdvance is off: let the tick move show on the next frame.
+        // ROUND 16 ITEM B: the effort label in the pill rolls ~200 ms after the pick, so the selection
+        // callback (which changes the label) arrives at ~200 ms, not instantly.
         compose.mainClock.advanceTimeBy(32)
+        compose.waitForIdle()
+        assertEquals("nothing is reported before ~200 ms", 0, changed)
+        compose.mainClock.advanceTimeBy(200)
         compose.waitForIdle()
         assertEquals("high", preferences.effort())
         assertEquals("the effort page must stay open", 1229f, boundsPx("model_menu_sheet").top, 4f)
@@ -438,7 +453,7 @@ class ModelMenuSheetTest {
 
         // Back returns to the model page (top 961); it does not close the sheet.
         compose.onNodeWithTag("model_menu_back", useUnmergedTree = true).performClick()
-        compose.mainClock.advanceTimeBy(260)
+        compose.mainClock.advanceTimeBy(320)
         compose.waitForIdle()
         assertNear("sheet top back on the main page", 964f, boundsPx("model_menu_sheet").top, 4f)
         assertExists("model_menu_main_page")
@@ -617,7 +632,8 @@ class ModelMenuSheetTest {
 
         // Every moving frame: the sheet only goes down and the dim only gets lighter, in the same frames.
         val present = frames.filter { it.present }
-        val moving = present.filter { it.top > restTop + 0.5f }
+        // Frames after the dismissal fires (overlay already removed) are not part of the slide.
+        val moving = present.filter { it.dismissed == 0 && it.top > restTop + 0.5f }
         assertTrue("the close must produce moving frames (got ${moving.size})", moving.size >= 5)
         for (i in 1 until moving.size) {
             assertTrue(
@@ -873,6 +889,105 @@ class ModelMenuSheetTest {
         }
         // More page top y=222.
         assertNear("more page top", 222f, boundsPx("model_menu_sheet").top, 2f)
+    }
+
+    // ---- ROUND 16 ITEM B: THE MODEL MOTION ---------------------------------------------------------
+
+    @Test
+    fun thePageChangeGlideFollowsTheModelCurve() {
+        // 250 ms, 74, 87, 92, 95 ... 100 % at 33 ms steps.
+        assertEquals("page glide at 0 ms", 0.74f, modelPageProgressAt(0), 0.001f)
+        assertEquals("page glide at 33 ms", 0.87f, modelPageProgressAt(33), 0.001f)
+        assertEquals("page glide at 66 ms", 0.92f, modelPageProgressAt(66), 0.001f)
+        assertEquals("page glide at 99 ms", 0.95f, modelPageProgressAt(99), 0.001f)
+        assertEquals("page glide at 250 ms", 1.00f, modelPageProgressAt(250), 0.001f)
+    }
+
+    @Test
+    fun pickingAModelTurnsTheRowBlueSlidesTheTickDropsTheSheetAndReportsAt200Ms() {
+        clearPrefs()
+        val preferences = NativePreferences(ApplicationProvider.getApplicationContext())
+        var dismissed = 0
+        var changed = 0
+        render(preferences, onDismiss = { dismissed++ }, onSelectionChanged = { changed++ })
+        compose.mainClock.autoAdvance = false
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(260) // let the open slide finish
+        compose.waitForIdle()
+        assertNear("settled top", 964f, boundsPx("model_menu_sheet").top, 2f)
+
+        // Tick geometry: row 1 (Gratis 1, selected) at 1172 + (167-46)/2 = 1232.5; row 2 at +173 = 1405.5.
+        val oldTickTop = 1232.5f
+        val newTickTop = 1405.5f
+        assertNear("tick starts on the selected row", oldTickTop, boundsPx("model_menu_tick_gratis_1").top, 2f)
+
+        compose.onNodeWithTag("model_menu_row_gemini_2.0_flash", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        // The click's state change lands on the next frame (16 ms), exactly as on the phone.
+        compose.mainClock.advanceTimeBy(16)
+        compose.waitForIdle()
+
+        // AT ONCE: the picked row turns the light blue, before the tick has moved.
+        assertEquals(
+            "the picked row turns blue at once",
+            MODEL_SELECTED_BLUE_ARGB,
+            compose.onNodeWithTag("model_menu_name_gemini_2.0_flash", useUnmergedTree = true)
+                .fetchSemanticsNode().config[ModelTextColorKey],
+        )
+        assertNear("the tick is still at the old row at ~16 ms", oldTickTop, boundsPx("model_menu_tick_gemini_2.0_flash").top, 20f)
+        assertNear("the sheet is still at rest", 964f, boundsPx("model_menu_sheet").top, 2f)
+
+        // MID-SLIDE (~64 ms): the tick is between the two rows; the sheet is still up (the drop waits
+        // for the 130 ms tick slide).
+        compose.mainClock.advanceTimeBy(48)
+        compose.waitForIdle()
+        val midTick = boundsPx("model_menu_tick_gemini_2.0_flash").top
+        assertTrue("the tick must be sliding between the rows (top $midTick)", midTick > oldTickTop + 20f && midTick < newTickTop - 20f)
+        assertNear("the sheet has not dropped yet at 64 ms", 964f, boundsPx("model_menu_sheet").top, 2f)
+        assertEquals("nothing reported yet", 0, changed)
+        assertEquals("not dismissed yet", 0, dismissed)
+
+        // ~164 ms: the tick has landed on the new row and the sheet is DROPPING (~100 ms). During the
+        // drop the whole page travels down with the sheet, so measure the tick relative to the sheet top.
+        compose.mainClock.advanceTimeBy(100)
+        compose.waitForIdle()
+        val sheetTop164 = boundsPx("model_menu_sheet").top
+        val tickRel164 = boundsPx("model_menu_tick_gemini_2.0_flash").top - sheetTop164
+        assertNear("the tick sits on the new row relative to the dropping sheet", newTickTop - 964f, tickRel164, 4f)
+        assertTrue("the sheet must be dropping by ~164 ms (top $sheetTop164)", sheetTop164 > 975f)
+        assertEquals("the drop is ~100 ms: still composed at ~164 ms", 0, dismissed)
+        assertEquals("selection not reported before 200 ms", 0, changed)
+
+        // ~224 ms: the selection callback has fired (so the pill rolls); the drop ends at ~230 ms.
+        compose.mainClock.advanceTimeBy(60)
+        compose.waitForIdle()
+        assertEquals("onSelectionChanged fires ~200 ms after the pick", 1, changed)
+        compose.mainClock.advanceTimeBy(40)
+        compose.waitForIdle()
+        assertEquals("the sheet is dismissed after the 100 ms drop (~230 ms)", 1, dismissed)
+        assertEquals("the model is saved at once", "gemini-2.0-flash", preferences.selectedModel())
+        compose.mainClock.autoAdvance = true
+    }
+
+    @Test
+    fun theXStillClosesInAbout150MsWhileAPickDropsIn100Ms() {
+        clearPrefs()
+        val preferences = NativePreferences(ApplicationProvider.getApplicationContext())
+        var dismissed = 0
+        render(preferences, onDismiss = { dismissed++ })
+        compose.mainClock.autoAdvance = false
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(260)
+        compose.waitForIdle()
+        compose.onNodeWithTag("model_menu_close", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(80)
+        compose.waitForIdle()
+        assertEquals("X: not dismissed before ~150 ms", 0, dismissed)
+        compose.mainClock.advanceTimeBy(120)
+        compose.waitForIdle()
+        assertEquals("X: dismissed after ~150 ms", 1, dismissed)
+        compose.mainClock.autoAdvance = true
     }
 
 }
