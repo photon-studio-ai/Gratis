@@ -3047,3 +3047,44 @@ first; release APK, same key every time. Full cause table: `ROUND17_CAUSE_LOG.md
   before installing. The real IME behaviour is proven on the JVM through the focus state and the
   published request count, not on the owner's glass; the 67 px text inset / light ink / bottom cover / card
   name are proven by JVM bounds and captured pixels, not yet by the owner's eyes.
+
+## ROUND 18 (owner, 2026-12-28) — sheet closing, file card, file preview markdown
+
+Owner's order: change only the three listed items; one commit per item; never weaken a test; release APK,
+same key every time. Full cause table: `ROUND18_CAUSE_LOG.md`.
+
+- **Item 1 — SHEET CLOSING (`73e4395`):** file preview, model, add to chat, add to project.
+  THE CAUSE: the sheet's drag was a `detectVerticalDragGestures` on the sheet box, so a drag starting on
+  scrollable content scrolled/stretched the content instead of moving the sheet; the release closed
+  whenever the drag passed 60 px; the close was a 150 ms tween with the dim in lockstep.
+  THE FIX: ONE drag session shared by the sheet's own pointer gesture and a `NestedScrollConnection` -
+  `onPostScroll` hands a pull-down at the content's top to the sheet (1:1 from the touch-down point,
+  touch slop added back only when the gesture starts at the top); `onPreScroll` lifts the sheet first
+  when dragging back up; `onPreFling` applies the release rules; the dim is 0.6 * (screenH - top) /
+  (screenH - restTop) so it fades with the position; `LocalOverscrollConfiguration = null` removes the
+  Android stretch. Release: moving up -> spring back ~130 ms; flick down (>= 600 px/s) or slow release
+  past half -> close; else spring back. X/Back close: 27/82/97/100 % down at 33 ms steps (132 ms), dim
+  gone by the second step (66 ms); the model pick's 100 ms drop keeps its tween. The file preview is
+  draggable too. Tests: model/add-sheet close curves + dim, 1:1 drag + dim, slow-release close,
+  scroll-then-drag, drag-up-first, and `SheetCloseRound18Test` (file preview close leaves the chat in its
+  final position and the keyboard closed).
+- **Item 2 — FILE CARD (`eadb306`):** one shared `FileCardFace` for the composer's and the sent-message
+  file card. Badge: rounded rectangle 83 x 59 px, radius 22, at 21 px left / 20 px top. Name: 13.5 sp,
+  line height 51 px (position unchanged: left 22, y=90, 3 lines, no extension). Border 2 px #555; the card
+  lights grey while pressed (non-consuming pointer observer + live `AttachmentFilePressedKey`). Sent
+  card: same design without the X, badge reads the extension ("MD"); "MARKDO" gone. Tests:
+  `FileCardRound18Test` (3).
+- **Item 3 — FILE PREVIEW (`76b91ea`):** sheet top 132; header X centre (105, 235); full name WITH
+  extension, 2 lines, no "..."; Code Render pill replaced by a </> icon (53 x 38 px ink, centre 843, 235);
+  copy 48 px at (980, 235); side padding 46 px; new `FilePreviewMarkdown`: body weight 400 / 66 px line,
+  H1 24 sp medium white / 86 px line, H2/H3 22 sp white with 110 px above, 18 px bullets at x=78 with
+  text at x=103, inline code JetBrainsMono #6CA9EE on a rounded #2E2E2E chip, bottom fade kept. Tests:
+  `AttachmentPreviewTest`, `FilePreviewTextRound17Test` (46 px), `FilePreviewRound18Test` (5).
+- **CI run `52352128544` on `76b91ea` (all three items), SUCCESS:** 502 total, 501 pass, 0 fail, 1 old
+  skip; `SheetCloseRound18Test 1/1`, `FileCardRound18Test 3/3`, `FilePreviewRound18Test 5/5`;
+  `minifyReleaseWithR8` ran; release not debuggable; `SIGNER: DEBUG KEY FALLBACK` -
+  `CN=Android Debug`, SHA-256 `cd3d5281de9efe798c7c7ab0ce904d5e9fff4da0c9a338cbf2faced9a992fce2`.
+- **APK:** `final-apk/gratis-composer-v1.22.apk`, 2,254,615 bytes, SHA-256
+  `20b14d833759caecc985318e34a5f34fbfbe56a35166092e6243834fbcc0b72e`, artifact `gratis-native-342`.
+- **Not proven / not working:** the drags and the overscroll behaviour are proven on the JVM, not on the
+  owner's glass; the signing key is still the owner's one-time phone step (`RELEASE_KEY_SETUP.md`).
