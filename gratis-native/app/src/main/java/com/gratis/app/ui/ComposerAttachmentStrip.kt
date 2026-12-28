@@ -45,6 +45,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -121,6 +124,10 @@ internal fun ComposerAttachmentStrip(
     // ROUND 16 ITEM C: the id of a FILE just returned by the picker: it scales up from its bottom-left
     // corner (~170 ms) and then its X fades in. Everything else is laid out exactly as before.
     enteringFileId: String? = null,
+    // ROUND 17 ITEM 1: reports each CARD's own rectangle (root px), so a tap on a card is left to the
+    // card (preview / X) while a tap on any other part of the box focuses the field and opens the
+    // keyboard. null everywhere except the real composer.
+    onTileBounds: ((String, Rect) -> Unit)? = null,
 ) {
     val density = LocalDensity.current
     val pxPerDp = density.density
@@ -184,6 +191,7 @@ internal fun ComposerAttachmentStrip(
                             onPreview = onPreview,
                             dpOf = dpOf,
                             entering = attachment.kind == ComposerAttachmentKind.FILE && attachment.id == enteringFileId,
+                            onBounds = onTileBounds,
                         )
                     }
                 }
@@ -289,6 +297,7 @@ private fun AttachmentTile(
     onPreview: (ComposerAttachment) -> Unit,
     dpOf: (Float) -> Dp,
     entering: Boolean = false,
+    onBounds: ((String, Rect) -> Unit)? = null,
 ) {
     // ROUND 16 ITEM C: the file card scales up from small at its bottom-left (~170 ms), then its X
     // fades in. Remembered per id, so every later recomposition keeps the final state.
@@ -332,6 +341,10 @@ private fun AttachmentTile(
                 scaleY = enterScale.value
                 transformOrigin = TransformOrigin(0f, 1f)
             }
+            .then(
+                if (onBounds != null) Modifier.onGloballyPositioned { onBounds(attachment.id, it.boundsInRoot()) }
+                else Modifier
+            )
             .semantics { this[AttachmentEnterScaleKey] = enterScale.value }
             // ROUND 5 ITEM 4: tapping the thumbnail (anywhere but the X, which is a child and consumes
             // its own tap) opens the preview; the shared press state gives the tap its visible response.

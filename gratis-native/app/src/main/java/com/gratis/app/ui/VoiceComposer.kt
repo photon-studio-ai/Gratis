@@ -201,6 +201,15 @@ internal val Caret = Color(0xFFEDEDED)
  */
 internal val ComposerCaretRectKey = SemanticsPropertyKey<Rect>("ComposerCaretRect")
 
+/**
+ * ROUND 17 ITEM 1 (owner, 2026-12-28): how many times a tap in the box asked the keyboard to show.
+ * A tap anywhere in the box except its buttons and cards focuses the field and shows the keyboard -
+ * also when the field already has focus (the caret is drawn while the keyboard is closed). This
+ * counter lets a JVM test prove the request without a real IME (the fake controller records the same
+ * call). It draws nothing and takes no space.
+ */
+internal val ComposerKeyboardShowCountKey = SemanticsPropertyKey<Int>("ComposerKeyboardShowCount")
+
 // ---- C1: the caret's solid-then-blink rule ---------------------------------------------------------
 /** How long the caret stays SOLID after the last keystroke, Backspace, Enter, paste, tap, cursor move or selection change. */
 internal const val COMPOSER_CARET_SOLID_MS = 500L
@@ -1157,19 +1166,16 @@ fun VoiceComposer(
     // travel is that exact inset (the same 1:1 travel imePadding gives), so a JVM test can drive a
     // keyboard animation frame by frame. It changes nothing when null.
     imeOverridePx: Int? = null,
-    // H1 — AN ACCEPTED-AND-IGNORED TEST SEAM, AND NOTHING MORE.
+    // ROUND 17 ITEM 1 (owner, 2026-12-28): THE ONE FOCUS + KEYBOARD GATE IS BACK.
     //
-    // This parameter exists for ONE reason: two locked tests (ComposerG1TapNoKeyboardRestartUiTest and
-    // ComposerF2SelectionGateUiTest) name `keyboardControllerOverride` in their `VoiceComposer(...)` call,
-    // and without it the whole test task fails to compile with "No parameter with name
-    // 'keyboardControllerOverride' found", so CI can never be green. Adding the parameter is the only way
-    // to make them compile without editing a test.
-    //
-    // IT IS DELIBERATELY IGNORED. The body never reads it. This composer still makes ZERO keyboard
-    // requests - there is no `PlatformKeyboardController` here, no `focusRequester`, no show/hide call
-    // anywhere in the file - so a recorder injected through this seam can only ever record nothing, which
-    // is exactly what those tests assert. Do not wire it up; wiring it up would put the deleted keyboard
-    // machinery back, which is the very thing this composer exists to remove.
+    // A tap anywhere in the box (except its buttons and cards) focuses the field AND asks the keyboard
+    // to show, even if the field already has focus (the caret shows while the keyboard is closed). The
+    // tap and the after-picker focus request both go through ONE KeyboardController: production is
+    // PlatformKeyboardController (focusRequester.requestFocus() then keyboard.show()); a test may inject
+    // a recording fake through this seam. When the field is focused and the keyboard is already up, a
+    // tap makes NO request at all, so the owner's G1 rule (no IME restart / flicker on a tap in the
+    // text) still holds - and the two locked tests that inject a recorder while the keyboard is up
+    // still record zero requests.
     keyboardControllerOverride: KeyboardController? = null,
     // ROUND 4 (owner, 2026-12-24): ATTACHMENTS IN THE CHAT BOX. The list lives in ChatScreen; the box
     // grows upward by attachmentLiftPx (0..270 px, animated by ChatScreen), the row sits 20 px in from
@@ -1199,10 +1205,24 @@ fun VoiceComposer(
     // that assert "no keyboard request" stay true.
     val focusRequester = remember { FocusRequester() }
     val softwareKeyboard = LocalSoftwareKeyboardController.current
+    // ROUND 17 ITEM 1: the ONE keyboard/focus gate is back for the box tap and the picker return.
+    // A test can inject a recording fake; production uses the platform focus requester + IME show.
+    val focusManager = LocalFocusManager.current
+    val keyboardController: KeyboardController = keyboardControllerOverride ?: PlatformKeyboardController(
+        softwareKeyboard, focusManager, focusRequester
+    )
+    // ROUND 17 ITEM 1: whether the field currently has focus is tracked again (the old variant-B
+    // logging-only observer could not know it): a tap must focus an unfocused field, and must still
+    // re-show the keyboard on a field that already has focus (the caret shows, the keyboard is closed).
+    var fieldFocused by remember { mutableStateOf(false) }
+    // How many taps asked the keyboard to show (published for the JVM tests).
+    var keyboardShowRequests by remember { mutableStateOf(0) }
     LaunchedEffect(focusRequestToken) {
         if (focusRequestToken > 0) {
-            runCatching { focusRequester.requestFocus() }
-            softwareKeyboard?.show()
+            runCatching {
+                keyboardController.request(show = true, reason = "picker returned: focus and show keyboard")
+            }
+            keyboardShowRequests = keyboardShowRequests + 1
         }
     }
     val currentOnSend by rememberUpdatedState(onSend)
@@ -1381,6 +1401,31 @@ fun VoiceComposer(
     // `isImeVisible` to go false cost 3-4 dead frames (it only flips after the IME has finished sliding),
     // which is why the shrink looked late and the whole close took 13-14 frames. The live inset decides.
     val keyboardVisible = keyboardVisibleOverride ?: composerKeyboardVisible(imeHeightPx, hideStarted)
+    // ROUND 17 ITEM 1: THE TAP-TO-KEYBOARD RULE. A tap anywhere in the box except its buttons and
+    // cards focuses the field AND asks the keyboard to show, even if the field already has focus.
+    // When the field is focused and the keyboard is already visible (the owner's G1 rule) it makes NO
+    // request at all, so the IME is never restarted / flickered by a tap on the text.
+    val imeVisible = WindowInsets.isImeVisible
+    // A live copy for the pointer handler: pointerInput(Unit) is created once and captures plain
+    // values, so a stale `keyboardVisible` would make the decision wrong after the keyboard opened.
+    // `keyboardVisible` is the live IME inset (> 0 and not closing) or the test's override; that is
+    // the SAME flag the card's state machine uses. (WindowInsets.isImeVisible was tried too, but the
+    // JVM test environment reports it true with no keyboard at all - CI run 52288255365 - and it only
+    // flips after the IME has fully finished, so it is not used for the decision.)
+    val keyboardUpNow = rememberUpdatedState(keyboardVisible)
+    fun requestKeyboardForTap() {
+        // THE RULE, in one line: while the keyboard is already UP a tap in the box makes NO focus and
+        // NO keyboard request (the owner's G1 rule - asking again restarts the IME and flickers). When
+        // the keyboard is DOWN a tap in the box ALWAYS asks for focus + show - also when the field
+        // already has focus (the caret shows while the keyboard is closed) and also when it does not
+        // (the left part of the closed box, where the field's own bounds never reach).
+        if (!keyboardUpNow.value) {
+            runCatching {
+                keyboardController.request(show = true, reason = "box tap: focus and show keyboard")
+            }
+            keyboardShowRequests = keyboardShowRequests + 1
+        }
+    }
     // FOUR STATES, DISCRETE EVENTS ONLY. The card used to derive "expanded" from the live keyboard
     // height, so a late inset event during the close flipped it back to expanded for two frames - the
     // double toggle the owner filmed. Now only a keyboard-show start and a keyboard-hide start move it,
@@ -1755,7 +1800,6 @@ fun VoiceComposer(
     // been removed; the last line of it said the flag survived "except a log line". That log line is the
     // effect below, and it is the ONLY thing in this file that reads the IME visibility: it writes the
     // flip down and touches nothing, which is the whole keyboard instrumentation of this variant.
-    val imeVisible = WindowInsets.isImeVisible
     LaunchedEffect(imeVisible) {
         DebugLog.add(if (imeVisible) "KEYBOARD show" else "KEYBOARD hide", "isImeVisible=$imeVisible")
     }
@@ -1770,6 +1814,17 @@ fun VoiceComposer(
         Modifier.padding(bottom = with(density) { imeOverridePx.toDp() })
     } else {
         Modifier.imePadding()
+    }
+    // ROUND 17 ITEM 1: the tap exclusion map. Every button and every attachment card records its own
+    // bounds here; a tap that lands on one is left to that control (no focus, no keyboard request).
+    // A tap anywhere else in the box focuses the field and asks the keyboard to show.
+    // Plain remembered holders, not snapshot state: they are written in the layout pass and read in
+    // the pointer handler, never read by a composable, so they must not invalidate anything.
+    val blockRects = remember { mutableMapOf<String, Rect>() }
+    val cardRootHolder = remember { arrayOf(Rect.Zero) }
+    val pillEnabledHolder = remember { booleanArrayOf(false) }
+    fun markBlock(key: String, rect: Rect) {
+        if (blockRects[key] != rect) blockRects[key] = rect
     }
     // ROUND 11 ITEM 1: the composer card's CURRENT height, read by the removal ghost (it is pinned to
     // its old screen position while the height shrinks). The ghost is drawn as a sibling of the Surface,
@@ -1807,6 +1862,8 @@ fun VoiceComposer(
                 Box(
                     Modifier
                         .fillMaxWidth()
+                        .onGloballyPositioned { cardRootHolder[0] = it.boundsInRoot() }
+                        .semantics { this[ComposerKeyboardShowCountKey] = keyboardShowRequests }
                         .testTag("composer_surface")
                         // The ONLY thing the motion relayouts is this one box's height. Reading the animation
                         // inside the layout lambda keeps it out of composition.
@@ -1824,10 +1881,12 @@ fun VoiceComposer(
                             )
                             layout(placeable.width, heightPx) { placeable.place(0, 0) }
                         }
-                        // VARIANT B: THE TOUCH HANDLER IS A LOGGER AND NOTHING ELSE. The old
-                        // detectTapGestures handler below this box is gone; this one OBSERVES the press on the
-                        // card and writes it down in dp, and it never consumes the event, so the tap still
-                        // reaches the text field underneath and no line of ours touches focus.
+                        // ROUND 17 ITEM 1: THE BOX TAP. In the Initial pass (before any child consumes
+                        // the press) a down that is NOT on a button or an attachment card focuses the
+                        // field and asks the keyboard to show. It never consumes the event, so the text
+                        // field still places its caret and the buttons still click. (Variant B had left
+                        // only a logger here, which is why tapping the left part of the closed box - where
+                        // the field does not reach - did nothing.)
                         .pointerInput(Unit) {
                             // `density` HERE IS THE LocalDensity OBJECT, not a number: inside
                             // pointerInput it did not shadow the composable's local `val density`, so
@@ -1840,6 +1899,14 @@ fun VoiceComposer(
                                     "TAP",
                                     "${(down.position.x * dpPerPx).toInt()},${(down.position.y * dpPerPx).toInt()}dp"
                                 )
+                                val rootPos = Offset(
+                                    cardRootHolder[0].left + down.position.x,
+                                    cardRootHolder[0].top + down.position.y,
+                                )
+                                val onControl = blockRects.any { (key, rect) ->
+                                    (key != "pill" || pillEnabledHolder[0]) && rect.contains(rootPos)
+                                }
+                                if (!onControl) requestKeyboardForTap()
                                 caretTapTick++
                             }
                         }
@@ -1856,12 +1923,22 @@ fun VoiceComposer(
                         // frame of the composer height animation.
                         val stripBandHeightPx = with(density) { COMPOSER_TEXT_TOP_PAD_DP.dp.toPx() } +
                             attachmentLiftPx.coerceAtLeast(0f)
+                        // ROUND 17 ITEM 1: each CARD is a control: tapping a card opens its preview
+                        // (or its X removes it) and must not also open the keyboard. The blank space
+                        // around the cards is still box, so a tap there opens the keyboard.
+                        // Current tile ids drive which recorded rectangles still count.
+                        val tileKeys = attachments.map { "tile_${it.id}" }.toSet()
+                        DisposableEffect(attachments.map { it.id }) {
+                            blockRects.keys.retainAll { !it.startsWith("tile_") || it in tileKeys }
+                            onDispose { }
+                        }
                         ComposerAttachmentStrip(
                             attachments = attachments,
                             removal = attachmentRemoval,
                             onRemove = onRemoveAttachment,
                             onPreview = onPreviewAttachment,
                             enteringFileId = enteringFileId,
+                            onTileBounds = { id, rect -> markBlock("tile_$id", rect) },
                             modifier = Modifier
                                 .align(Alignment.TopStart)
                                 .fillMaxWidth()
@@ -1962,13 +2039,18 @@ fun VoiceComposer(
                                 // "chat_composer" node keeps the VIEWPORT's bounds (the field's 44.5 px top and
                                 // its width), which the soak tests measure.
                                 .onSizeChanged { if (it.width != fieldWidthPx) fieldWidthPx = it.width }
+                                // ROUND 17 ITEM 1: the focus state is RECORDED AGAIN, and the observer must
+                                // sit ABOVE the focusRequester in the chain (the documented order:
+                                // onFocusChanged ... focusRequester) or it never receives the events - the
+                                // old "logging only" observer placed after focusRequester never fired, which
+                                // is why fieldFocused stayed false and every tap was treated as unfocused.
+                                .onFocusChanged {
+                                    fieldFocused = it.isFocused
+                                    DebugLog.add(if (it.isFocused) "FOCUS gained" else "FOCUS lost")
+                                }
                                 // ROUND 5 ITEM 1: the seam above focuses this field after a pick. The
                                 // token 0 default never calls it, so no existing behaviour changes.
                                 .focusRequester(focusRequester)
-                                // VARIANT B: `.focusRequester(focusRequester)` is GONE - nothing in this file
-                                // ever calls requestFocus(). What stays is a LOG ONLY observer: it records the
-                                // focus change and changes nothing, so the flicker can be timed against it.
-                                .onFocusChanged { DebugLog.add(if (it.isFocused) "FOCUS gained" else "FOCUS lost") }
                                 .testTag("chat_composer")
                                 // P1: OUR OWN VERTICAL SCROLL. Inside it, the text and the caret Canvas share
                                 // one coordinate space, so a finger scroll moves the words AND the caret.
@@ -2158,7 +2240,8 @@ fun VoiceComposer(
                             painter = painterResource(com.gratis.app.R.drawable.ic_plus_thin),
                             // ITEM 8: 23.27 dp of box paints the owner's 46 px of plus ink with a 4 px stroke.
                             iconBoxDp = COMPOSER_PLUS_BOX_DP.dp,
-                            onClick = onAddClick
+                            onClick = onAddClick,
+                            modifier = Modifier.onGloballyPositioned { markBlock("plus", it.boundsInRoot()) },
                         )
 
                         // THE MODEL PILL IS ALWAYS COMPOSED. In the resting row it is at alpha 0 and accepts
@@ -2171,7 +2254,8 @@ fun VoiceComposer(
                         // re-laid out, so no frame pays for a new layout.
                         // ITEM 5: no model pill in the sending box - "only plus and a dark circle ... (stop)".
                         if (!sending) Box(
-                            Modifier.graphicsLayer {
+                            Modifier.onGloballyPositioned { markBlock("pill", it.boundsInRoot()) }
+                                .graphicsLayer {
                                 // ROUND 4: the pill is shown while the box is open OR while it is carrying
                                 // attachments (a tall closed box). When the last attachment shrinks away with
                                 // no text, attachVisual falls 1 -> 0 and this same value fades the pill out.
@@ -2199,7 +2283,12 @@ fun VoiceComposer(
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Spacer(Modifier.width(8.dp))
-                                ModelChip(modelLabel, onModelClick, enabled = expanded || attachVisual > 0.5f)
+                                // ROUND 17 ITEM 1: the pill is a control only while it is really visible
+                                // (open or carrying attachments). In the resting bar it is invisible and
+                                // takes no taps, so a tap there is a box tap and opens the keyboard.
+                                val pillEnabled = expanded || attachVisual > 0.5f
+                                pillEnabledHolder[0] = pillEnabled
+                                ModelChip(modelLabel, onModelClick, enabled = pillEnabled)
                             }
                         }
 
@@ -2226,22 +2315,28 @@ fun VoiceComposer(
                         // send arrow to the voice glyph.
                         if (!sending && (text.isNotBlank() || attachmentAction)) {
                             val circleAlpha = if (text.isNotBlank()) 1f else attachVisual
+                            DisposableEffect(Unit) { onDispose { blockRects.remove("typed") } }
                             TypedWaveformCircle(
                                 onClick = ::onMicTap,
                                 enabled = circleAlpha > 0.05f,
-                                modifier = Modifier.graphicsLayer {
-                                    alpha = circleAlpha
-                                    val sc = 0.9f + 0.1f * circleAlpha
-                                    scaleX = sc
-                                    scaleY = sc
-                                },
+                                modifier = Modifier
+                                    .graphicsLayer {
+                                        alpha = circleAlpha
+                                        val sc = 0.9f + 0.1f * circleAlpha
+                                        scaleX = sc
+                                        scaleY = sc
+                                    }
+                                    .onGloballyPositioned { markBlock("typed", it.boundsInRoot()) },
                             )
                             // The same 12 dp = 33 px clearance the mic and the send disc already keep.
                             Spacer(Modifier.width(12.dp))
                         }
 
                         if (!sending) {
-                            MicCircleButton(onClick = ::onMicTap)
+                            MicCircleButton(
+                                onClick = ::onMicTap,
+                                modifier = Modifier.onGloballyPositioned { markBlock("mic", it.boundsInRoot()) },
+                            )
                             // Measured: 33 px between the mic circle and the voice circle at 2.755 px per dp.
                             Spacer(Modifier.width(12.dp))
                         }
@@ -2253,6 +2348,7 @@ fun VoiceComposer(
                                 icon = null, description = "Stop reply", tag = "stop_stream",
                                 outlineStop = true,
                                 onClick = onStop,
+                                modifier = Modifier.onGloballyPositioned { markBlock("disc", it.boundsInRoot()) },
                             )
                             // ROUND 4: a box carrying attachments shows the SEND ARROW even with no text.
                             // While the LAST attachment shrinks away with no text, the same arrow cross-fades
@@ -2262,17 +2358,22 @@ fun VoiceComposer(
                                 onClick = {
                                     if (attachments.isNotEmpty() || attachVisual >= 0.5f) currentOnSend("") else onMicTap()
                                 },
-                                modifier = Modifier.onGloballyPositioned { discTopY = it.boundsInRoot().top },
+                                modifier = Modifier
+                                    .onGloballyPositioned { discTopY = it.boundsInRoot().top }
+                                    .onGloballyPositioned { markBlock("disc", it.boundsInRoot()) },
                             )
                             text.isBlank() -> VoiceModeDisc(
                                 onClick = ::onMicTap,
-                                modifier = Modifier.onGloballyPositioned { discTopY = it.boundsInRoot().top }
+                                modifier = Modifier
+                                    .onGloballyPositioned { discTopY = it.boundsInRoot().top }
+                                    .onGloballyPositioned { markBlock("disc", it.boundsInRoot()) }
                             )
                             else -> CircleButton(
                                 // ITEM 2: our own send arrow - thinner, rounded ends, longer stem - drawn
                                 // in the white circle in the disc's ink, replacing the stock icon.
                                 icon = null, description = "Send", primary = true, tag = "send_message",
                                 sendArrow = true,
+                                modifier = Modifier.onGloballyPositioned { markBlock("disc", it.boundsInRoot()) },
                                 onClick = {
                                     val outgoing = text.trim()
                                     // Clear first, in the same event as the send: no frame can draw the
@@ -2492,12 +2593,12 @@ private fun TypedWaveformCircle(
  * text comes from below, ~150 ms (RollingPillText). The effort word rolls the same way.
  */
 @Composable
-private fun ModelChip(label: String, onClick: () -> Unit, enabled: Boolean = true) {
+private fun ModelChip(label: String, onClick: () -> Unit, enabled: Boolean = true, modifier: Modifier = Modifier) {
     val cut = label.lastIndexOf(' ')
     val name = if (cut > 0) label.substring(0, cut) else label
     val effort = if (cut > 0) label.substring(cut + 1) else ""
     Row(
-        Modifier
+        modifier
             // ITEM 11: 99 px of height - the same 36 dp as the circles beside it, from the owner's number.
             .height(composerDpFromPx(COMPOSER_PILL_HEIGHT_PX).dp)
             .clip(RoundedCornerShape(50))
@@ -2573,9 +2674,9 @@ private fun RollingPillText(text: String, color: Color, tag: String) {
 }
 
 @Composable
-private fun MicCircleButton(onClick: () -> Unit) {
+private fun MicCircleButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     Box(
-        Modifier
+        modifier
             // ITEM 7: 99 px, the same circle as the plus and the disc.
             .size(COMPOSER_CIRCLE_DP.dp)
             .clip(CircleShape)
@@ -2616,9 +2717,11 @@ private fun CircleButton(
     // ITEM 5 (owner, 2026-12-23): the STOP square, drawn as a 33 px outlined square in a 4 px round-corner
     // stroke inside the dark circle, instead of the stock filled square.
     outlineStop: Boolean = false,
+    // ROUND 17 ITEM 1: lets the composer record this button's bounds for the box-tap exclusion.
+    modifier: Modifier = Modifier,
 ) {
     Box(
-        Modifier
+        modifier
             // ITEM 7: 99 px, the same circle as the plus, the mic and the disc.
             .size(COMPOSER_CIRCLE_DP.dp)
             .alpha(if (enabled) 1f else 0.4f)
