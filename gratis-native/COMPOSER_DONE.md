@@ -2999,3 +2999,51 @@ committed. Full cause/fix table and the owner's px numbers: `ROUND16_CAUSE_LOG.m
   (`RELEASE_KEY_SETUP.md`, parts 1-5 on the phone). Every APK until then is debug-signed with a new key
   each run, so uninstall the old app before installing. The new looks and motions are proven in JVM
   tests/pixels, not yet on the owner's phone.
+
+## ROUND 17 (owner, 2026-12-28) — keyboard tap, file preview text, file preview bottom, file card name
+
+Owner's order: change only the listed items; one commit per item; never weaken a test; log the cause
+first; release APK, same key every time. Full cause table: `ROUND17_CAUSE_LOG.md`.
+
+- **Item 1 — KEYBOARD (`8a5dae7`):** THE CAUSE: since variant B the card's touch handler was a LOGGER
+  ONLY (no focus/show call); only the BasicTextField's own 66 px bounds could focus, and in the closed bar
+  they sit 130 px to the right, so the left part of the box never had a field; and an already-focused
+  field (caret drawn while the keyboard is closed, e.g. after Back) never re-asked the IME on a tap.
+  THE FIX: the one `KeyboardController` gate is wired again (`focusRequester.requestFocus()` then
+  `keyboard?.show()`); the box's Initial-pass touch handler requests focus+show on a tap ANYWHERE not on a
+  control (+, open model pill, typed waveform, mic, send/voice/stop disc, attachment cards - recorded as
+  root rectangles) whenever the keyboard is DOWN (focused or not, over the text, far left, right, with or
+  without attachments, new or existing chat, after Back); with the keyboard UP it makes NO request (G1/F2
+  locked rules). Tests: `KeyboardTapRound17Test` (8).
+- **Item 2 — FILE PREVIEW TEXT (`c604884`):** THE CAUSE: the file sheet is its own overlay outside the
+  Scaffold, so LocalContentColor was the default black and `MarkdownContent`'s Texts (no colour) drew
+  black on the dark sheet. FIX: the body provides `LocalContentColor = onBackground` (#FAF8F7 - exactly
+  the chat reply ink), Code view inherits it, and the text column is padded 67 px on both sides.
+  Test: `FilePreviewTextRound17Test` (now class `FilePreviewRound17Test`, 1) - every markdown element at
+  x=67, light ink measured #FAF8F7 in a captured frame, right padding and left edge checked on pixels.
+- **Item 3 — FILE PREVIEW BOTTOM (`bc8dd24`):** THE CAUSE: a separate Dialog window, which the platform
+  may keep clear of the bottom system-bar area, so the chat's bottom bar showed under the sheet.
+  FIX: `GratisSheetHost(inWindow = true)` for the FILE sheet - scrim + sheet drawn in the activity window
+  (like the video preview) covering y=132..2400; the Download button and its footer are removed (the
+  reference has none); the text runs to the bottom and fades out under the 140 px bottom fade.
+  Tests: `AttachmentPreviewTest` (no Download, bottom 2400) + `FilePreviewBottomRound17Test` (2).
+- **Item 4 — FILE CARD (`39236d2`):** THE CAUSE: the name was one centred Text over the whole 264 x 264
+  card, drawn over the "MD" badge and the remove X. FIX: badge offset 22 px from the top-left (thin pill:
+  2 px vertical padding); the name is LEFT aligned, 22 px from the left edge, first line at y=90 (below
+  the badge ending ~88 and the X ending 83), 220 px wide (22 px right), max 3 lines with "...".
+  Test: `FileCardRound17Test` (2): bounds of badge/name/X, name below both, 3 lines + ellipsis.
+- **CI run `52289828976` on `39236d2` (all four items), SUCCESS:** 489 total, 488 pass, 0 fail, 1 old
+  skip; `KeyboardTapRound17Test 8/8`, `FileCardRound17Test 2/2`, `FilePreviewBottomRound17Test 2/2`,
+  `FilePreviewRound17Test 1/1` (item 2, class name kept), all locked G1/F1/F2/soak/geometry tests pass;
+  `minifyReleaseWithR8` ran; release not debuggable; `SIGNER: DEBUG KEY FALLBACK` (the four
+  `GRATIS_RELEASE_*` secrets are still not set) - `CN=Android Debug`, SHA-256
+  `da0f8fabe956daf0cb962850456efc088e3d2a2fa3a8a633638f1590ec76efcb` (throw-away key of this run).
+- **APK:** `final-apk/gratis-composer-v1.21.apk`, 2,238,227 bytes, SHA-256
+  `ca2ef2eff5e8ecaaca6a0c4f5c05d4b319f568965b2695abaef799b529b61caa`, artifact `gratis-native-336`.
+  Dex scan: "box tap: focus and show keyboard" present; banned names 0; "Ask Gratis" 2.
+- **Not proven / not working:** the permanent signing key is still not in place (the agent's token cannot
+  write repository secrets; the owner must run the one-time `release-key-setup` workflow -
+  `RELEASE_KEY_SETUP.md`); until then every APK is debug-signed with a new key, so uninstall the old app
+  before installing. The real IME behaviour is proven on the JVM through the focus state and the
+  published request count, not on the owner's glass; the 67 px text inset / light ink / bottom cover / card
+  name are proven by JVM bounds and captured pixels, not yet by the owner's eyes.
