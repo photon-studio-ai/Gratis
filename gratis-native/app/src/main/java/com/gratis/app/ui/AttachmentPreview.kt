@@ -1403,7 +1403,6 @@ private const val FILE_TOGGLE_H_PX = 62f
 private const val FILE_COPY_LEFT_PX = 992f
 private const val FILE_COPY_SIZE_PX = 66f
 private const val FILE_FADE_H_PX = 140f
-private const val FILE_FOOTER_H_PX = 150f
 // ROUND 17 ITEM 2 (owner, 2026-12-28): the text never touches the left edge: 67 px both sides.
 private const val FILE_TEXT_PAD_PX = 67f
 
@@ -1430,21 +1429,6 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
     }
     val isText = text != null
     var rendered by remember(item.id) { mutableStateOf(true) }
-    val downloadLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/octet-stream")
-    ) { uri ->
-        if (uri != null) {
-            runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(item.bytes ?: ByteArray(0))
-                }
-            }
-        }
-    }
-    fun download() {
-        if (item.bytes == null) return
-        runCatching { downloadLauncher.launch(item.name.ifBlank { "attachment" }) }
-    }
     GratisSheetHost(
         sheetTag = "preview_file_page",
         scrimTag = "preview_file_scrim",
@@ -1458,6 +1442,9 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
         onBack = { false },
         onDismiss = onDismiss,
         heightFollowsTop = true,
+        // ROUND 17 ITEM 3: in the activity window (not a Dialog) so the sheet covers to the bottom of
+        // the screen and the chat's bottom bar can never show under it.
+        inWindow = true,
     ) { controller ->
         Box(Modifier.fillMaxSize()) {
             // ---- header: X left, name centred on 2 lines, toggle + copy at right ----
@@ -1650,34 +1637,6 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
                             )
                             .testTag("preview_file_fade"),
                     )
-                }
-                // Download (kept from the round-5 file page).
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(sheetDp(FILE_FOOTER_H_PX))
-                        .padding(horizontal = sheetDp(33f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(sheetDp(99f))
-                            .clip(RoundedCornerShape(50))
-                            .background(if (item.bytes != null) Color(0xFF2A2A2A) else Color(0xFF222222))
-                            .pointerInput(item.bytes) {
-                                if (item.bytes != null) detectTapGestures { download() }
-                            }
-                            .testTag("preview_download"),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            "Download",
-                            color = if (item.bytes != null) PreviewInk else PreviewMuted,
-                            fontFamily = InterTight,
-                            fontSize = 16.sp,
-                        )
-                    }
                 }
                 }
             }

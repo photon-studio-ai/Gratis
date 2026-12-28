@@ -348,52 +348,19 @@ internal fun GratisSheetHost(
     // screen bottom, so the height follows the top (screenH - currentTop). The add sheet keeps the
     // fixed height (it is dragged between two detents).
     heightFollowsTop: Boolean = false,
+    // ROUND 17 ITEM 3 (owner, 2026-12-28): draw the scrim + sheet IN THE CALLER'S OWN FULL-SCREEN BOX
+    // (the activity window, edge to edge) instead of a separate Dialog window. The platform may keep a
+    // Dialog window clear of the bottom system-bar area, which left the chat's bottom bar visible under
+    // the file preview. inWindow = true is used by the FILE preview only; every other sheet keeps its
+    // Dialog exactly as before.
+    inWindow: Boolean = false,
     content: @Composable (GratisSheetController) -> Unit
 ) {
     val currentOnDismiss by rememberUpdatedState(onDismiss)
     val currentOnBack by rememberUpdatedState(onBack)
-    Dialog(
-        onDismissRequest = {},
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-            dismissOnClickOutside = false,
-            dismissOnBackPress = false
-        )
-    ) {
-        // The dialog window is full-screen and transparent; OUR scrim is the only dimming, so the page
-        // behind shows through at exactly 60 % black * slide progress, and the scrim covers the status
-        // bar because the content is laid out full-window (decorFitsSystemWindows = false).
-        // LocalView is a composition local, so it is read HERE, outside the SideEffect lambda (CI
-        // 51516767222: "Composable invocations can only happen from a @Composable function" at the
-        // SideEffect). The effect only touches the window.
-        val dialogView = LocalView.current
-        SideEffect {
-            val window = (dialogView.parent as? DialogWindowProvider)?.window ?: return@SideEffect
-            // ROUND 5 ITEM 7: THE PLATFORM DIALOG MUST ADD NOTHING ON TOP OF OUR OVERLAY. Its own enter /
-            // exit window animation could keep drawing a stale window frame after our 150 ms close (the
-            // "leftover sheet" and the stray bottom-bar line the owner saw), and its FLAG_DIM_BEHIND dim
-            // would sit on top of our own scrim. Clear the dim flag, keep the window transparent and
-            // full-screen, and zero the window animation. Every touch is wrapped because Robolectric's
-            // shadow window does not implement all of these and a test must still compose the sheet.
-            runCatching { window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND) }
-            runCatching { window.setDimAmount(0f) }
-            runCatching { window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT)) }
-            runCatching {
-                window.addFlags(
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                        WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
-                )
-            }
-            runCatching {
-                window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            }
-            runCatching { window.setGravity(Gravity.TOP or Gravity.START) }
-            runCatching { window.setWindowAnimations(0) }
-            runCatching { window.attributes = window.attributes.apply { windowAnimations = 0 } }
-        }
-        // The dialog content is a plain transparent full-screen Box (no Surface, no background, no
-        // default Dialog frame): the only pixels this overlay paints are the scrim and the sheet below.
+    // The full-screen overlay: a plain transparent Box (no Surface, no background, no default Dialog
+    // frame) - the only pixels it paints are the scrim and the sheet below.
+    val sheetBody: @Composable () -> Unit = {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val screenH = constraints.maxHeight.toFloat()
             val baseTop = screenH - sheetHeightPx
@@ -633,6 +600,53 @@ internal fun GratisSheetHost(
             ) {
                 content(controller)
             }
+        }
+    }
+    if (inWindow) {
+        sheetBody()
+    } else {
+        Dialog(
+            onDismissRequest = {},
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+                dismissOnClickOutside = false,
+                dismissOnBackPress = false
+            )
+        ) {
+            // The dialog window is full-screen and transparent; OUR scrim is the only dimming, so the page
+            // behind shows through at exactly 60 % black * slide progress, and the scrim covers the status
+            // bar because the content is laid out full-window (decorFitsSystemWindows = false).
+            // LocalView is a composition local, so it is read HERE, outside the SideEffect lambda (CI
+            // 51516767222: "Composable invocations can only happen from a @Composable function" at the
+            // SideEffect). The effect only touches the window.
+            val dialogView = LocalView.current
+            SideEffect {
+                val window = (dialogView.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+                // ROUND 5 ITEM 7: THE PLATFORM DIALOG MUST ADD NOTHING ON TOP OF OUR OVERLAY. Its own
+                // enter / exit window animation could keep drawing a stale window frame after our 150 ms
+                // close (the "leftover sheet" and the stray bottom-bar line the owner saw), and its
+                // FLAG_DIM_BEHIND dim would sit on top of our own scrim. Clear the dim flag, keep the
+                // window transparent and full-screen, and zero the window animation. Every touch is
+                // wrapped because Robolectric's shadow window does not implement all of these and a
+                // test must still compose the sheet.
+                runCatching { window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND) }
+                runCatching { window.setDimAmount(0f) }
+                runCatching { window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT)) }
+                runCatching {
+                    window.addFlags(
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                    )
+                }
+                runCatching {
+                    window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                }
+                runCatching { window.setGravity(Gravity.TOP or Gravity.START) }
+                runCatching { window.setWindowAnimations(0) }
+                runCatching { window.attributes = window.attributes.apply { windowAnimations = 0 } }
+            }
+            sheetBody()
         }
     }
 }

@@ -274,8 +274,11 @@ class AttachmentPreviewTest {
         assertTrue("code toggle must be shown for a text file", exists("preview_toggle_code"))
         assertTrue("rendered toggle must be shown for a text file", exists("preview_toggle_rendered"))
         assertTrue("copy must be shown for a text file", exists("preview_copy"))
-        assertTrue("Download must be shown", exists("preview_download"))
+        // ROUND 17 ITEM 3: the Download button is gone (the reference has none) and the sheet covers to
+        // the bottom of the screen.
+        assertTrue("the file sheet must NOT have a Download button", !exists("preview_download"))
         assertTrue("the bottom fade must be there", exists("preview_file_fade"))
+        assertNear("file sheet bottom reaches the screen bottom", 2400f, boundsPx("preview_file_page").bottom, 1f)
         // Switch to Code: the raw text is shown in the code view.
         compose.onNodeWithTag("preview_toggle_code", useUnmergedTree = true).performClick()
         compose.waitForIdle()
@@ -311,7 +314,9 @@ class AttachmentPreviewTest {
         assertTrue("a binary file must hide the code toggle", !exists("preview_toggle_code"))
         assertTrue("a binary file must hide the rendered toggle", !exists("preview_toggle_rendered"))
         assertTrue("a binary file must hide copy", !exists("preview_copy"))
-        assertTrue("Download must be shown", exists("preview_download"))
+        // ROUND 17 ITEM 3: no Download button, and the sheet reaches the screen bottom.
+        assertTrue("the file sheet must NOT have a Download button", !exists("preview_download"))
+        assertNear("file sheet bottom reaches the screen bottom", 2400f, boundsPx("preview_file_page").bottom, 1f)
     }
 
     @Test
