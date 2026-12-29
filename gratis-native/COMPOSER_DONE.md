@@ -3088,3 +3088,37 @@ same key every time. Full cause table: `ROUND18_CAUSE_LOG.md`.
   `20b14d833759caecc985318e34a5f34fbfbe56a35166092e6243834fbcc0b72e`, artifact `gratis-native-342`.
 - **Not proven / not working:** the drags and the overscroll behaviour are proven on the JVM, not on the
   owner's glass; the signing key is still the owner's one-time phone step (`RELEASE_KEY_SETUP.md`).
+
+## ROUND 19 (owner, 2026-12-29) — file preview only: body/bullet weight, bullet dot, heading space, title top
+
+Owner's order: FILE PREVIEW only; change only the four listed items; one commit; never weaken a test;
+release APK, same key every time. Full cause table and measurements: `ROUND19_CAUSE_LOG.md`.
+
+- **Item 1 — BODY/BULLET WEIGHT 400 (`8b35f7a`):** THE CAUSE: the body/bullets already declared 400
+  (verified against the owner's own 2026-12-29 recording frame: the body stems match Inter Tight wght
+  400), but the app's `InterTight` family never applied a `wght` axis (400 and 500 entries both load
+  the default instance), and Inter Tight's 400 is ~13 % lighter in stroke than the reference's regular
+  text. FIX: the body/bullet style stays `FontWeight.Normal` (400) and uses a preview-local family
+  built from the same Inter Tight file with `FontVariation.weight(480)` (`PREVIEW_BODY_WGHT`); test:
+  the same sentence in that family has 13.8 % more ink than plain Inter Tight 400 while the style
+  weight stays 400. Chat markdown, headings, title and every other screen untouched.
+- **Item 2 — BULLETS (`8b35f7a`):** THE CAUSE: round 18 put the dot's LEFT edge at x=78, so its centre
+  was 87 and the dot's right edge sat 7 px from the text ("almost touching"). FIX: dot centre x=78
+  (left edge 69), text still at x=103 -> 16 px gap. Test: dot centre 78, left 69, text 103, gap 12..20.
+- **Item 3 — SPACE ABOVE A HEADING (`8b35f7a`):** THE CAUSE: round 18's 110 px was the layout gap; the
+  owner measures the visible ink gap, which was 133 px (owner read ~137) because typography adds ~23 px.
+  FIX: layout gap 87 px -> visible gap 109/107 px in the test capture (owner asked ~110). Test checks
+  both the 87 px layout gap and the ~110 px visible ink gap from a captured frame.
+- **Item 4 — TITLE TOP (`8b35f7a`):** THE CAUSE: title box at y=185..285 (ink top 194). FIX: box at
+  y=210..310 (+25 px): ink top 219, centre 260; icons keep y=235. Test: centre 260, captured ink top
+  212..226 (measured 219).
+- **CI run `52467333721` on `8b35f7a`, SUCCESS:** 503 total, 502 pass, 0 fail, 1 old skip; measured in
+  the log: title ink top 219, heading visible gaps H2=109 / H3=107, weight ink ratio 1.138;
+  `minifyReleaseWithR8` ran; release not debuggable; `SIGNER: DEBUG KEY FALLBACK` -
+  `CN=Android Debug`, SHA-256 `22d3428d022afb71108a1b14215a7ac8799eb33dc2cdc37ab93657ad80990bb7`.
+- **APK:** `final-apk/gratis-composer-v1.23.apk`, 2,254,611 bytes, SHA-256
+  `0644188cbd81a7b48f1e265895b3c581d5f91d3e8dac5d0b099c556e6ccd3cd8`, artifact `gratis-native-344`.
+- **Not proven / not working:** the new numbers are proven on the JVM (bounds + captured pixels), not
+  yet on the owner's glass; the signing key is still the owner's one-time phone step. Judgement call:
+  the body's style weight is 400 but its glyphs render at wght 480 (HEAVIER-only knob
+  `PREVIEW_BODY_WGHT` if the owner finds it too heavy).
