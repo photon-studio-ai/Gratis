@@ -1483,9 +1483,12 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
                     }
                 }
                 // File name centred in the space between the X and the right controls, on two lines.
+                // ROUND 19 ITEM 4 (owner, 2026-12-29): "Title top about 25px lower." The title box sat
+                // at screen y=185..285 (ink top 194); it now sits at 210..310 (ink top ~219). The X,
+                // </> and copy icons keep their centre line at y=235.
                 Box(
                     Modifier
-                        .offset(x = sheetDp(FILE_TITLE_LEFT_PX), y = sheetDp(FILE_HEADER_CENTRE_PX - 50f))
+                        .offset(x = sheetDp(FILE_TITLE_LEFT_PX), y = sheetDp(FILE_HEADER_CENTRE_PX - 50f + 25f))
                         .width(sheetDp(FILE_TITLE_RIGHT_PX - FILE_TITLE_LEFT_PX))
                         .height(sheetDp(100f)),
                     contentAlignment = Alignment.Center,

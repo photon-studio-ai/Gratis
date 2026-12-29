@@ -33,8 +33,13 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontLoadingStrategy
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.res.painterResource
 import com.gratis.app.ui.theme.GratisPalette
 import androidx.compose.ui.text.AnnotatedString
@@ -304,10 +309,40 @@ private const val PREVIEW_H1_SIZE_SP = 24f // large
 private const val PREVIEW_H1_LINE_HEIGHT_SP = 31.3f // 86 px
 private const val PREVIEW_H2_SIZE_SP = 22f // clearly bigger than the 17.3 sp body
 private const val PREVIEW_H2_LINE_HEIGHT_SP = 28f
-private const val PREVIEW_HEADING_SPACE_ABOVE_PX = 110f
+// ROUND 19 ITEM 3 (owner, 2026-12-29): "Space above a section heading: about 110px between the last
+// text line's centre and the heading's centre (now about 137px)." Measured on the owner's 1080x2400
+// frame (density 2.75): with the round-18 layout gap of 110 px the visible gap from the last body
+// line's ink to the heading's ink was 133 px (the owner read ~137). The visible gap is the layout gap
+// plus the heading's cap-top offset (~17 px) and the last body line's descender tail (~6 px) = ~23 px.
+// So the layout gap is now 87 px: 110 - 23 = 87 -> the space the owner measures is ~110 px.
+private const val PREVIEW_HEADING_LAYOUT_GAP_PX = 87f
 private const val PREVIEW_BULLET_DOT_PX = 18f
-private const val PREVIEW_BULLET_DOT_LEFT_PX = 32f // 46 + 32 = 78 on the screen
+// ROUND 19 ITEM 2 (owner, 2026-12-29): "Bullets: dot centre x=78, text starts x=103 (the dot now
+// almost touches the text)." Round 18 put the dot's LEFT edge at 78 (so its centre was 87, 7 px from
+// the text at 103). The dot's centre is now x=78: left edge = 78 - 18/2 = 69 = 46 + 23 in the 46 px
+// padded column; the text still starts at x=103 (46 + 57). The gap from the dot's right edge (87) to
+// the text is now 16 px.
+private const val PREVIEW_BULLET_DOT_LEFT_PX = 23f // 46 + 23 = 69 (centre 78) on the screen
 private const val PREVIEW_BULLET_TEXT_LEFT_PX = 57f // 46 + 57 = 103 on the screen
+// ROUND 19 ITEM 1 (owner, 2026-12-29): "Body and bullet text weight 400 (it still looks lighter than
+// the reference)." The body and bullet style stays FontWeight.Normal (400) - the owner's number - but
+// the app's InterTight family never applied a wght axis (its 400 and 500 entries both load the same
+// default instance), and Inter Tight's wght-400 instance measures lighter than the reference's regular
+// body text. The preview's body and bullet text therefore uses the SAME Inter Tight file with an
+// explicit wght of 480 (a +12.5 % stroke step, still Regular: the style weight remains 400). The
+// chat's MarkdownContent and every other screen are untouched.
+internal const val PREVIEW_BODY_WGHT = 480
+
+@OptIn(ExperimentalTextApi::class)
+internal val PreviewBodyFont = FontFamily(
+    Font(
+        resId = com.gratis.app.R.font.inter_tight,
+        weight = FontWeight.Normal,
+        style = FontStyle.Normal,
+        loadingStrategy = FontLoadingStrategy.Blocking,
+        variationSettings = FontVariation.Settings(FontVariation.weight(PREVIEW_BODY_WGHT)),
+    )
+)
 private val PreviewInlineCodeInk = Color(0xFF6CA9EE)
 private val PreviewInlineCodeChip = Color(0xFF2E2E2E)
 private val PreviewHeadingInk = Color(0xFFFFFFFF)
@@ -363,7 +398,7 @@ internal fun FilePreviewMarkdown(text: String, modifier: Modifier = Modifier) {
                     val isHeading = block.heading > 0
                     val style = when (block.heading) {
                         0 -> MaterialTheme.typography.bodyLarge.copy(
-                            fontFamily = InterTight,
+                            fontFamily = PreviewBodyFont,
                             fontSize = PREVIEW_BODY_SIZE_SP.sp,
                             lineHeight = PREVIEW_BODY_LINE_HEIGHT_SP.sp,
                             fontWeight = FontWeight.Normal, // weight 400, not light
@@ -385,8 +420,9 @@ internal fun FilePreviewMarkdown(text: String, modifier: Modifier = Modifier) {
                     }
                     if (isHeading && block.heading >= 2 && index > 0) {
                         // The Column gap (8 dp = 22 px) is added on BOTH sides of this Spacer, so the
-                        // spacer carries 110 - 44 = 66 px: the total space above the heading is 110 px.
-                        Spacer(Modifier.height(dpFromPx(PREVIEW_HEADING_SPACE_ABOVE_PX - 2f * 22f)))
+                        // spacer carries 87 - 44 = 43 px: the total layout gap is 87 px, which renders
+                        // as the owner's ~110 px of visible space above the heading.
+                        Spacer(Modifier.height(dpFromPx(PREVIEW_HEADING_LAYOUT_GAP_PX - 2f * 22f)))
                     }
                     val inline = parseInlineMarkdownPreview(block.text)
                     PreviewInlineText(inline, style, Modifier.fillMaxWidth().testTag("preview_md_block_$index"))
@@ -394,7 +430,7 @@ internal fun FilePreviewMarkdown(text: String, modifier: Modifier = Modifier) {
                 is MarkdownBlock.ListItem -> {
                     val inline = parseInlineMarkdownPreview(block.text)
                     val bodyStyle = MaterialTheme.typography.bodyLarge.copy(
-                        fontFamily = InterTight,
+                        fontFamily = PreviewBodyFont,
                         fontSize = PREVIEW_BODY_SIZE_SP.sp,
                         lineHeight = PREVIEW_BODY_LINE_HEIGHT_SP.sp,
                         fontWeight = FontWeight.Normal,

@@ -1,4 +1,7 @@
-// ROUND 18 ITEM 3 (owner, 2026-12-28): THE FILE PREVIEW (markdown).
+// ROUND 18 ITEM 3 (owner, 2026-12-28) and ROUND 19 (owner, 2026-12-29): THE FILE PREVIEW (markdown).
+// ROUND 19: body/bullet weight 400 rendered heavier (wght 480, style weight stays 400); bullet dot
+// CENTRE x=78 with the text at x=103; ~110 px of visible space above a section heading (87 px layout
+// gap); the title top 25 px lower (box 210..310, centre 260, ink top ~219).
 //   sheet top y=132 (kept); header X centre (105,235); FULL file name WITH extension, centred, 2 lines,
 //   no "..."; the Code Render pill is a </> icon (53x38 px ink, centre 843,235); copy icon 48 px, centre
 //   (980,235); side padding 46 px; body weight 400, line height 66 px; H1 large medium weight, line
@@ -11,10 +14,14 @@ import android.graphics.BitmapFactory
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -23,14 +30,21 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontListFontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.ResourceFont
+import androidx.compose.ui.unit.sp
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.gratis.app.ui.AttachmentPreviewOverlay
 import com.gratis.app.ui.ComposerAttachmentKind
 import com.gratis.app.ui.PreviewAttachment
+import com.gratis.app.ui.PreviewBodyFont
 import com.gratis.app.ui.PreviewCodeModeKey
 import com.gratis.app.ui.theme.GratisTheme
+import com.gratis.app.ui.theme.InterTight
 import com.gratis.app.ui.theme.JetBrainsMono
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -44,6 +58,7 @@ import org.robolectric.annotation.GraphicsMode
 
 private var preview18Shot = 0
 
+@OptIn(ExperimentalTextApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w393dp-h873dp-440dpi")
@@ -56,7 +71,7 @@ class FilePreviewRound18Test {
     private val markdown = """
         # Big Title
 
-        The body paragraph has words and keeps going so that its lines wrap at the right padding edge of the sheet and never touch either edge of the screen, and it is long enough to need two lines.
+        The body paragraph has words and keeps going so that its lines wrap at the right padding edge of the sheet and never touch either edge of the screen, and it is long enough to need two lines and end with a descender: gyp.
 
         ## Second Heading
 
@@ -107,6 +122,40 @@ class FilePreviewRound18Test {
         compose.onNodeWithTag(tag, useUnmergedTree = true)
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
         return results.single()
+    }
+
+    private fun isBright(p: Int): Boolean {
+        val r = (p shr 16) and 0xFF; val g = (p shr 8) and 0xFF; val b = p and 0xFF
+        return r > 140 && g > 140 && b > 140
+    }
+
+    /** Ink pixels inside [box] of a captured frame (bright pixels). */
+    private fun inkIn(shot: Bitmap, box: Rect): Int {
+        var n = 0
+        for (y in box.top.toInt() until box.bottom.toInt()) {
+            for (x in box.left.toInt() until box.right.toInt()) {
+                if (isBright(shot.getPixel(x, y))) n++
+            }
+        }
+        return n
+    }
+
+    private fun inkTopIn(shot: Bitmap, box: Rect): Int {
+        for (y in box.top.toInt() until box.bottom.toInt()) {
+            for (x in box.left.toInt() until box.right.toInt()) {
+                if (isBright(shot.getPixel(x, y))) return y
+            }
+        }
+        return -1
+    }
+
+    private fun inkBottomIn(shot: Bitmap, box: Rect): Int {
+        for (y in box.bottom.toInt() - 1 downTo box.top.toInt()) {
+            for (x in box.left.toInt() until box.right.toInt()) {
+                if (isBright(shot.getPixel(x, y))) return y
+            }
+        }
+        return -1
     }
 
     private fun bright(p: Int): Boolean {
@@ -170,7 +219,13 @@ class FilePreviewRound18Test {
         val name = boundsPx("preview_name")
         // Centred between the X (105) and the </> icon (843): the box is 180..800 -> centre 490.
         assertEquals("name centre x", 490f, name.center.x, 3f)
-        assertEquals("name centre y 235", 235f, name.center.y, 4f)
+        // ROUND 19 ITEM 4: the title moved 25 px down: box 210..310 on the 1080x2400 screen -> centre 260.
+        assertEquals("name centre y 260 (the title is 25 px lower)", 260f, name.center.y, 4f)
+        // Pixels: the first line's ink top is ~219 (it was 194 before the move).
+        val shot = capture()
+        val inkTop = inkTopIn(shot, name)
+        println("ROUND19 title ink top = $inkTop (was ~194, want ~219)")
+        assertTrue("the title's ink top is ~25 px lower (~219; was $inkTop)", inkTop in 212..226)
         val layout = layoutOf("preview_name")
         assertTrue("the long name takes two lines (was ${layout.lineCount})", layout.lineCount == 2)
         assertTrue("the name must NOT be ellipsized (no '...')", !layout.isLineEllipsized(layout.lineCount - 1))
@@ -197,7 +252,7 @@ class FilePreviewRound18Test {
     }
 
     @Test
-    fun theBodyIsWeight400WithA66PxLineAndTheHeadingsAreBigWhiteWith110PxAbove() {
+    fun theBodyIsWeight400WithA66PxLineAndTheHeadingsAreBigWhiteWith110PxVisibleAbove() {
         render(textFile())
         // Block order: 0 H1, 1 body paragraph, 2 H2, 3 H3, 4 bullet, 5 bullet, 6 inline-code paragraph, 7 code.
         val h1 = layoutOf("preview_md_block_0")
@@ -208,6 +263,13 @@ class FilePreviewRound18Test {
 
         val body = layoutOf("preview_md_block_1")
         assertEquals("body weight 400 (not light)", FontWeight.Normal.weight, body.layoutInput.style.fontWeight?.weight)
+        // ROUND 19 ITEM 1: the body style is still weight 400 and uses the preview body family, whose
+        // font entry carries wght 480 so the regular text renders as heavy as the reference.
+        assertEquals("body uses the preview body font", PreviewBodyFont, body.layoutInput.style.fontFamily)
+        val bodyEntry = (PreviewBodyFont as FontListFontFamily).fonts.single() as ResourceFont
+        assertEquals("preview body family is declared weight 400", 400, bodyEntry.weight.weight)
+        val bodyWght = bodyEntry.variationSettings.settings.single { it.axisName == "wght" }.toVariationValue(null)
+        assertEquals("preview body glyphs render at wght 480", 480f, bodyWght, 0.01f)
         assertEquals("body 17.3 sp", 17.3f, body.layoutInput.style.fontSize.value, 0.2f)
         assertTrue("body wraps to at least 2 lines (was ${body.lineCount})", body.lineCount >= 2)
         assertEquals("body line height 66 px", 66f, body.getLineTop(1) - body.getLineTop(0), 3f)
@@ -221,24 +283,39 @@ class FilePreviewRound18Test {
         assertTrue("H3 clearly bigger than body (was ${h3.layoutInput.style.fontSize.value} sp)", h3.layoutInput.style.fontSize.value >= 21f)
         assertEquals("H3 is white", Color.White, h3.layoutInput.style.color)
 
-        // ~110 px of space ABOVE H2 (gap from the body paragraph's bottom) and above H3.
+        // ROUND 19 ITEM 3: the layout gap is 87 px; the VISIBLE gap (last body line's ink bottom to
+        // the heading's ink top, which is what the owner measures) is ~110 px.
         val bodyBox = boundsPx("preview_md_block_1")
         val h2Box = boundsPx("preview_md_block_2")
         val h3Box = boundsPx("preview_md_block_3")
-        assertEquals("space above H2 is ~110 px", 110f, h2Box.top - bodyBox.bottom, 8f)
-        assertEquals("space above H3 is ~110 px", 110f, h3Box.top - h2Box.bottom, 8f)
+        assertEquals("layout gap above H2 is 87 px (visible ~110)", 87f, h2Box.top - bodyBox.bottom, 6f)
+        assertEquals("layout gap above H3 is 87 px (visible ~110)", 87f, h3Box.top - h2Box.bottom, 6f)
+        val shot = capture()
+        val visibleH2 = inkTopIn(shot, h2Box) - inkBottomIn(shot, bodyBox)
+        val visibleH3 = inkTopIn(shot, h3Box) - inkBottomIn(shot, h2Box)
+        println("ROUND19 heading visible gaps: H2=$visibleH2 H3=$visibleH3 (was ~133, want ~110)")
+        assertTrue("visible space above H2 is ~110 px (was $visibleH2)", visibleH2 in 100..120)
+        assertTrue("visible space above H3 is ~110 px (was $visibleH3)", visibleH3 in 100..120)
     }
 
     @Test
     fun bulletsAreAn18PxDotAtX78WithTextAtX103AndInlineCodeIsAMonospaceChip() {
         render(textFile())
-        // Bullet: 18 px dot at x=78 on the screen; the text starts at x=103.
+        // ROUND 19 ITEM 2: the dot's CENTRE is at x=78 (left edge 69) and the text starts at x=103, so
+        // there are ~16 px between the dot's right edge and the text (was 7 px, "almost touching").
         val dot = boundsPx("preview_md_bullet_4")
         assertEquals("bullet dot width 18", 18f, dot.width, 2f)
         assertEquals("bullet dot height 18", 18f, dot.height, 2f)
-        assertEquals("bullet dot left x=78", 78f, dot.left, 2.5f)
-        assertEquals("bullet text left x=103", 103f, boundsPx("preview_md_item_4").left, 2.5f)
-        assertEquals("second bullet dot at x=78", 78f, boundsPx("preview_md_bullet_5").left, 2.5f)
+        assertEquals("bullet dot centre x=78", 78f, dot.center.x, 2f)
+        assertEquals("bullet dot left edge 69", 69f, dot.left, 2.5f)
+        val item = boundsPx("preview_md_item_4")
+        assertEquals("bullet text left x=103", 103f, item.left, 2.5f)
+        assertTrue("the dot must not almost touch the text (gap ${item.left - dot.right} px, want ~16)", item.left - dot.right in 12f..20f)
+        assertEquals("second bullet dot centre x=78", 78f, boundsPx("preview_md_bullet_5").center.x, 2f)
+        // The bullet text uses the same weight-400 preview body font.
+        val itemLayout = layoutOf("preview_md_item_4")
+        assertEquals("bullet text weight 400", FontWeight.Normal.weight, itemLayout.layoutInput.style.fontWeight?.weight)
+        assertEquals("bullet text uses the preview body font", PreviewBodyFont, itemLayout.layoutInput.style.fontFamily)
 
         // Inline code: the AnnotatedString span is JetBrainsMono and light blue (#6CA9EE).
         val inline = layoutOf("preview_md_block_6")
@@ -258,5 +335,41 @@ class FilePreviewRound18Test {
             }
         }
         assertTrue("a dark grey chip must be drawn behind the inline code (found $chip px)", chip > 100)
+    }
+
+    /**
+     * ROUND 19 ITEM 1: "Body and bullet text weight 400 (it still looks lighter than the reference)"
+     * - the style weight is 400 (above), the preview body family carries wght 480, and the SAME
+     * sentence rendered in the preview body font has visibly more ink than plain Inter Tight 400.
+     */
+    @Test
+    fun theBodyAndBulletTextAreWeight400AndRenderHeavierThanPlainRegular() {
+        val sample = "The quick brown fox jumps over the lazy dog, and the body text should look regular."
+        val plainStyle = TextStyle(
+            fontFamily = InterTight,
+            fontSize = 17.3.sp,
+            lineHeight = 24.sp,
+            fontWeight = FontWeight.Normal,
+            color = Color.White,
+        )
+        val previewStyle = plainStyle.copy(fontFamily = PreviewBodyFont)
+        compose.setContent {
+            GratisTheme(darkTheme = true) {
+                Box(Modifier.fillMaxSize().background(Color(0xFF131313))) {
+                    Column {
+                        Text(sample, style = plainStyle, modifier = Modifier.testTag("weight_plain"))
+                        Text(sample, style = previewStyle, modifier = Modifier.testTag("weight_preview"))
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        val shot = capture()
+        val plainInk = inkIn(shot, boundsPx("weight_plain"))
+        val previewInk = inkIn(shot, boundsPx("weight_preview"))
+        val ratio = previewInk.toFloat() / plainInk.coerceAtLeast(1)
+        println("ROUND19 weight ink: plain(400)=$plainInk preview(wght 480)=$previewInk ratio=${"%.3f".format(ratio)}")
+        assertTrue("plain regular must render ink (was $plainInk)", plainInk > 500)
+        assertTrue("the preview body must render heavier than plain Inter Tight 400 ($previewInk vs $plainInk, ratio ${"%.3f".format(ratio)})", ratio >= 1.06f)
     }
 }
