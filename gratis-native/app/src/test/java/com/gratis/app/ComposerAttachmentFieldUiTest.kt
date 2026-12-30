@@ -180,6 +180,8 @@ class ComposerAttachmentFieldUiTest {
         // remove the last: the box collapses to the two-row bar, the field is still there with the text
         compose.onNodeWithTag("attachment_remove_touch_b", useUnmergedTree = true).performClick()
         compose.waitForIdle()
+        // ROUND 21 ITEM 3: the box holds during the 130 ms card/X beat and finishes shrinking by 270 ms.
+        compose.mainClock.advanceTimeBy(400)
         compose.waitForIdle()
         assertEquals("text after removing the last file", "keep this", fieldText())
         compose.onNodeWithTag("chat_composer").assertIsDisplayed()

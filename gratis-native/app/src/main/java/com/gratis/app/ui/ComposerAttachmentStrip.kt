@@ -236,24 +236,16 @@ internal fun ComposerAttachmentRemovalGhost(
     // removal starts at full size, at scale 1, with the height the card had when the removal began. The
     // old `snapTo` inside the effect could leave one frame at the previous removal's state.
     val token = ev.token
-    val isFile = ev.attachment.kind == ComposerAttachmentKind.FILE
     val tileScale = remember(token) { Animatable(1f) }
-    val xScale = remember(token) { Animatable(1f) }
     // The card's height on the frame the removal begins. The card's top sits at bottom - boxHeightPx,
     // so as the height shrinks the root Box's top moves DOWN by (heightAtStart - boxHeightNow);
     // translating the ghost the other way keeps it fixed on screen.
     val startHeightPx = remember(token) { boxHeightPx }
     LaunchedEffect(token) {
-        launch { tileScale.animateTo(0f, AttachmentMotion.removeTileSpec()) }
-        // ROUND 20 ITEM 2 (owner, 2026-12-30): a FILE card's X must shrink and vanish TOGETHER with
-        // its card. Photo/video keep the locked two beats (tile 0..130 ms, then X 130..230 ms); a file
-        // has no second stage, so its X follows the tile's ONE scale value below and is gone at 130 ms.
-        if (!isFile) {
-            launch {
-                delay(AttachmentMotion.REMOVE_X_DELAY_MS.toLong())
-                xScale.animateTo(0f, AttachmentMotion.removeXSpec())
-            }
-        }
+        // ROUND 21 ITEM 3 (owner, 2026-12-30): ONE 130 ms beat for the card AND its X: both shrink to 0
+        // and both fade to 0 together. The old X delay (130..230 ms) let the X float alone after the card
+        // had gone and is removed for every attachment kind.
+        tileScale.animateTo(0f, AttachmentMotion.removeTileSpec())
     }
     val pinY = boxHeightPx - startHeightPx
     val slotLeft = AttachmentMotion.TILE_LEFT_PX + ev.index * AttachmentMotion.SLOT_PITCH_PX
@@ -262,16 +254,17 @@ internal fun ComposerAttachmentRemovalGhost(
     val pivotX = (AttachmentMotion.TILE_PX - AttachmentMotion.REMOVE_CENTRE_INSET_PX) / AttachmentMotion.TILE_PX
     val pivotY = AttachmentMotion.REMOVE_CENTRE_INSET_PX / AttachmentMotion.TILE_PX
 
-    // ROUND 20 ITEM 2: for a FILE card, clip the whole ghost to the box it is leaving. The ghost is a
-    // sibling of the composer Surface, and when the last card is removed the pinned ghost is above the
-    // card's shrinking top edge for a moment; without this clip its X (and card) would float outside
-    // the box. Photo/video keep the locked unclipped motion.
+    // ROUND 21 ITEM 3: the whole ghost is clipped to the box it is leaving (every attachment kind, not
+    // only files), so neither the card nor its X can ever be drawn outside the box. The box stays at its
+    // full height through the 130 ms card beat (the height animation starts at 130 ms), so the ghost
+    // never has to be pinned outside a moving box.
     Box(
         modifier
-            .then(if (isFile) Modifier.clipToBounds() else Modifier)
+            .clipToBounds()
             .graphicsLayer { translationY = pinY }
     ) {
         val ts = tileScale.value
+        val alpha = ts.coerceIn(0f, 1f)
         Box(
             Modifier
                 .offset(x = dpOf(slotLeft), y = dpOf(AttachmentMotion.TILE_TOP_PX))
@@ -281,15 +274,19 @@ internal fun ComposerAttachmentRemovalGhost(
                     scaleY = ts
                     // Pivot = the centre of the X button, 50 px in from the tile's top and right edges.
                     transformOrigin = TransformOrigin(pivotX, pivotY)
-                    alpha = if (ts <= 0.001f) 0f else 1f
+                    // Fade together with the shrink (same 130 ms clock).
+                    this.alpha = alpha
                 }
-                .semantics { this[AttachmentGhostTileScaleKey] = ts }
+                .semantics {
+                    this[AttachmentGhostTileScaleKey] = ts
+                    this[AttachmentGhostTileAlphaKey] = alpha
+                }
                 .testTag("attachment_ghost_tile")
         ) {
             AttachmentThumbnail(ev.attachment, dpOf)
         }
-        // A file's X uses the SAME scale as its card, so they reach 0 on the same frame.
-        val xs = if (isFile) ts else xScale.value
+        // The X uses the SAME scale AND alpha as its card, so both vanish on the same frame.
+        val xs = ts
         Box(
             Modifier
                 .offset(
@@ -301,9 +298,12 @@ internal fun ComposerAttachmentRemovalGhost(
                     scaleX = xs
                     scaleY = xs
                     transformOrigin = TransformOrigin(0.5f, 0.5f)
-                    alpha = if (xs <= 0.001f) 0f else 1f
+                    this.alpha = alpha
                 }
-                .semantics { this[AttachmentGhostXScaleKey] = xs }
+                .semantics {
+                    this[AttachmentGhostXScaleKey] = xs
+                    this[AttachmentGhostXAlphaKey] = alpha
+                }
                 .testTag("attachment_ghost_x")
         ) {
             RemoveCircle()

@@ -279,7 +279,8 @@ class ComposerAttachmentUiTest {
         assertNear("rest box top with 1 item after removing one", 1596f, boxTopPx())
         compose.onNodeWithTag("attachment_remove_touch_b", useUnmergedTree = true).performClick()
         compose.waitForIdle()
-        advance(16)
+        // ROUND 21 ITEM 3: the box waits for the 130 ms card/X beat and finishes its own motion by 270 ms.
+        advance(400)
         assertNear("rest box top with 0 items again", 2013f, boxTopPx())
         assertNear("rest ring top with 0 items again", 980f, logoInkTopPx(capture()))
     }

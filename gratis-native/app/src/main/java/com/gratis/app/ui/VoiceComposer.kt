@@ -509,6 +509,9 @@ internal val PillText = Color(0xFFF1F1F1)
 internal val PillEffort = Color(0xFFC2C2C2)
 /** ROUND 16 ITEM B: the pill roll's current progress (0 = old text leaving, 1 = new text in place). */
 internal val PillRollProgressKey = SemanticsPropertyKey<Float>("PillRollProgress")
+/** ROUND 21 ITEM 3: the model pill's live drawn alpha, so the removal test can prove it is invisible
+ *  before the shrinking text row can reach it. */
+internal val ComposerPillAlphaKey = SemanticsPropertyKey<Float>("ComposerPillAlpha")
 private val DiscWhite = Color(0xFFEFEFEF)   // the waveform disc
 // Item 8: the bars inside the white disc are #181818, two steps below the card's own #1F1F1F, so the
 // glyph reads as ink on paper. It is its own constant because the send arrow keeps #1F1F1F.
@@ -729,6 +732,22 @@ internal fun pillAlphaOpen(p: Float): Float = lerpTable(p, OPEN_PILL_X, floatArr
 private val CLOSE_Q_X = floatArrayOf(0f, 0.22f, 0.50f, 0.68f, 0.82f, 1f)
 internal fun pillWidthClose(q: Float): Float = lerpTable(q, CLOSE_Q_X, floatArrayOf(1f, 0.75f, 0.47f, 0.25f, 0f, 0f))
 internal fun pillAlphaClose(q: Float): Float = lerpTable(q, CLOSE_Q_X, floatArrayOf(1f, 0.82f, 0.45f, 0.2f, 0f, 0f))
+
+/**
+ * ROUND 21 ITEM 3 (owner, 2026-12-30): "Ask Gratis overlaps the model pill" during the last-attachment
+ * collapse. Cause: while the box shrank, the text row moved down into the pill's row and the pill was
+ * still fading on its own attachVisual curve. FIX: when the last attachment is collapsing (no
+ * attachments left, attachVisual 1 -> 0), the pill must be fully gone BEFORE the text enters its band:
+ * as soon as the lift starts falling the pill fades out over the first 25 % of that fall (t 1.0 -> 0.75),
+ * which is before the text bottom reaches the pill row (t < 0.625). While attachments remain (middle
+ * removal) the pill stays unchanged.
+ */
+internal fun pillRemovalFade(attachVisual: Float, attachmentsEmpty: Boolean): Float {
+    if (!attachmentsEmpty) return 1f
+    val t = attachVisual.coerceIn(0f, 1f)
+    if (t >= 1f) return 1f
+    return ((t - 0.75f) / 0.25f).coerceIn(0f, 1f)
+}
 internal fun textSlideClose(q: Float): Float =
     lerpTable(q, floatArrayOf(0f, 0.22f, 0.50f, 0.68f, 0.82f, 0.92f, 0.97f, 1f),
         floatArrayOf(0f, 0.10f, 0.85f, 1.10f, 1.13f, 1.06f, 1.02f, 1.0f))
@@ -2255,16 +2274,34 @@ fun VoiceComposer(
                         // ITEM 5: no model pill in the sending box - "only plus and a dark circle ... (stop)".
                         if (!sending) Box(
                             Modifier.onGloballyPositioned { markBlock("pill", it.boundsInRoot()) }
+                                .testTag("model_pill")
+                                .semantics {
+                                    // ROUND 21 ITEM 3: the pill's live drawn alpha for the removal test.
+                                    val pv = maxOf(visualOpen.coerceIn(0f, 1f), attachVisual)
+                                    val base = if (state == ComposerState.COLLAPSING && !keepsFullHeight && attachVisual <= 0f) {
+                                        pillAlphaClose(1f - pv)
+                                    } else {
+                                        pillAlphaOpen(pv)
+                                    }
+                                    this[ComposerPillAlphaKey] = base * pillRemovalFade(
+                                        attachVisual,
+                                        attachments.isEmpty() && visualOpen <= 0.001f,
+                                    )
+                                }
                                 .graphicsLayer {
                                 // ROUND 4: the pill is shown while the box is open OR while it is carrying
                                 // attachments (a tall closed box). When the last attachment shrinks away with
                                 // no text, attachVisual falls 1 -> 0 and this same value fades the pill out.
                                 val pv = maxOf(visualOpen.coerceIn(0f, 1f), attachVisual)
-                                alpha = if (state == ComposerState.COLLAPSING && !keepsFullHeight && attachVisual <= 0f) {
+                                val basePillAlpha = if (state == ComposerState.COLLAPSING && !keepsFullHeight && attachVisual <= 0f) {
                                     pillAlphaClose(1f - pv)
                                 } else {
                                     pillAlphaOpen(pv)
                                 }
+                                alpha = basePillAlpha * pillRemovalFade(
+                                    attachVisual,
+                                    attachments.isEmpty() && visualOpen <= 0.001f,
+                                )
                             }.drawWithContent {
                                 val pv = maxOf(visualOpen.coerceIn(0f, 1f), attachVisual)
                                 // C3 on the way in: width grows from the LEFT edge on the measured
@@ -2273,7 +2310,11 @@ fun VoiceComposer(
                                 // ITEM 2: a card that keeps its height keeps its pill, so no wipe runs.
                                 val collapsing = state == ComposerState.COLLAPSING && !keepsFullHeight && attachVisual <= 0f
                                 val width = if (collapsing) pillWidthClose(1f - pv) else pillWidthOpen(pv)
-                                val alpha = if (collapsing) pillAlphaClose(1f - pv) else pillAlphaOpen(pv)
+                                val baseAlpha = if (collapsing) pillAlphaClose(1f - pv) else pillAlphaOpen(pv)
+                                val alpha = baseAlpha * pillRemovalFade(
+                                    attachVisual,
+                                    attachments.isEmpty() && visualOpen <= 0.001f,
+                                )
                                 if (width > 0f && alpha > 0f) {
                                     clipRect(right = size.width * width) { this@drawWithContent.drawContent() }
                                 }

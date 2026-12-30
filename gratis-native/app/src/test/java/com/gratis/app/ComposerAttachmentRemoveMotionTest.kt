@@ -19,7 +19,9 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.gratis.app.data.ChatRepository
+import com.gratis.app.ui.AttachmentGhostTileAlphaKey
 import com.gratis.app.ui.AttachmentGhostTileScaleKey
+import com.gratis.app.ui.AttachmentGhostXAlphaKey
 import com.gratis.app.ui.AttachmentGhostXScaleKey
 import com.gratis.app.ui.AttachmentMotion
 import com.gratis.app.ui.ChatScreen
@@ -230,14 +232,15 @@ class ComposerAttachmentRemoveMotionTest {
 
     @Test
     fun theOwnersRemoveTableIsTheOneTheComposablesRead() {
-        // ROUND 11 ITEM 1 — the owner's phases, asserted exactly from the shared table. The composables
-        // read the same specs (AttachmentMotion.removeTileSpec / removeXSpec / shiftSpec / lastBoxSpec).
-        assertEquals("tile shrink 0..130 ms", 130, AttachmentMotion.REMOVE_TILE_MS)
-        assertEquals("X starts when the tile is gone", 130, AttachmentMotion.REMOVE_X_DELAY_MS)
-        assertEquals("X shrink 130..230 ms", 100, AttachmentMotion.REMOVE_X_MS)
+        // ROUND 21 ITEM 3 — the owner's phases, asserted exactly from the shared table. The composables
+        // read the same specs (AttachmentMotion.removeTileSpec / shiftSpec / lastBoxSpec).
+        assertEquals("card and X shrink+fade together 0..130 ms", 130, AttachmentMotion.REMOVE_TILE_MS)
+        assertEquals("X starts WITH the card", 0, AttachmentMotion.REMOVE_X_DELAY_MS)
+        assertEquals("X shrink is the card's 130 ms", 130, AttachmentMotion.REMOVE_X_MS)
         assertEquals("slide starts at 170 ms", 170, AttachmentMotion.REMOVE_SHIFT_DELAY_MS)
         assertEquals("slide ends at 380 ms", 380, AttachmentMotion.REMOVE_SHIFT_DELAY_MS + AttachmentMotion.REMOVE_SHIFT_MS)
-        assertEquals("last box shrink is 300 ms", 300, AttachmentMotion.REMOVE_LAST_BOX_MS)
+        assertEquals("box starts after the card beat at 130 ms", 130, AttachmentMotion.REMOVE_BOX_START_MS)
+        assertEquals("box shrinks 140 ms, finished by 270 ms", 270, AttachmentMotion.REMOVE_BOX_START_MS + AttachmentMotion.REMOVE_LAST_BOX_MS)
         assertEquals("a video's duration chip reads 0:25", "0:25", AttachmentMotion.formatDuration(25_000L))
         assertEquals("a 65 s video reads 1:05", "1:05", AttachmentMotion.formatDuration(65_000L))
     }
@@ -337,6 +340,8 @@ class ComposerAttachmentRemoveMotionTest {
             val xGone: Boolean,
             val tileScale: Float,
             val xScale: Float,
+            val tileAlpha: Float,
+            val xAlpha: Float,
         )
         val frames = mutableListOf<Frame>()
         for (i in 0 until samples) {
@@ -355,6 +360,8 @@ class ComposerAttachmentRemoveMotionTest {
                 xGone = xGoneAt(bmp, 279, 1668),
                 tileScale = ghostScale("attachment_ghost_tile", AttachmentGhostTileScaleKey),
                 xScale = ghostScale("attachment_ghost_x", AttachmentGhostXScaleKey),
+                tileAlpha = ghostScale("attachment_ghost_tile", AttachmentGhostTileAlphaKey),
+                xAlpha = ghostScale("attachment_ghost_x", AttachmentGhostXAlphaKey),
             )
         }
 
@@ -377,20 +384,17 @@ class ComposerAttachmentRemoveMotionTest {
         val tileZero = (stillIdx + 1 until samples).firstOrNull { frames[it].tileScale <= 0.02f } ?: -1
         assertTrue("the thumbnail must reach 0 near 130 ms (at ${elapsed(tileZero)} ms)", tileZero > 0 && elapsed(tileZero) in 105..180)
 
-        // 130..230 ms: ITS X BUTTON SHRINKS TO 0. It is full size while the picture collapses (it does
-        // not shrink with the tile), then its own scale falls to 0 after the 130 ms delay.
+        // ROUND 21 ITEM 3: card and X shrink AND fade TOGETHER over the SAME 130 ms. The X must follow
+        // the card's scale and alpha on every sampled frame (never stay full while the card collapses).
         for (i in (stillIdx + 1) until samples) {
-            if (elapsed(i) <= 110) {
-                assertNear("the X stays FULL while the thumbnail shrinks (frame ${elapsed(i)} ms)", 1f, frames[i].xScale, 0.02f)
-            }
+            if (frames[i].tileScale < 0f) continue
+            assertNear("the X follows the card's scale (frame ${elapsed(i)} ms)", frames[i].tileScale, frames[i].xScale, 0.01f)
+            assertNear("the card fades with its shrink (frame ${elapsed(i)} ms)", frames[i].tileScale, frames[i].tileAlpha, 0.01f)
+            assertNear("the X fades with the card (frame ${elapsed(i)} ms)", frames[i].tileScale, frames[i].xAlpha, 0.01f)
         }
-        val firstXShrink = (stillIdx + 1 until samples).firstOrNull { frames[it].xScale < 0.98f } ?: -1
-        assertTrue(
-            "the X must start shrinking near 130 ms (at ${elapsed(firstXShrink)} ms)",
-            firstXShrink > 0 && elapsed(firstXShrink) in 120..180,
-        )
         val xZero = (stillIdx + 1 until samples).firstOrNull { frames[it].xScale <= 0.02f } ?: -1
-        assertTrue("the X must reach 0 near 230 ms (at ${elapsed(xZero)} ms)", xZero > 0 && elapsed(xZero) in 205..285)
+        assertTrue("card and X vanish together near 130 ms (card at ${elapsed(tileZero)} ms, X at ${elapsed(xZero)} ms)",
+            xZero > 0 && kotlin.math.abs(elapsed(xZero) - elapsed(tileZero)) <= 32)
 
         // PIVOT = THE CENTRE OF THE X BUTTON: on the drawn pixels, the magenta tile's centre is
         //   pivot + (fullCentre - pivot) * s   with pivot (279, 1668) and fullCentre (197, 1750),
@@ -407,15 +411,14 @@ class ComposerAttachmentRemoveMotionTest {
         assertTrue("the shrink must be sampled beside the X (only $pivotFrames frames)", pivotFrames >= 2)
         val midShrink = (stillIdx + 1 until samples).firstOrNull { (frames[it].magenta?.width ?: 0f) in 80f..220f }
         assertTrue("there must be a mid-shrink frame", midShrink != null)
-        assertTrue("the X must still be full size in pixels while the thumbnail shrinks", frames[midShrink!!].xFull)
+        // The X is shrinking WITH the card, so the point 24 px off its centre is no longer full-size grey.
+        assertTrue("the X must already be shrinking in pixels while the card shrinks", !frames[midShrink!!].xFull)
         val xAt185 = (stillIdx + 1 until samples).firstOrNull { elapsed(it) >= 185 } ?: -1
-        assertTrue("the X must no longer be full size in pixels by ~185 ms", xAt185 > 0 && !frames[xAt185].xFull)
-        val xAt250 = (stillIdx + 1 until samples).firstOrNull { elapsed(it) >= 250 } ?: -1
-        assertTrue("the X must be pixel-gone by ~250 ms", xAt250 > 0 && frames[xAt250].xGone)
-        // By the time the X starts its own shrink, the thumbnail is no longer visible (it has collapsed
-        // into the X and its scale is 0 at 130 ms).
+        assertTrue("the X must be pixel-gone by ~185 ms", xAt185 > 0 && frames[xAt185].xGone)
+        // By 135 ms card and X are both gone together.
         val at135 = (stillIdx + 1 until samples).firstOrNull { elapsed(it) >= 135 } ?: -1
-        assertTrue("by ~135 ms the thumbnail must be gone (frame ${elapsed(at135)} ms)", at135 > 0 && (frames[at135].magenta?.width ?: 0f) <= 70f)
+        assertTrue("by ~135 ms the card and its X are gone (frame ${elapsed(at135)} ms)",
+            at135 > 0 && (frames[at135].magenta?.width ?: 0f) <= 70f && frames[at135].xGone)
 
         // 170..380 ms: the remaining tile slides LEFT into place, horizontal only. Before 170 ms its left
         // edge is still at the old second slot (362); the shift is done by ~380 ms at 65.
@@ -443,7 +446,7 @@ class ComposerAttachmentRemoveMotionTest {
     }
 
     @Test
-    fun removingTheLastAttachmentKeepsTheShrinkAboveTheTextAndShrinksTheBoxIn300Ms() {
+    fun removingTheLastAttachmentShrinksTheCardAndXTogetherThenAnimatesTheBoxTo270Ms() {
         clearStore()
         compose.mainClock.autoAdvance = false
         pending.value = listOf(imageAttachment("a", 0xFFFF00FF.toInt()))
@@ -456,39 +459,56 @@ class ComposerAttachmentRemoveMotionTest {
         compose.onNodeWithTag("attachment_remove_touch_a", useUnmergedTree = true).performClick()
         compose.waitForIdle()
 
-        val samples = 44
         data class Frame(
             val t: Int,
             val magenta: Rect?,
             val boxTop: Float,
+            val boxBottom: Float,
             val textTop: Float,
             val buttonTop: Float,
             val logoTop: Float,
-            val xFull: Boolean,
-            val xGone: Boolean,
             val tileScale: Float,
             val xScale: Float,
+            val tileAlpha: Float,
+            val xAlpha: Float,
+            val ghostX: Rect?,
+            val placeholder: Rect?,
+            val pill: Rect?,
+            val pillAlpha: Float,
             val send: Boolean,
             val voice: Boolean,
         )
         val frames = mutableListOf<Frame>()
-        for (i in 0 until samples) {
+        for (i in 0 until 30) {
             if (i > 0) {
                 compose.mainClock.advanceTimeBy(16)
                 compose.waitForIdle()
             }
             val bmp = capture()
+            val xs = ghostScale("attachment_ghost_x", AttachmentGhostXScaleKey)
+            val placeholder = runCatching { boundsPx("composer_placeholder") }.getOrNull()
+            val pill = runCatching { boundsPx("model_pill") }.getOrNull()
+            val pillAlpha = runCatching {
+                compose.onNodeWithTag("model_pill", useUnmergedTree = true).fetchSemanticsNode()
+                    .config[com.gratis.app.ui.ComposerPillAlphaKey]
+            }.getOrDefault(0f)
+            val ghostRect = runCatching { boundsPx("attachment_ghost_x") }.getOrNull()
             frames += Frame(
                 t = i * 16,
                 magenta = magentaBox(bmp),
                 boxTop = boxTopPx(),
+                boxBottom = boundsPx("composer_pill").bottom,
                 textTop = boundsPx("composer_text_row").top,
                 buttonTop = boundsPx("mic_input").top,
                 logoTop = logoInkTopPx(bmp),
-                xFull = xFullAt(bmp, 279, 1668),
-                xGone = xGoneAt(bmp, 279, 1668),
                 tileScale = ghostScale("attachment_ghost_tile", AttachmentGhostTileScaleKey),
-                xScale = ghostScale("attachment_ghost_x", AttachmentGhostXScaleKey),
+                xScale = xs,
+                tileAlpha = ghostScale("attachment_ghost_tile", AttachmentGhostTileAlphaKey),
+                xAlpha = ghostScale("attachment_ghost_x", AttachmentGhostXAlphaKey),
+                ghostX = ghostRect,
+                placeholder = placeholder,
+                pill = pill,
+                pillAlpha = pillAlpha,
                 send = compose.onAllNodes(androidx.compose.ui.test.hasTestTag("send_message")).fetchSemanticsNodes().isNotEmpty(),
                 voice = compose.onAllNodes(androidx.compose.ui.test.hasTestTag("voice_mode")).fetchSemanticsNodes().isNotEmpty(),
             )
@@ -499,81 +519,75 @@ class ComposerAttachmentRemoveMotionTest {
         val startTime = frames[stillIdx].t
         fun elapsed(i: Int): Int = frames[i].t - startTime
 
-        // 0..130 ms: same shrink, pivot = its X centre (279, 1668). Published scale reaches 0 near 130 ms.
-        for (i in (stillIdx + 1) until samples) {
+        // ---- 0..130 ms: CARD AND X SHRINK AND FADE TOGETHER, INSIDE THE BOX ----
+        // The removal EVENT stays alive until 400 ms (the survivors' slide needs it), but the ghost is
+        // already transparent at scale 0 from ~130 ms; only frames where it still draws are its beat.
+        val ghostFrames = (stillIdx until frames.size).filter { frames[it].tileScale > 0.001f }
+        assertTrue("the ghost must be sampled for several frames", ghostFrames.size >= 3)
+        for (i in ghostFrames) {
+            val f = frames[i]
+            assertNear("the X follows the card's scale (frame ${elapsed(i)} ms)", f.tileScale, f.xScale, 0.01f)
+            assertNear("the card fades with its shrink (frame ${elapsed(i)} ms)", f.tileScale, f.tileAlpha, 0.01f)
+            assertNear("the X fades with its card (frame ${elapsed(i)} ms)", f.tileScale, f.xAlpha, 0.01f)
+            // The box does NOT move during the card/X beat: the ghost stays wholly inside the box.
+            assertNear("the box height holds during the card beat (frame ${elapsed(i)} ms)", 1596f, f.boxTop, 2f)
+            val gx = f.ghostX ?: error("the ghost X must have bounds while it is composed")
             assertTrue(
-                "the thumbnail's scale must only decrease (frame ${elapsed(i)} ms)",
-                frames[i].tileScale <= frames[i - 1].tileScale + 0.01f,
+                "the X must stay inside the box (frame ${elapsed(i)} ms: x ${gx.left}..${gx.right}, box bottom ${f.boxBottom})",
+                gx.left >= 0f && gx.right <= 1080f && gx.top >= f.boxTop - 1f && gx.bottom <= f.boxBottom + 1f,
             )
         }
-        val halfTile = (stillIdx + 1 until samples).firstOrNull { frames[it].tileScale <= 0.5f } ?: -1
-        assertTrue("the thumbnail must be half way near 55 ms (at ${elapsed(halfTile)} ms)", halfTile > 0 && elapsed(halfTile) in 25..100)
-        val tileZero = (stillIdx + 1 until samples).firstOrNull { frames[it].tileScale <= 0.02f } ?: -1
-        assertTrue("the thumbnail must reach 0 near 130 ms (at ${elapsed(tileZero)} ms)", tileZero > 0 && elapsed(tileZero) in 105..180)
-
-        // 130..230 ms: its X shrinks to 0; it is full while the picture collapses.
-        for (i in (stillIdx + 1) until samples) {
-            if (elapsed(i) <= 110) assertNear("the X stays FULL while the thumbnail shrinks (frame ${elapsed(i)} ms)", 1f, frames[i].xScale, 0.02f)
-        }
-        val firstXShrink = (stillIdx + 1 until samples).firstOrNull { frames[it].xScale < 0.98f } ?: -1
-        assertTrue("the X must start shrinking near 130 ms (at ${elapsed(firstXShrink)} ms)", firstXShrink > 0 && elapsed(firstXShrink) in 120..180)
-        val xZero = (stillIdx + 1 until samples).firstOrNull { frames[it].xScale <= 0.02f } ?: -1
-        assertTrue("the X must reach 0 near 230 ms (at ${elapsed(xZero)} ms)", xZero > 0 && elapsed(xZero) in 205..285)
-
-        // NOTHING MOVES DOWNWARD THROUGH THE TEXT OR THE BUTTONS: the composer top descends over 300 ms,
-        // but the shrinking thumbnail and its X are PINNED to their old screen position. The pixel pivot
-        // invariant is checked with the FIXED screen pivot (279, 1668): if the ghost were carried down by
-        // the card (as in the old code), the centre would be 1668 + travel + 82 s and the check would fail
-        // as soon as the box moves. The tile and the X also stay strictly above the text row and buttons.
-        var pivotFrames = 0
-        var movedFrames = 0
-        for (i in (stillIdx + 1) until samples) {
-            val m = frames[i].magenta ?: continue
-            if (m.width < 80f || m.width > 262f) continue
-            assertTileShrinksAboutItsX(m, "last removal frame ${elapsed(i)} ms")
-            assertTrue(
-                "the shrinking thumbnail must stay ABOVE the text row (frame ${elapsed(i)} ms: tile bottom ${m.bottom}, text top ${frames[i].textTop})",
-                m.bottom < frames[i].textTop - 4f,
-            )
-            assertTrue(
-                "the shrinking thumbnail must stay ABOVE the buttons (frame ${elapsed(i)} ms: tile bottom ${m.bottom}, button top ${frames[i].buttonTop})",
-                m.bottom < frames[i].buttonTop - 4f,
-            )
-            if (frames[i].boxTop > frames[stillIdx].boxTop + 5f) movedFrames++
-            pivotFrames++
-        }
-        assertTrue("the shrink must be sampled beside the X (only $pivotFrames frames)", pivotFrames >= 2)
-        assertTrue("the pivot must be checked while the box is already moving down (only $movedFrames frames)", movedFrames >= 2)
-        val midShrink = (stillIdx + 1 until samples).firstOrNull { (frames[it].magenta?.width ?: 0f) in 80f..220f }
-        assertTrue("there must be a mid-shrink frame", midShrink != null)
-        assertTrue("the X must still be full size in pixels while the thumbnail shrinks", frames[midShrink!!].xFull)
-        val xAt185 = (stillIdx + 1 until samples).firstOrNull { elapsed(it) >= 185 } ?: -1
-        assertTrue("the X must no longer be full size in pixels by ~185 ms", xAt185 > 0 && !frames[xAt185].xFull)
-        val xAt250 = (stillIdx + 1 until samples).firstOrNull { elapsed(it) >= 250 } ?: -1
-        assertTrue("the X must be pixel-gone by ~250 ms", xAt250 > 0 && frames[xAt250].xGone)
-        for (i in (stillIdx + 1) until samples) {
-            if (elapsed(i) <= 240) {
-                assertTrue("the X must stay ABOVE the text row at all times (frame ${elapsed(i)} ms: X bottom 1701, text top ${frames[i].textTop})", 1701f < frames[i].textTop - 4f)
+        for (i in (stillIdx + 1) until frames.size) {
+            if (frames[i].tileScale >= 0f) {
+                assertTrue("the card's scale must only decrease (frame ${elapsed(i)} ms)",
+                    frames[i].tileScale <= frames[i - 1].tileScale + 0.01f)
             }
         }
-        val at135 = (stillIdx + 1 until samples).firstOrNull { elapsed(it) >= 135 } ?: -1
-        assertTrue("by ~135 ms the thumbnail must be gone (frame ${elapsed(at135)} ms)", at135 > 0 && (frames[at135].magenta?.width ?: 0f) <= 70f)
+        val halfTile = (stillIdx + 1 until frames.size).firstOrNull { frames[it].tileScale in 0f..0.5f } ?: -1
+        assertTrue("the card must be half way around 55 ms (at ${elapsed(halfTile)} ms)", halfTile > 0 && elapsed(halfTile) in 25..100)
+        val tileZero = (stillIdx + 1 until frames.size).firstOrNull { frames[it].tileScale in 0f..0.02f } ?: -1
+        assertTrue("card and X must vanish near 130 ms (at ${elapsed(tileZero)} ms)", tileZero > 0 && elapsed(tileZero) in 105..180)
 
-        // THE COMPOSER HEIGHT ANIMATES DOWN OVER 300 MS, starting with the shrink: only downward, from the
-        // 572 px three-row box (top 1596) to the 155 px attachment-free bar (top 2013).
+        // ---- 130..270 ms: THE BOX, TEXT AND BUTTONS ANIMATE IN ONE SMOOTH MOTION ----
         assertNear("the box top at the start", 1596f, frames[stillIdx].boxTop, 2f)
-        for (i in (stillIdx + 1) until samples) {
-            assertTrue("the box top must only move downward (frame $i: ${frames[i - 1].boxTop} -> ${frames[i].boxTop})", frames[i].boxTop >= frames[i - 1].boxTop - 0.5f)
+        for (i in (stillIdx + 1) until frames.size) {
+            assertTrue("the box top must only move downward (frame $i: ${frames[i - 1].boxTop} -> ${frames[i].boxTop})",
+                frames[i].boxTop >= frames[i - 1].boxTop - 0.5f)
         }
-        assertNear("the box must be back at its rest top", 2013f, frames.last().boxTop, 2f)
+        val firstBoxMove = (stillIdx + 1 until frames.size).firstOrNull { frames[it].boxTop > 1596.5f } ?: -1
+        assertTrue("the box must start AFTER the 130 ms card beat (at ${elapsed(firstBoxMove)} ms)",
+            firstBoxMove > 0 && elapsed(firstBoxMove) in 110..190)
         val boxDone = frames.indexOfFirst { it.boxTop >= 2011.5f }
-        assertTrue("the box must finish shrinking near 300 ms (at ${elapsed(boxDone)} ms)", boxDone > 0 && abs(elapsed(boxDone) - 300) <= 55)
-        // It starts moving immediately, with the tile shrink (not after 130 ms or 230 ms).
-        val firstBoxMove = (stillIdx + 1 until samples).firstOrNull { frames[it].boxTop > 1596.5f } ?: -1
-        assertTrue("the box must start shrinking at once, with the tile (at ${elapsed(firstBoxMove)} ms)", firstBoxMove > 0 && elapsed(firstBoxMove) in 10..80)
+        assertTrue("the box must finish by ~270 ms (at ${elapsed(boxDone)} ms)", boxDone > 0 && elapsed(boxDone) in 240..320)
+        // One smooth motion: no single 16 ms frame jumps a large part of the 417 px travel.
+        var maxStep = 0f
+        for (i in (stillIdx + 1) until frames.size) maxStep = maxOf(maxStep, frames[i].boxTop - frames[i - 1].boxTop)
+        assertTrue("the box must move smoothly (max 16 ms step was $maxStep px of 417)", maxStep <= 140f)
+        assertNear("the box must be back at its rest top", 2013f, frames.last().boxTop, 2f)
+
+        // ---- NO OVERLAP, NO CLIP: on every frame the placeholder is inside the box and never overlaps
+        // a VISIBLE model pill; the pill is already invisible before the text reaches its row. ----
+        var overlapFrames = 0
+        var visiblePillFrames = 0
+        for (i in stillIdx until frames.size) {
+            val f = frames[i]
+            val pl = f.placeholder
+            if (pl != null) {
+                assertTrue(
+                    "the text must stay inside the box (frame ${elapsed(i)} ms: text ${pl.top}..${pl.bottom}, box ${f.boxTop}..${f.boxBottom})",
+                    pl.top >= f.boxTop - 1f && pl.bottom <= f.boxBottom + 1f && pl.left >= 0f && pl.right <= 1080f,
+                )
+                if (f.pillAlpha > 0.02f && f.pill != null) {
+                    visiblePillFrames++
+                    if (pl.overlaps(f.pill)) overlapFrames++
+                }
+            }
+        }
+        assertEquals("a visible model pill must NEVER overlap the Ask Gratis text on any frame", 0, overlapFrames)
+        assertTrue("the test must actually see the pill before it fades ($visiblePillFrames frames)", visiblePillFrames >= 1)
 
         // The greeting follows the box's own top in the SAME frame (the locked 980..771 series).
-        for (i in stillIdx until samples) {
+        for (i in stillIdx until frames.size) {
             val expectedLogo = 980f - 390f * (2013f - frames[i].boxTop) / 778f
             assertNear("greeting top at frame $i (must follow the box)", expectedLogo, frames[i].logoTop, 4f)
         }

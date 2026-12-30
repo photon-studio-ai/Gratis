@@ -144,7 +144,9 @@ class FileCardRemoveRound20Test {
             val boxTop: Float,
             val shot: Bitmap,
         )
+        data class AllFrame(val t: Int, val tileScale: Float, val boxTop: Float, val shot: Bitmap)
         val frames = mutableListOf<Frame>()
+        val allFrames = mutableListOf<AllFrame>()
         for (i in 0 until 30) {
             if (i > 0) {
                 compose.mainClock.advanceTimeBy(16)
@@ -152,6 +154,9 @@ class FileCardRemoveRound20Test {
             }
             val ts = ghostScale("attachment_ghost_tile", AttachmentGhostTileScaleKey)
             val xs = ghostScale("attachment_ghost_x", AttachmentGhostXScaleKey)
+            val shot = capture()
+            val boxTop = boundsPx("composer_pill").top
+            allFrames += AllFrame(i * 16, ts, boxTop, shot)
             // The ghost is composed on the first frame after the removal event; skip the pre-compose
             // sample instead of calling its absent (-1) semantics a failed animation.
             if (ts < 0f || xs < 0f) continue
@@ -159,8 +164,8 @@ class FileCardRemoveRound20Test {
                 t = i * 16,
                 tileScale = ts,
                 xScale = xs,
-                boxTop = boundsPx("composer_pill").top,
-                shot = capture(),
+                boxTop = boxTop,
+                shot = shot,
             )
         }
         assertTrue("the removal ghost must be sampled", frames.isNotEmpty())
@@ -184,12 +189,18 @@ class FileCardRemoveRound20Test {
         val startT = frames.first().t
         assertTrue("both must be gone near 130 ms (at ${gone!!.t - startT} ms)", gone.t - startT in 100..190)
 
-        // 2. No part of the X is ever drawn outside (above) the composer box. Pixels are the proof.
+        // 2. No part of the X is ever drawn outside (above) the composer box, on every frame including
+        // the ones after the ghost has gone while the box finishes shrinking (ROUND 21 ITEM 3: the box
+        // waits for the 130 ms card/X beat, so the moving-box frames come after the ghost).
         var clippedFrames = 0
-        for (f in frames) {
+        for (f in allFrames) {
             val outside = xPixelsIn(f.shot, xBox, yLimit = f.boxTop)
             assertEquals("the X must never show above the box at t=${f.t} ms (box top ${f.boxTop})", 0, outside)
-            if (f.boxTop > xBox.top + 2f) clippedFrames++
+            if (f.boxTop > xBox.top + 2f) {
+                clippedFrames++
+                assertEquals("no X pixels may remain once the box has moved past the old X (t=${f.t} ms)",
+                    0, xPixelsIn(f.shot, xBox))
+            }
         }
         assertTrue("the box must actually move past the old X position so the clip is exercised ($clippedFrames frames)",
             clippedFrames >= 4)

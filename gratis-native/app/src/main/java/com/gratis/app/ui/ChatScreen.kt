@@ -975,13 +975,41 @@ fun ChatScreen(
     LaunchedEffect(attachmentState.value.map { it.id }, streaming) {
         val ids = attachmentState.value.map { it.id }
         val previous = attachmentPreviousIds
-        if (previous.isEmpty() && ids.isNotEmpty()) {
-            attachmentLift.animateTo(AttachmentMotion.EXTRA_HEIGHT_PX, AttachmentMotion.addBoxSpec())
-        } else if (previous.isNotEmpty() && ids.isEmpty()) {
-            if (streaming) attachmentLift.snapTo(0f)
-            else attachmentLift.animateTo(0f, AttachmentMotion.lastBoxSpec())
+        if (ids.isNotEmpty()) {
+            if (attachmentLift.value < AttachmentMotion.EXTRA_HEIGHT_PX - 0.5f) {
+                attachmentLift.animateTo(AttachmentMotion.EXTRA_HEIGHT_PX, AttachmentMotion.addBoxSpec())
+            }
+        } else if (previous.isNotEmpty()) {
+            // ROUND 21 ITEM 3 (owner, 2026-12-30): the box height, text and buttons do NOT start moving
+            // with the card. The card and its X take 0..130 ms; then the box animates in ONE smooth
+            // motion over 140 ms (finished by 270 ms). The old 300 ms clock started at 0 ms, which made
+            // the box appear to freeze while the card vanished and then jump.
+            if (streaming) {
+                attachmentLift.snapTo(0f)
+            } else {
+                delay(AttachmentMotion.REMOVE_BOX_START_MS.toLong())
+                if (attachmentState.value.isEmpty() && !streaming) {
+                    attachmentLift.animateTo(0f, AttachmentMotion.lastBoxSpec())
+                }
+            }
         }
         attachmentPreviousIds = ids
+    }
+
+    // ROUND 21 ITEM 3: the removal ghost (card + X) lives for exactly its 130 ms beat. Clearing the event
+    // here (not leaving it for ever) means the strip/ghost state cannot stick around after the cards are
+    // gone; a new removal replaces the token and restarts the clock.
+    LaunchedEffect(attachmentRemoval?.token) {
+        val token = attachmentRemoval?.token ?: return@LaunchedEffect
+        // ROUND 21: release-build frame timing for this removal (130 ms card/X beat + box motion).
+        if (FrameTiming.enabled(context)) {
+            attachmentScope.launch { FrameTiming.trace("removal", 1200) }
+        }
+        // Keep the removal EVENT until the survivors' 170..380 ms slide has finished: the strip uses
+        // `removal.index` to place survivors at their OLD slots and to run their shift. The ghost itself
+        // is already invisible at 130 ms (scale and alpha 0), so nothing is drawn during this wait.
+        delay(AttachmentMotion.REMOVE_EVENT_CLEAR_MS.toLong())
+        if (attachmentRemoval?.token == token) attachmentRemoval = null
     }
 
     LaunchedEffect(initialChatId) {

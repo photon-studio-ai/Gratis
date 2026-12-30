@@ -56,6 +56,9 @@ data class ComposerAttachment(
  */
 internal val AttachmentGhostTileScaleKey = SemanticsPropertyKey<Float>("AttachmentGhostTileScale")
 internal val AttachmentGhostXScaleKey = SemanticsPropertyKey<Float>("AttachmentGhostXScale")
+/** ROUND 21 ITEM 3: the card and X fade together with the shrink (1 .. 0 over the same 130 ms). */
+internal val AttachmentGhostTileAlphaKey = SemanticsPropertyKey<Float>("AttachmentGhostTileAlpha")
+internal val AttachmentGhostXAlphaKey = SemanticsPropertyKey<Float>("AttachmentGhostXAlpha")
 
 /** One remove event, handed to the strip so its ghost/shift animation runs once per tap. */
 data class AttachmentRemovalEvent(
@@ -137,20 +140,23 @@ internal object AttachmentMotion {
     const val FILE_NAME_SIZE_SP = 13.5f
     const val FILE_NAME_LINE_HEIGHT_PX = 51f
 
-    // ROUND 11 ITEM 1 (owner, 2026-12-25): REMOVE. The owner's table, shared by the composables and the
+    // ROUND 21 ITEM 3 (owner, 2026-12-30): REMOVE. The owner's table, shared by the composables and the
     // timed tests so both read the SAME numbers:
-    //   0..130 ms    the removed thumbnail shrinks to 0, pivot = centre of its X button;
-    //   130..230 ms  its X button shrinks to 0;
-    //   170..380 ms  thumbnails to the right slide LEFT one slot (horizontal only);
-    //   last item:   the SAME shrink, while the composer height animates down over 300 ms. The shrinking
-    //                thumbnail and its X stay where they were on screen, so nothing is carried DOWN
-    //                through the text or buttons as the composer top descends.
+    //   0..130 ms    the removed CARD and its X shrink AND FADE together to 0 in one beat;
+    //   130..270 ms  box height, text and buttons animate in ONE smooth motion to the new size;
+    //   170..380 ms  remaining thumbnails slide LEFT one slot (horizontal only, unchanged).
+    // The old two-beat X (130..230 ms after the card was already gone) is what left the X floating alone
+    // above the box; now the X shares the card's own 130 ms clock and alpha.
     const val REMOVE_TILE_MS = 130
-    const val REMOVE_X_DELAY_MS = 130
-    const val REMOVE_X_MS = 100
+    const val REMOVE_X_DELAY_MS = 0
+    const val REMOVE_X_MS = 130
     const val REMOVE_SHIFT_DELAY_MS = 170
     const val REMOVE_SHIFT_MS = 210
-    const val REMOVE_LAST_BOX_MS = 300
+    const val REMOVE_BOX_START_MS = 130
+    const val REMOVE_LAST_BOX_MS = 140
+    // The removal EVENT (slot layout + survivor shift) must outlive the 380 ms shift; the ghost has
+    // already faded to scale 0 at 130 ms, so it draws nothing during the remaining time.
+    const val REMOVE_EVENT_CLEAR_MS = 400
 
     /** 0 -> 1 while the box grows; 0 at 0 ms, 100 % by 132 ms, held to 150 ms (about 150 ms). */
     fun addBoxSpec(): KeyframesSpec<Float> = keyframes {
@@ -176,7 +182,7 @@ internal object AttachmentMotion {
     fun removeTileSpec(): TweenSpec<Float> =
         tween(durationMillis = REMOVE_TILE_MS, easing = FastOutSlowInEasing)
 
-    /** ROUND 11 ITEM 1: its X button's scale, 1 -> 0 over 100 ms starting 130 ms after the removal. */
+    /** ROUND 21 ITEM 3: its X button shares the card's 130 ms shrink/fade clock. */
     fun removeXSpec(): TweenSpec<Float> =
         tween(durationMillis = REMOVE_X_MS, easing = FastOutSlowInEasing)
 
@@ -184,7 +190,7 @@ internal object AttachmentMotion {
     fun shiftSpec(): TweenSpec<Float> =
         tween(durationMillis = REMOVE_SHIFT_MS, easing = FastOutSlowInEasing)
 
-    /** ROUND 11 ITEM 1: the composer's height shrinks to its attachment-free height over 300 ms. */
+    /** ROUND 21 ITEM 3: after the 130 ms card/X beat, the box shrinks in 140 ms (done at 270 ms). */
     fun lastBoxSpec(): TweenSpec<Float> =
         tween(durationMillis = REMOVE_LAST_BOX_MS, easing = FastOutSlowInEasing)
 
