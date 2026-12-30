@@ -1,0 +1,310 @@
+# Gratis frame-proof -- MANUAL ONLY (workflow_dispatch). It has NO push / pull_request trigger,
+# so normal CI (native.yml) is unchanged and this job runs only when the owner asks for it.
+#
+# WHAT IT DOES
+#   1. Builds the RELEASE APK (R8-minified) with the SAME setup as native.yml: JDK 17, Android SDK
+#      licences, Gradle 8.11.1 pinned by gradle/actions/setup-gradle@v4, the WOFF2 -> TTF font
+#      conversion, and the four release-key secrets staged in $RUNNER_TEMP (debug-key fallback when
+#      they are absent; the key/passwords are never printed and never committed).
+#   2. Boots an API 33 google_apis x86_64 pixel_6 emulator (1080x2400), animations ON, and installs
+#      the release APK.
+#   3. Drives the REAL UI with adb + uiautomator (gratis-native/diag/frame_proof.sh):
+#        scene sheet_open : composer "+" (content-desc Add) -> "Add to chat" sheet, wait, close.
+#        attach           : push a small PNG to /sdcard/Pictures -> "+" -> "Photos" -> system photo
+#                           picker -> pick the image -> "Add" -> "Attached image" tile.
+#        scene removal    : tap the attachment tile's remove X, wait.
+#      It measures the app's own tag `GratisFrame` lines:
+#        FRAME scene=<sheet_open|removal> i=<index> dtMs=<ms>
+#        FRAME_SUMMARY scene=<sheet_open|removal> frames=<n> longestMs=<max> averageMs=<avg>
+#      and collects per-scene `adb logcat -d -s GratisFrame:V`, full logcat, crash buffer and
+#      `dumpsys gfxinfo com.gratis.app.native framestats` (secondary).
+#   4. Writes gratis-native/diag-out/summary.txt (longestMs/averageMs/frames per scene, release APK
+#      size + sha256, signer, device info, raw logs when a FRAME_SUMMARY is absent) and uploads the
+#      evidence as artifact `gratis-frame-<run_number>`.
+#   Before booting the emulator it checks the built APK's dex still contains the GratisFrame /
+#   FRAME_SUMMARY strings (an R8 guard: the recorder logs with Log.d), so a stripped logger fails in
+#   seconds with a clear message instead of after emulator boot.
+#
+# PASS RULE (strict, so a failed measurement is never reported as success)
+#   The job exits 0 ONLY when: the release APK installed, the app did not crash, every UI step
+#   succeeded, and BOTH scenes produced a valid FRAME_SUMMARY. A missing FRAME_SUMMARY, a crash, an
+#   install failure or a failed UI step fails the job loudly with screenshots + UI XML + logcat.
+#
+# MANUAL DISPATCH (repo photon-studio-ai/Gratis; the workflow must be on the dispatched ref, e.g. main)
+#   gh workflow run frame-proof.yml --repo photon-studio-ai/Gratis --ref main
+#   # or:
+#   gh api --method POST repos/photon-studio-ai/Gratis/actions/workflows/frame-proof.yml/dispatches -f ref=main
+#   # or with an existing token:
+#   curl -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+#     https://api.github.com/repos/photon-studio-ai/Gratis/actions/workflows/frame-proof.yml/dispatches \
+#     -d '{"ref":"main"}'
+#   # then find / watch the run:
+#   gh run list --repo photon-studio-ai/Gratis --workflow=frame-proof.yml --limit 5
+#   gh run watch --repo photon-studio-ai/Gratis <run-id>
+#
+# The numbers come from a software-GPU emulator (-gpu swiftshader_indirect): absolute ms are emulator
+# numbers, useful to compare sheet_open vs removal and to catch a longest frame; the app's
+# FRAME_SUMMARY is the authoritative measurement, not gfxinfo.
+name: frame-proof
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: frame-proof-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  frame-proof:
+    name: release frame timing on API 33 emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Record the run start time
+        run: echo "$(date +%s)" > .run_started_epoch
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Accept the Android SDK licences
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+
+      - name: Set up Gradle 8.11.1 (pinned, no wrapper)
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+          cache-read-only: false
+
+      # Convert the project's own WOFF2 fonts. No font is downloaded. Identical to native.yml's
+      # "Fonts - woff2 to ttf" step; the fonts are gitignored and Type.kt references R.font.*, so
+      # assembleRelease cannot compile without this.
+      - name: Fonts - woff2 to ttf
+        working-directory: gratis-native
+        run: |
+          set +e
+          python3 -m pip install --quiet --upgrade pip
+          python3 -m pip install --quiet fonttools brotli
+          rc=$?
+          if [ $rc -ne 0 ]; then echo "FONT STEP: pip failed (exit $rc)"; fi
+          python3 - <<'PY'
+          from fontTools.ttLib import TTFont
+          import pathlib, sys
+          out = pathlib.Path("app/src/main/res/font")
+          out.mkdir(parents=True, exist_ok=True)
+          pairs = [("inter_tight", "inter_tight"),
+                   ("source_serif_4", "source_serif_4"),
+                   ("source_serif_4_italic", "source_serif_4_italic"),
+                   ("jetbrains_mono", "jetbrains_mono")]
+          bad = 0
+          for src, dst in pairs:
+              try:
+                  f = TTFont(f"fonts-source/{src}.woff2")
+                  f.flavor = None
+                  f.save(str(out / (dst + ".ttf")))
+                  print("wrote", dst + ".ttf")
+              except Exception as e:
+                  bad += 1
+                  print("FONT FAILED", src, type(e).__name__, e)
+          sys.exit(0 if bad == 0 else 1)
+          PY
+
+      - name: Stage the fixed release key when its secrets exist
+        # Identical staging logic to native.yml (the same four secret names). The keystore base64 is
+        # scoped to this step only; the three companion secrets are scoped to this step and the build
+        # step. None of them is printed; the debug-key fallback below is used when BASE64 is absent.
+        env:
+          GRATIS_RELEASE_KEYSTORE_B64: ${{ secrets.GRATIS_RELEASE_KEYSTORE_BASE64 }}
+          GRATIS_RELEASE_STORE_PASSWORD: ${{ secrets.GRATIS_RELEASE_STORE_PASSWORD }}
+          GRATIS_RELEASE_KEY_ALIAS: ${{ secrets.GRATIS_RELEASE_KEY_ALIAS }}
+          GRATIS_RELEASE_KEY_PASSWORD: ${{ secrets.GRATIS_RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$GRATIS_RELEASE_KEYSTORE_B64" ]; then
+            echo "::warning::SIGNER: DEBUG KEY FALLBACK - the permanent release key secrets are not set (GRATIS_RELEASE_KEYSTORE_BASE64). Every run gets a NEW debug key, so the phone must uninstall the old app before installing. One-time setup steps: gratis-native/RELEASE_KEY_SETUP.md"
+            exit 0
+          fi
+          missing=""
+          [ -z "$GRATIS_RELEASE_STORE_PASSWORD" ] && missing="$missing GRATIS_RELEASE_STORE_PASSWORD"
+          [ -z "$GRATIS_RELEASE_KEY_ALIAS" ] && missing="$missing GRATIS_RELEASE_KEY_ALIAS"
+          [ -z "$GRATIS_RELEASE_KEY_PASSWORD" ] && missing="$missing GRATIS_RELEASE_KEY_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "::error::GRATIS_RELEASE_KEYSTORE_BASE64 is set but these repository secrets are missing:$missing - add all four (RELEASE_KEY_SETUP.md) or remove the keystore secret."
+            exit 1
+          fi
+          echo "$GRATIS_RELEASE_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/gratis-release.jks"
+          if [ ! -s "$RUNNER_TEMP/gratis-release.jks" ]; then
+            echo "::error::The release keystore secret did not decode to a keystore file."
+            exit 1
+          fi
+          # Prove the keystore opens with the stored password and holds the stored alias (never print the
+          # key or the password; keytool only prints the alias name on success).
+          if ! keytool -list -keystore "$RUNNER_TEMP/gratis-release.jks" -storetype JKS \
+                -storepass "$GRATIS_RELEASE_STORE_PASSWORD" -alias "$GRATIS_RELEASE_KEY_ALIAS" > /dev/null 2>&1; then
+            echo "::error::The release keystore could not be opened with GRATIS_RELEASE_STORE_PASSWORD / GRATIS_RELEASE_KEY_ALIAS (alias '$GRATIS_RELEASE_KEY_ALIAS'). Re-run release-key-setup or update the secrets."
+            exit 1
+          fi
+          echo "release keystore staged and readable at $RUNNER_TEMP/gratis-release.jks (alias=$GRATIS_RELEASE_KEY_ALIAS)"
+          echo "SIGNER: permanent release key staged - the release APK is signed with the one fixed key"
+
+
+      - name: Build the RELEASE APK (assembleRelease only)
+        working-directory: gratis-native
+        env:
+          GRATIS_RELEASE_KEYSTORE: ${{ runner.temp }}/gratis-release.jks
+          GRATIS_RELEASE_STORE_PASSWORD: ${{ secrets.GRATIS_RELEASE_STORE_PASSWORD }}
+          GRATIS_RELEASE_KEY_ALIAS: ${{ secrets.GRATIS_RELEASE_KEY_ALIAS }}
+          GRATIS_RELEASE_KEY_PASSWORD: ${{ secrets.GRATIS_RELEASE_KEY_PASSWORD }}
+        run: gradle --no-daemon --stacktrace :app:assembleRelease
+
+      - name: Verify the release APK is debuggable=false and report its signer
+        # A static check on the BUILT APK, same policy as native.yml: debuggable must not be true, and
+        # a debug-signed APK after a staged keystore is a FAILURE. The report is saved as evidence and
+        # quoted in summary.txt; it contains no password or key material.
+        run: |
+          set -u
+          mkdir -p gratis-native/diag-out
+          REPORT=gratis-native/diag-out/release_signer.txt
+          : > "$REPORT"
+          say() { echo "$*" | tee -a "$REPORT"; }
+          APK=gratis-native/app/build/outputs/apk/release/app-release.apk
+          test -f "$APK" || { echo "FAIL: the release APK was not built"; exit 1; }
+          BT=$(ls "$ANDROID_HOME/build-tools" 2>/dev/null | sort -V | tail -1)
+          AAPT2="$ANDROID_HOME/build-tools/$BT/aapt2"
+          APKSIGNER="$ANDROID_HOME/build-tools/$BT/apksigner"
+          say "release APK: $APK"
+          say "release APK size: $(stat -c%s "$APK") bytes"
+          say "release APK sha256: $(sha256sum "$APK" | awk '{print $1}')"
+          if [ -x "$AAPT2" ]; then
+            DUMPS=$("$AAPT2" dump xmltree "$APK" --file AndroidManifest.xml) || DUMPS=""
+            DBG=$(echo "$DUMPS" | grep "debuggable" || true)
+            say "debuggable attribute: ${DBG:-<absent: a release build type defaults to false>}"
+            if echo "$DBG" | grep -q "0xffffffff"; then
+              echo "::error::FAIL: the release APK is debuggable"
+              exit 1
+            fi
+          else
+            say "debuggable attribute: (aapt2 not found; check skipped)"
+          fi
+          if [ -x "$APKSIGNER" ]; then
+            say "--- signer certificate ---"
+            CERTS=$("$APKSIGNER" verify --print-certs "$APK" 2>&1 || true)
+            printf '%s\n' "$CERTS" | tee -a "$REPORT"
+            say "--- signatures ---"
+            "$APKSIGNER" verify -v "$APK" 2>&1 | head -12 | tee -a "$REPORT" || true
+            CERT_DN=$(printf '%s\n' "$CERTS" | grep -oE 'DN: .*' | head -1 | sed 's/^DN: //' || true)
+            CERT_SHA=$(printf '%s\n' "$CERTS" | grep -oiE 'SHA-256 digest: [0-9a-f:]+' | head -1 | sed 's/.*: //' || true)
+            STAGED=no
+            [ -f "$RUNNER_TEMP/gratis-release.jks" ] && STAGED=yes
+            if [ -z "$CERT_DN" ]; then
+              echo "::error::apksigner did not report a signer certificate; the APK cannot be verified."
+              exit 1
+            fi
+            if [ "$STAGED" = yes ]; then
+              case "$CERT_DN" in
+                *"Android Debug"*)
+                  echo "::error::SIGNER: the release APK was signed with the Android Debug key even though the permanent release keystore was staged (DN: $CERT_DN)."
+                  exit 1
+                  ;;
+              esac
+              SIGNER_LINE="SIGNER: permanent release key in use (CN=$CERT_DN)"
+            else
+              SIGNER_LINE="SIGNER: DEBUG KEY FALLBACK - the four GRATIS_RELEASE_* secrets are not set; this APK's key changes every run (the driver uninstalls the old package before installing)"
+              echo "::warning::$SIGNER_LINE"
+            fi
+            say "$SIGNER_LINE"
+            say "signer certificate DN: $CERT_DN"
+            say "signer certificate SHA-256 fingerprint: $CERT_SHA"
+          else
+            say "signer: unknown (apksigner missing)"
+          fi
+
+      - name: Check the release APK contains the GratisFrame logging strings (R8 guard)
+        # Early guard: the app's FrameTiming recorder logs with Log.d. If R8 ever strips those calls,
+        # the emulator would boot only to emit no FRAME_SUMMARY. Read the built APK's dex: the tag and
+        # the FRAME_SUMMARY literal must exist, otherwise fail here with a clear reason instead of
+        # spending emulator minutes. No app source is changed by this check.
+        run: |
+          python3 - <<'PY'
+          import sys, zipfile
+
+          APK = "gratis-native/app/build/outputs/apk/release/app-release.apk"
+          blob = b""
+          with zipfile.ZipFile(APK) as z:
+              for name in z.namelist():
+                  if name.endswith(".dex"):
+                      blob += z.read(name)
+          checks = [b"GratisFrame", b"FRAME_SUMMARY", b"sheet_open", b"removal"]
+          missing = [c.decode() for c in checks if c not in blob]
+          if missing:
+              print("::error::The release APK does not contain the expected GratisFrame logging strings: "
+                    + ", ".join(missing) + ". Check that FrameTiming.kt is committed and that R8 keeps "
+                    "Log.d / the GratisFrame tag (use Log.i or a keep rule if needed).")
+              sys.exit(1)
+          print("release APK dex contains: " + ", ".join(c.decode() for c in checks))
+          PY
+
+      - name: Check the driver helper (py_compile + selftest + bash -n)
+        # Cheap local proof that the driver and its helper are syntactically valid and that the
+        # FRAME_SUMMARY parser / remove-target geometry / summary verdict pass their selftest before
+        # an emulator minute is spent. Nothing here touches the app or the review gate.
+        run: |
+          PYTHONPYCACHEPREFIX="$RUNNER_TEMP/frame_probe_pycache" python3 -m py_compile gratis-native/diag/frame_probe.py
+          PYTHONDONTWRITEBYTECODE=1 python3 gratis-native/diag/frame_probe.py selftest
+          bash -n gratis-native/diag/frame_proof.sh
+
+      - name: Enable KVM group perms (hardware acceleration for the emulator)
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm || true
+
+      # Animations stay ON: frame timing is only meaningful with the real motion running. The
+      # driver re-sets window/transition/animator scales to 1 inside the emulator as well.
+      - name: Boot the emulator and drive the release APK (sheet open + attachment removal)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: false
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: bash gratis-native/diag/frame_proof.sh
+
+      - name: Show summary and enforce the result
+        if: always()
+        run: |
+          echo "===== frame-proof summary ====="
+          if [ -f gratis-native/diag-out/summary.txt ]; then
+            cat gratis-native/diag-out/summary.txt
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              cat gratis-native/diag-out/summary.txt >> "$GITHUB_STEP_SUMMARY"
+            fi
+          else
+            echo "::error::summary.txt was not written: the run failed before the driver could summarize it."
+            exit 1
+          fi
+          if [ ! -f gratis-native/diag-out/result.txt ] || ! head -n 1 gratis-native/diag-out/result.txt | grep -q '^PASS'; then
+            echo "::error::frame-proof result is not PASS (see result.txt / summary.txt above)."
+            exit 1
+          fi
+
+      - name: Upload the frame-timing evidence (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gratis-frame-${{ github.run_number }}
+          path: gratis-native/diag-out/
+          if-no-files-found: warn
+          retention-days: 14
