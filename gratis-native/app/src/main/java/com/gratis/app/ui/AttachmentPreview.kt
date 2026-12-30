@@ -1402,7 +1402,12 @@ private fun DrawScope.drawDownloadVector(tint: Color, glyphPx: Float) {
 /** ROUND 16 ITEM C: the file preview sheet's top (owner px). */
 private const val FILE_SHEET_TOP_PX = 132f
 private const val FILE_SHEET_H_PX = 2400f - FILE_SHEET_TOP_PX
-private const val FILE_HEADER_H_PX = 190f
+// ROUND 21 ITEM 5 (owner, 2026-12-30): the header must fit 2 FULL title lines and the body starts
+// below it. The title is 17.82 sp with lineHeight 20 sp = 55 px per line -> 2 lines need 110 px; the old
+// 100 px title box (and 190 px header) clipped the second line in half. Title box is now 116 px (its
+// centre stays at sheet y=128, screen 260) and the header is 210 px so the body starts 24 px below the
+// title box (screen y=342).
+private const val FILE_HEADER_H_PX = 210f
 // ROUND 18 ITEM 3 (owner, 2026-12-28): the header row's centre is (105, 235) on the screen = 103 below
 // the sheet top (132). The X, the </> code icon (centre 843) and the copy icon (centre 980) all sit on
 // that one centre line; the file name is centred between the X and the code icon.
@@ -1501,9 +1506,10 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
                 // </> and copy icons keep their centre line at y=235.
                 Box(
                     Modifier
-                        .offset(x = sheetDp(FILE_TITLE_LEFT_PX), y = sheetDp(FILE_HEADER_CENTRE_PX - 50f + 25f))
+                        .offset(x = sheetDp(FILE_TITLE_LEFT_PX), y = sheetDp(FILE_HEADER_CENTRE_PX - 58f + 25f))
                         .width(sheetDp(FILE_TITLE_RIGHT_PX - FILE_TITLE_LEFT_PX))
-                        .height(sheetDp(100f)),
+                        // ROUND 21 ITEM 5: 116 px fits both 55 px lines of the title without clipping.
+                        .height(sheetDp(116f)),
                     contentAlignment = Alignment.Center,
                 ) {
                     // ROUND 18 ITEM 3: the FULL file name WITH its extension, centred, on two lines,
