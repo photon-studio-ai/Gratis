@@ -68,6 +68,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -235,6 +236,7 @@ internal fun ComposerAttachmentRemovalGhost(
     // removal starts at full size, at scale 1, with the height the card had when the removal began. The
     // old `snapTo` inside the effect could leave one frame at the previous removal's state.
     val token = ev.token
+    val isFile = ev.attachment.kind == ComposerAttachmentKind.FILE
     val tileScale = remember(token) { Animatable(1f) }
     val xScale = remember(token) { Animatable(1f) }
     // The card's height on the frame the removal begins. The card's top sits at bottom - boxHeightPx,
@@ -243,9 +245,14 @@ internal fun ComposerAttachmentRemovalGhost(
     val startHeightPx = remember(token) { boxHeightPx }
     LaunchedEffect(token) {
         launch { tileScale.animateTo(0f, AttachmentMotion.removeTileSpec()) }
-        launch {
-            delay(AttachmentMotion.REMOVE_X_DELAY_MS.toLong())
-            xScale.animateTo(0f, AttachmentMotion.removeXSpec())
+        // ROUND 20 ITEM 2 (owner, 2026-12-30): a FILE card's X must shrink and vanish TOGETHER with
+        // its card. Photo/video keep the locked two beats (tile 0..130 ms, then X 130..230 ms); a file
+        // has no second stage, so its X follows the tile's ONE scale value below and is gone at 130 ms.
+        if (!isFile) {
+            launch {
+                delay(AttachmentMotion.REMOVE_X_DELAY_MS.toLong())
+                xScale.animateTo(0f, AttachmentMotion.removeXSpec())
+            }
         }
     }
     val pinY = boxHeightPx - startHeightPx
@@ -255,7 +262,15 @@ internal fun ComposerAttachmentRemovalGhost(
     val pivotX = (AttachmentMotion.TILE_PX - AttachmentMotion.REMOVE_CENTRE_INSET_PX) / AttachmentMotion.TILE_PX
     val pivotY = AttachmentMotion.REMOVE_CENTRE_INSET_PX / AttachmentMotion.TILE_PX
 
-    Box(modifier.graphicsLayer { translationY = pinY }) {
+    // ROUND 20 ITEM 2: for a FILE card, clip the whole ghost to the box it is leaving. The ghost is a
+    // sibling of the composer Surface, and when the last card is removed the pinned ghost is above the
+    // card's shrinking top edge for a moment; without this clip its X (and card) would float outside
+    // the box. Photo/video keep the locked unclipped motion.
+    Box(
+        modifier
+            .then(if (isFile) Modifier.clipToBounds() else Modifier)
+            .graphicsLayer { translationY = pinY }
+    ) {
         val ts = tileScale.value
         Box(
             Modifier
@@ -273,7 +288,8 @@ internal fun ComposerAttachmentRemovalGhost(
         ) {
             AttachmentThumbnail(ev.attachment, dpOf)
         }
-        val xs = xScale.value
+        // A file's X uses the SAME scale as its card, so they reach 0 on the same frame.
+        val xs = if (isFile) ts else xScale.value
         Box(
             Modifier
                 .offset(
