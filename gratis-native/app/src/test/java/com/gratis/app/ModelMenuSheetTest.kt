@@ -312,15 +312,16 @@ class ModelMenuSheetTest {
 
     @Test
     fun theOpenSlideFollowsTheModelCurve() {
-        // ROUND 16 ITEM B (owner, 2026-12-28): the model sheet rises from the bottom with the curve
-        // 22, 46, 88, 96, 99, 100 % at 33 ms steps of the 2400 -> 964 travel.
-        assertEquals("progress at 0 ms", 0.22f, modelOpenProgressAt(0), 0.001f)
-        assertEquals("progress at 33 ms", 0.46f, modelOpenProgressAt(33), 0.001f)
-        assertEquals("progress at 66 ms", 0.88f, modelOpenProgressAt(66), 0.001f)
-        assertEquals("progress at 99 ms", 0.96f, modelOpenProgressAt(99), 0.001f)
-        assertEquals("progress at 132 ms", 0.99f, modelOpenProgressAt(132), 0.001f)
-        assertEquals("progress at 165 ms", 1.00f, modelOpenProgressAt(165), 0.001f)
-        assertNear("22 % top", 2084.1f, sheetTopAt(2400f, 964f, 0.22f), 0.5f)
+        // ROUND 21 ITEM 4 (owner, 2026-12-30): ALL sheets now share one ease-out table: 10, 40, 75, 87,
+        // 95, 99, 100 % at 33 ms steps over 198 ms of the 2400 -> 964 travel.
+        assertEquals("progress at 0 ms", 0.10f, modelOpenProgressAt(0), 0.001f)
+        assertEquals("progress at 33 ms", 0.40f, modelOpenProgressAt(33), 0.001f)
+        assertEquals("progress at 66 ms", 0.75f, modelOpenProgressAt(66), 0.001f)
+        assertEquals("progress at 99 ms", 0.87f, modelOpenProgressAt(99), 0.001f)
+        assertEquals("progress at 132 ms", 0.95f, modelOpenProgressAt(132), 0.001f)
+        assertEquals("progress at 165 ms", 0.99f, modelOpenProgressAt(165), 0.001f)
+        assertEquals("progress at 198 ms", 1.00f, modelOpenProgressAt(198), 0.001f)
+        assertNear("10 % top", 2256.4f, sheetTopAt(2400f, 964f, 0.10f), 0.5f)
         assertNear("100 % top", 964f, sheetTopAt(2400f, 964f, 1f), 0.2f)
 
         clearPrefs()
@@ -329,12 +330,12 @@ class ModelMenuSheetTest {
         render(preferences)
         compose.waitForIdle()
 
-        // The very first drawn frame is already 22 % of the way up (not the closed position).
+        // The very first drawn frame is already 10 % of the way up (not the closed position).
         val first = boundsPx("model_menu_sheet").top
-        assertNear("first frame is at 22 % of the travel", 2084.1f, first, 6f)
+        assertNear("first frame is at 10 % of the travel", 2256.4f, first, 6f)
         assertNear(
             "scrim at the first frame",
-            0.6f * 0.22f,
+            0.6f * 0.10f,
             compose.onNodeWithTag("model_menu_scrim", useUnmergedTree = true).fetchSemanticsNode().config[SheetScrimAlphaKey],
             0.02f,
         )
@@ -343,7 +344,8 @@ class ModelMenuSheetTest {
         val scrims = mutableListOf(
             compose.onNodeWithTag("model_menu_scrim", useUnmergedTree = true).fetchSemanticsNode().config[SheetScrimAlphaKey]
         )
-        repeat(14) {
+        // 18 frames (288 ms) covers the 198 ms open plus the one-frame warm-up before the clock starts.
+        repeat(18) {
             compose.mainClock.advanceTimeBy(16)
             compose.waitForIdle()
             tops += boundsPx("model_menu_sheet").top
@@ -363,7 +365,7 @@ class ModelMenuSheetTest {
             assertNear("scrim/slide ratio at frame $i", 0.6f * progress, scrims[i], 0.03f)
         }
         // Each stop is crossed near its 33 ms step (16 ms clock and one-frame quantisation allow 3 frames).
-        for ((progress, nominalMs) in listOf(0.46f to 33, 0.88f to 66, 0.96f to 99, 0.99f to 132, 1f to 165)) {
+        for ((progress, nominalMs) in listOf(0.40f to 33, 0.75f to 66, 0.87f to 99, 0.95f to 132, 0.99f to 165, 1f to 198)) {
             val target = 2400f - 1436f * progress
             val idx = tops.indexOfFirst { it <= target + 2f }
             assertTrue("open stop $progress must be reached", idx >= 0)

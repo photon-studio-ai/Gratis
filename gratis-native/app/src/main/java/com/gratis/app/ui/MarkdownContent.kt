@@ -402,8 +402,15 @@ internal fun parseInlineMarkdownPreview(source: String): PreviewInline {
  * scale, its 18 px bullet dot at 32 px (text at 57 px) and the rounded chip behind inline code.
  */
 @Composable
-internal fun FilePreviewMarkdown(text: String, modifier: Modifier = Modifier) {
-    val blocks = parseMarkdownBlocks(text)
+internal fun FilePreviewMarkdown(
+    text: String,
+    modifier: Modifier = Modifier,
+    // ROUND 21 ITEM 4: the file preview parses the markdown BEFORE the sheet's slide clock starts, so
+    // the first visible frame is already laid out (the old in-composition parse made the first frame
+    // ~75 % up and then jump).
+    preParsed: List<MarkdownBlock>? = null,
+) {
+    val blocks = preParsed ?: parseMarkdownBlocks(text)
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         blocks.forEachIndexed { index, block ->
             when (block) {

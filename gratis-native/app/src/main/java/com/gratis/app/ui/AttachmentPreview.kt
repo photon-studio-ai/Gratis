@@ -889,7 +889,15 @@ private fun VideoSheetPreview(
     }
     LaunchedEffect(Unit) {
         try {
-            slide.animateTo(0f, tween(200, easing = FastOutSlowInEasing))
+            // ROUND 21 ITEM 4: the video sheet opens with the SAME shared all-sheets ease-out table
+            // (10..100 % at 33 ms steps over 198 ms), after one warm-up frame so the slide clock never
+            // starts while the first frame is still being laid out.
+            withFrameNanos { }
+            // ROUND 21: release-build frame timing for the video sheet's open slide (no-op in debug/tests).
+            if (FrameTiming.enabled(context)) {
+                launch { FrameTiming.trace("sheet_open", 1500) }
+            }
+            slide.animateTo(0f, sheetSlideSpec())
         } finally {
             // A cancelled open must land the sheet at its place instead of leaving it invisible.
             if (!closing && slide.value > 0.02f) slide.snapTo(0f)
@@ -1434,6 +1442,8 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
         }
     }
     val isText = text != null
+    // ROUND 21 ITEM 4: parse the markdown before the sheet is composed / its slide starts.
+    val previewBlocks = remember(item.id, text) { parseMarkdownBlocks(text ?: "") }
     var rendered by remember(item.id) { mutableStateOf(true) }
     GratisSheetHost(
         sheetTag = "preview_file_page",
@@ -1453,6 +1463,9 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
         // ROUND 17 ITEM 3: in the activity window (not a Dialog) so the sheet covers to the bottom of
         // the screen and the chat's bottom bar can never show under it.
         inWindow = true,
+        // ROUND 21 ITEM 4: the markdown is measured once at the FINAL sheet height before the slide
+        // starts, so the first visible frame is laid out and the rising sheet only reveals it.
+        layoutAtFullHeight = true,
     ) { controller ->
         Box(Modifier.fillMaxSize()) {
             // ---- header: X left, name centred on 2 lines, toggle + copy at right ----
@@ -1628,7 +1641,7 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
                                 // 66 px line height, big white headings with 110 px above, 18 px bullets at
                                 // x=78 / text at x=103, inline code as monospace light blue on a rounded
                                 // dark grey chip). The chat's MarkdownContent is untouched.
-                                FilePreviewMarkdown(text ?: "")
+                                FilePreviewMarkdown(text ?: "", preParsed = previewBlocks)
                             }
                         } else {
                             Text(

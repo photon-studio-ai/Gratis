@@ -368,9 +368,14 @@ class AddToChatMenuTest {
 
     @Test
     fun theOpenSlideFollowsTheOwnersFiveFrames() {
-        // The owner's table, tested exactly: 78, 88, 96, 98, 100 % at 0/33/66/99/132 ms of the
-        // 2400 -> 1263 travel (1137 px).
-        assertNear("78 % top of the add sheet", 1513.1f, sheetTopAt(2400f, 1263f, 0.78f), 0.2f)
+        // ROUND 21 ITEM 4 (owner, 2026-12-30): ALL sheets use one ease-out table — 10, 40, 75, 87, 95,
+        // 99, 100 % at 33 ms steps over 198 ms — of the 2400 -> 1263 travel (1137 px).
+        assertNear("10 % top of the add sheet", 2286.3f, sheetTopAt(2400f, 1263f, 0.10f), 0.2f)
+        assertNear("40 % top", 1945.2f, sheetTopAt(2400f, 1263f, 0.40f), 0.2f)
+        assertNear("75 % top", 1547.25f, sheetTopAt(2400f, 1263f, 0.75f), 0.2f)
+        assertNear("87 % top", 1410.81f, sheetTopAt(2400f, 1263f, 0.87f), 0.2f)
+        assertNear("95 % top", 1319.85f, sheetTopAt(2400f, 1263f, 0.95f), 0.2f)
+        assertNear("99 % top", 1274.37f, sheetTopAt(2400f, 1263f, 0.99f), 0.2f)
         assertNear("100 % top of the add sheet", 1263f, sheetTopAt(2400f, 1263f, 1f), 0.2f)
 
         val h = Harness()
@@ -378,10 +383,10 @@ class AddToChatMenuTest {
         render(h)
         compose.waitForIdle()
         val first = boundsPx("add_menu_sheet").top
-        assertNear("first frame is at 78 % of the travel", 1513.1f, first, 6f)
+        assertNear("first frame is at 10 % of the travel", 2286.3f, first, 6f)
         assertNear(
             "scrim at the first frame",
-            0.6f * 0.78f,
+            0.6f * 0.10f,
             compose.onNodeWithTag("add_menu_scrim", useUnmergedTree = true).fetchSemanticsNode().config[SheetScrimAlphaKey],
             0.02f,
         )
@@ -389,7 +394,8 @@ class AddToChatMenuTest {
         val scrims = mutableListOf(
             compose.onNodeWithTag("add_menu_scrim", useUnmergedTree = true).fetchSemanticsNode().config[SheetScrimAlphaKey]
         )
-        repeat(14) {
+        // 18 frames (288 ms) covers the 198 ms open plus the one-frame warm-up before the clock starts.
+        repeat(18) {
             compose.mainClock.advanceTimeBy(16)
             compose.waitForIdle()
             tops += boundsPx("add_menu_sheet").top
@@ -403,7 +409,7 @@ class AddToChatMenuTest {
         }
         assertNear("the sheet settles at 1263", 1263f, tops.last(), 3f)
         assertNear("the scrim settles at 60 %", 0.6f, scrims.last(), 0.01f)
-        for ((progress, nominalMs) in listOf(0.88f to 33, 0.96f to 66, 0.98f to 99, 1f to 132)) {
+        for ((progress, nominalMs) in listOf(0.40f to 33, 0.75f to 66, 0.87f to 99, 0.95f to 132, 0.99f to 165, 1f to 198)) {
             val target = 2400f - 1137f * progress
             val idx = tops.indexOfFirst { it <= target + 2f }
             assertTrue("open stop $progress must be reached", idx >= 0)

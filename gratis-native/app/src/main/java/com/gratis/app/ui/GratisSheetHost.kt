@@ -57,6 +57,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -73,6 +74,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -90,6 +92,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
@@ -168,10 +171,15 @@ internal const val SHEET_SNAP_MS = 200
 /** A downward drag of at least 60 px closes the sheet instead of snapping. */
 internal const val SHEET_DOWN_CLOSE_PX = 60f
 
-/** The owner's open slide: 78, 88, 96, 98, 100 % at 0, 33, 66, 99, 132 ms. */
-internal const val SHEET_OPEN_DURATION_MS = 132
-internal val SHEET_OPEN_MS = longArrayOf(0L, 33L, 66L, 99L, 132L)
-internal val SHEET_OPEN_P = floatArrayOf(0.78f, 0.88f, 0.96f, 0.98f, 1f)
+/**
+ * ROUND 21 ITEM 4 (owner, 2026-12-30): ALL SHEETS open with one ease-out table, about 200 ms, at 33 ms
+ * steps: 10, 40, 75, 87, 95, 99, 100 %. The old table started at 78 % on the first frame (it "lagged,
+ * then jumped"); the sheet now starts at 10 % and eases out over 198 ms. The scrim is a pure function
+ * of the sheet top, so the dim fades with the same table on every frame.
+ */
+internal const val SHEET_OPEN_DURATION_MS = 198
+internal val SHEET_OPEN_MS = longArrayOf(0L, 33L, 66L, 99L, 132L, 165L, 198L)
+internal val SHEET_OPEN_P = floatArrayOf(0.10f, 0.40f, 0.75f, 0.87f, 0.95f, 0.99f, 1f)
 
 /**
  * A page change is a SEQUENTIAL swap: the old page is faded out (70 ms), the new page is composed only
@@ -269,6 +277,18 @@ internal fun sheetScrimAlphaAt(topPx: Float, restTopPx: Float, screenH: Float): 
 internal fun sheetOpenSpec(startPx: Float, targetPx: Float): KeyframesSpec<Float> =
     sheetOpenSpecFor(startPx, targetPx, SHEET_OPEN_MS, SHEET_OPEN_P)
 
+/**
+ * ROUND 21 ITEM 4: the same all-sheets ease-out table expressed as a 1 -> 0 "slide" value for a sheet
+ * that is positioned by a slide offset (the video preview). At 0 ms it is already 10 % up, so the first
+ * animated frame matches the other sheets (10, 40, 75, 87, 95, 99, 100 % at 33 ms steps).
+ */
+internal fun sheetSlideSpec(): KeyframesSpec<Float> = keyframes {
+    durationMillis = SHEET_OPEN_DURATION_MS
+    for (i in 0 until SHEET_OPEN_MS.size) {
+        (1f - SHEET_OPEN_P[i]) at SHEET_OPEN_MS[i].toInt()
+    }
+}
+
 /** The same open spec for any (ms, progress) sample table — the model sheet uses its own curve. */
 internal fun sheetOpenSpecFor(
     startPx: Float,
@@ -314,9 +334,9 @@ internal fun modelPageProgressAt(ms: Long): Float {
     return MODEL_PAGE_GLIDE_P[last]
 }
 
-/** ROUND 16 ITEM B: the model sheet's open curve: 22, 46, 88, 96, 99, 100 % at 33 ms steps. */
-internal val MODEL_OPEN_MS = longArrayOf(0L, 33L, 66L, 99L, 132L, 165L)
-internal val MODEL_OPEN_P = floatArrayOf(0.22f, 0.46f, 0.88f, 0.96f, 0.99f, 1f)
+/** ROUND 21 ITEM 4: the model sheet uses the SAME all-sheets ease-out table (10..100 % at 33 ms). */
+internal val MODEL_OPEN_MS = SHEET_OPEN_MS
+internal val MODEL_OPEN_P = SHEET_OPEN_P
 
 /** Progress of the model open slide at [ms], piecewise linear (the tests read this table). */
 internal fun modelOpenProgressAt(ms: Long): Float {
@@ -403,10 +423,16 @@ internal fun GratisSheetHost(
     // the file preview. inWindow = true is used by the FILE preview only; every other sheet keeps its
     // Dialog exactly as before.
     inWindow: Boolean = false,
+    // ROUND 21 ITEM 4: measure the sheet CONTENT once at its FINAL height (screenH - restTop) from the
+    // very first frame, top-aligned and clipped by the growing sheet box. The file preview's markdown is
+    // therefore parsed and fully laid out BEFORE the slide starts, and it is never re-measured while the
+    // sheet rises (no first-frame lag/jump). `requiredHeight` ignores the (still small) parent height.
+    layoutAtFullHeight: Boolean = false,
     content: @Composable (GratisSheetController) -> Unit
 ) {
     val currentOnDismiss by rememberUpdatedState(onDismiss)
     val currentOnBack by rememberUpdatedState(onBack)
+    val frameContext = LocalContext.current
     // The full-screen overlay: a plain transparent Box (no Surface, no background, no default Dialog
     // frame) - the only pixels it paints are the scrim and the sheet below.
     val sheetBody: @Composable () -> Unit = {
@@ -643,6 +669,15 @@ internal fun GratisSheetHost(
                 val target = effTop(targetTopPx)
                 if (firstTarget) {
                     firstTarget = false
+                    // ROUND 21 ITEM 4: the sheet is composed, measured and drawn once at the first
+                    // table position (10 %) BEFORE the slide clock starts. Without this wait a heavy
+                    // first frame (the file preview's markdown layout) consumed the animation's first
+                    // ~100 ms, so the first visible frame was already ~75 % up and then jumped.
+                    withFrameNanos { }
+                    // ROUND 21: release-build frame timing for this slide (no-op in debug/tests).
+                    if (FrameTiming.enabled(frameContext)) {
+                        launch { FrameTiming.trace("sheet_open", 1500) }
+                    }
                     top.animateTo(target, sheetOpenSpecFor(screenH, target, openMs, openP))
                 } else if (!closing && !dismissed) {
                     coroutineScope {
@@ -755,7 +790,17 @@ internal fun GratisSheetHost(
                 // ROUND 18 ITEM 1: NO Android stretch effect on the content - overscroll is disabled for
                 // every scrollable inside a sheet (the sheet itself is what moves when pulled at the top).
                 CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
-                    content(controller)
+                    if (layoutAtFullHeight) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .requiredHeight(sheetDp(screenH - restTop))
+                        ) {
+                            content(controller)
+                        }
+                    } else {
+                        content(controller)
+                    }
                 }
             }
         }
