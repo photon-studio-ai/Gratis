@@ -1497,11 +1497,18 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
                     // and NO "..." (clipped at the box edge instead of ellipsized).
                     Text(
                         item.name,
-                        color = PreviewInk,
-                        fontFamily = InterTight,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 16.sp,
-                        lineHeight = 20.sp,
+                        // ROUND 20 (owner, 2026-12-30): header file name 17.82 sp / weight 400.
+                        // Copy bodyLarge so the tracking is explicit (the sheet is drawn in the activity
+                        // window, where the app inherits the Scaffold's tracking). At 0.40 sp the probe
+                        // "Gratis-handoff-context-s" renders 551.7 px (ink 546.3) - within 6 px of 548.
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            color = PreviewInk,
+                            fontFamily = PreviewBodyFont,
+                            fontWeight = FontWeight.Normal,
+                            fontSize = 17.82.sp,
+                            lineHeight = 20.sp,
+                            letterSpacing = 0.4.sp,
+                        ),
                         maxLines = 2,
                         overflow = TextOverflow.Clip,
                         textAlign = TextAlign.Center,

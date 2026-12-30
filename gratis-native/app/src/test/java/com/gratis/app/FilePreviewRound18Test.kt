@@ -1,7 +1,8 @@
-// ROUND 18 ITEM 3 (owner, 2026-12-28) and ROUND 19 (owner, 2026-12-29): THE FILE PREVIEW (markdown).
-// ROUND 19: body/bullet weight 400 rendered heavier (wght 480, style weight stays 400); bullet dot
-// CENTRE x=78 with the text at x=103; ~110 px of visible space above a section heading (87 px layout
-// gap); the title top 25 px lower (box 210..310, centre 260, ink top ~219).
+// ROUND 18 ITEM 3 (owner, 2026-12-28), ROUND 19 (owner, 2026-12-29) and ROUND 20 (owner, 2026-12-30):
+// THE FILE PREVIEW (markdown).
+// ROUND 20: body 18.19 sp / H1 26.55 sp / H2 21.82 sp / header 17.82 sp, all TRUE weight 400, matched
+// to the owner's rendered-width probes in FilePreviewRound20Test. Round 19's bullet dot x=78/text x=103,
+// visible heading gap ~110 px and title top 25 px lower stay locked.
 //   sheet top y=132 (kept); header X centre (105,235); FULL file name WITH extension, centred, 2 lines,
 //   no "..."; the Code Render pill is a </> icon (53x38 px ink, centre 843,235); copy icon 48 px, centre
 //   (980,235); side padding 46 px; body weight 400, line height 66 px; H1 large medium weight, line
@@ -256,26 +257,26 @@ class FilePreviewRound18Test {
         render(textFile())
         // Block order: 0 H1, 1 body paragraph, 2 H2, 3 H3, 4 bullet, 5 bullet, 6 inline-code paragraph, 7 code.
         val h1 = layoutOf("preview_md_block_0")
-        assertEquals("H1 medium weight", 500, h1.layoutInput.style.fontWeight?.weight)
-        assertEquals("H1 large (24 sp)", 24f, h1.layoutInput.style.fontSize.value, 0.2f)
+        assertEquals("H1 weight 400", 400, h1.layoutInput.style.fontWeight?.weight)
+        assertEquals("H1 26.55 sp", 26.55f, h1.layoutInput.style.fontSize.value, 0.01f)
         assertEquals("H1 is white", Color.White, h1.layoutInput.style.color)
         assertEquals("H1 line height 86 px", 86f, h1.getLineBottom(0) - h1.getLineTop(0), 4f)
 
         val body = layoutOf("preview_md_block_1")
         assertEquals("body weight 400 (not light)", FontWeight.Normal.weight, body.layoutInput.style.fontWeight?.weight)
-        // ROUND 19 ITEM 1: the body style is still weight 400 and uses the preview body family, whose
-        // font entry carries wght 480 so the regular text renders as heavy as the reference.
+        // ROUND 20 ITEM 1: the body is a TRUE weight 400: the preview family selects the bundled Inter
+        // Tight file's real wght 400 instance (no synthetic bold, no fallback).
         assertEquals("body uses the preview body font", PreviewBodyFont, body.layoutInput.style.fontFamily)
         val bodyEntry = (PreviewBodyFont as FontListFontFamily).fonts.single() as ResourceFont
         assertEquals("preview body family is declared weight 400", 400, bodyEntry.weight.weight)
         val bodyWght = bodyEntry.variationSettings.settings.single { it.axisName == "wght" }.toVariationValue(null)
-        assertEquals("preview body glyphs render at wght 480", 480f, bodyWght, 0.01f)
-        assertEquals("body 17.3 sp", 17.3f, body.layoutInput.style.fontSize.value, 0.2f)
+        assertEquals("preview body glyphs render at wght 400", 400f, bodyWght, 0.01f)
+        assertEquals("body 18.19 sp", 18.19f, body.layoutInput.style.fontSize.value, 0.01f)
         assertTrue("body wraps to at least 2 lines (was ${body.lineCount})", body.lineCount >= 2)
         assertEquals("body line height 66 px", 66f, body.getLineTop(1) - body.getLineTop(0), 3f)
 
         val h2 = layoutOf("preview_md_block_2")
-        assertEquals("H2 medium weight", 500, h2.layoutInput.style.fontWeight?.weight)
+        assertEquals("H2 weight 400", 400, h2.layoutInput.style.fontWeight?.weight)
         assertTrue("H2 clearly bigger than body (was ${h2.layoutInput.style.fontSize.value} sp)", h2.layoutInput.style.fontSize.value >= 21f)
         assertEquals("H2 is white", Color.White, h2.layoutInput.style.color)
 
@@ -338,16 +339,16 @@ class FilePreviewRound18Test {
     }
 
     /**
-     * ROUND 19 ITEM 1: "Body and bullet text weight 400 (it still looks lighter than the reference)"
-     * - the style weight is 400 (above), the preview body family carries wght 480, and the SAME
-     * sentence rendered in the preview body font has visibly more ink than plain Inter Tight 400.
+     * ROUND 20 ITEM 1: the preview body must be the font's REAL weight 400, not a heavier synthetic
+     * face. The SAME sentence in PreviewBodyFont must render the same ink as plain Inter Tight 400
+     * (ratio ~1.0), while the family declares weight 400 and selects wght 400 explicitly.
      */
     @Test
-    fun theBodyAndBulletTextAreWeight400AndRenderHeavierThanPlainRegular() {
+    fun theBodyAndBulletTextAreTrueWeight400WithNoFakeBold() {
         val sample = "The quick brown fox jumps over the lazy dog, and the body text should look regular."
         val plainStyle = TextStyle(
             fontFamily = InterTight,
-            fontSize = 17.3.sp,
+            fontSize = 18.sp,
             lineHeight = 24.sp,
             fontWeight = FontWeight.Normal,
             color = Color.White,
@@ -368,8 +369,9 @@ class FilePreviewRound18Test {
         val plainInk = inkIn(shot, boundsPx("weight_plain"))
         val previewInk = inkIn(shot, boundsPx("weight_preview"))
         val ratio = previewInk.toFloat() / plainInk.coerceAtLeast(1)
-        println("ROUND19 weight ink: plain(400)=$plainInk preview(wght 480)=$previewInk ratio=${"%.3f".format(ratio)}")
+        println("ROUND20 weight ink: plain(400)=$plainInk preview(wght 400)=$previewInk ratio=${"%.3f".format(ratio)}")
         assertTrue("plain regular must render ink (was $plainInk)", plainInk > 500)
-        assertTrue("the preview body must render heavier than plain Inter Tight 400 ($previewInk vs $plainInk, ratio ${"%.3f".format(ratio)})", ratio >= 1.06f)
+        assertTrue("true wght 400 must match plain Inter Tight 400, not fake bold ($previewInk vs $plainInk, ratio ${"%.3f".format(ratio)})", ratio in 0.95f..1.05f)
     }
+
 }

@@ -300,14 +300,29 @@ fun MarkdownContent(text: String, onCopyCode: (String) -> Unit = {}) {
 //   - inline code: monospace, light blue, on a rounded dark grey chip.
 // The CHAT reply markdown (MarkdownContent) is locked and unchanged.
 
-private const val PREVIEW_BODY_SIZE_SP = 17.3f
+// ROUND 20 (owner, 2026-12-30): THE FILE PREVIEW'S TYPE IS MATCHED BY RENDERED WIDTH, not by an
+// approximate size change. The owner gave four probe strings and their target widths on the
+// 1080 x 2400 screen (1 sp = 2.75 px here):
+//   body     "Read all of this first. Last updated" = 733 px -> 18.19 sp, weight 400
+//   H1       "Gratis: handoff context"              = 714 px -> 26.55 sp, weight 400
+//   H2       "1. Who, what, how"                    = 466 px -> 21.82 sp, weight 400
+//   header   "Gratis-handoff-context-s"             = 548 px -> 17.82 sp, weight 400
+// The old styles were body 17.3 sp (style weight 400 but rendered at a fake wght 480), H1 24 sp /
+// weight 500, H2 22 sp / weight 500, and header 16 sp / weight 500. The numbers below are set from
+// real Compose measurements at true wght 400 (Robolectric), not from a guess; the font/metric proof
+// is FilePreviewRound20Test. Body and header carry the small explicit tracking needed because
+// Compose quantises glyph advances: at 18.19 sp the body probe jumps from 722 to 746 px without
+// tracking, and 0.20 sp lands it at 734.8 px (ink 728.9), inside 6 px of 733. The header probe is
+// 546.4 px at the inherited 0.32 sp tracking and 551.7 px at 0.40 sp, inside 6 px of 548.
+// Everything else (line heights, bullet geometry, gaps, colours) is unchanged.
+private const val PREVIEW_BODY_SIZE_SP = 18.19f
+private const val PREVIEW_BODY_LETTER_SPACING_SP = 0.2f
 private const val PREVIEW_BODY_LINE_HEIGHT_SP = 24f // 66 px
-// "H1 large medium weight, line height 86 px": 86 px = 31.3 sp; the font's own line box at 30 sp
-// (~36.7 sp with font padding) is TALLER than 86 px, so the line height could not be 86. 24 sp is
-// clearly large next to the 17.3 sp body and its line box (~29 sp) fits inside the 86 px line.
-private const val PREVIEW_H1_SIZE_SP = 24f // large
+// H1 line height stays 86 px (31.3 sp) and H2 stays 28 sp: the owner changed size and weight, not
+// the vertical rhythm. The 26.55 sp H1 still fits inside the 86 px line.
+private const val PREVIEW_H1_SIZE_SP = 26.55f
 private const val PREVIEW_H1_LINE_HEIGHT_SP = 31.3f // 86 px
-private const val PREVIEW_H2_SIZE_SP = 22f // clearly bigger than the 17.3 sp body
+private const val PREVIEW_H2_SIZE_SP = 21.82f
 private const val PREVIEW_H2_LINE_HEIGHT_SP = 28f
 // ROUND 19 ITEM 3 (owner, 2026-12-29): "Space above a section heading: about 110px between the last
 // text line's centre and the heading's centre (now about 137px)." Measured on the owner's 1080x2400
@@ -324,14 +339,12 @@ private const val PREVIEW_BULLET_DOT_PX = 18f
 // the text is now 16 px.
 private const val PREVIEW_BULLET_DOT_LEFT_PX = 23f // 46 + 23 = 69 (centre 78) on the screen
 private const val PREVIEW_BULLET_TEXT_LEFT_PX = 57f // 46 + 57 = 103 on the screen
-// ROUND 19 ITEM 1 (owner, 2026-12-29): "Body and bullet text weight 400 (it still looks lighter than
-// the reference)." The body and bullet style stays FontWeight.Normal (400) - the owner's number - but
-// the app's InterTight family never applied a wght axis (its 400 and 500 entries both load the same
-// default instance), and Inter Tight's wght-400 instance measures lighter than the reference's regular
-// body text. The preview's body and bullet text therefore uses the SAME Inter Tight file with an
-// explicit wght of 480 (a +12.5 % stroke step, still Regular: the style weight remains 400). The
-// chat's MarkdownContent and every other screen are untouched.
-internal const val PREVIEW_BODY_WGHT = 480
+// ROUND 20 (owner, 2026-12-30): the preview's text is a TRUE weight 400, not the round-19 wght 480
+// workaround. The bundled Inter Tight file is a variable font with a real wght 400 instance; the
+// preview-local family selects that instance explicitly, so Android neither synthesises a fake bold
+// nor falls back to another face. The chat's MarkdownContent and every other screen keep the locked
+// global InterTight family and are untouched.
+internal const val PREVIEW_BODY_WGHT = 400
 
 @OptIn(ExperimentalTextApi::class)
 internal val PreviewBodyFont = FontFamily(
@@ -402,19 +415,20 @@ internal fun FilePreviewMarkdown(text: String, modifier: Modifier = Modifier) {
                             fontSize = PREVIEW_BODY_SIZE_SP.sp,
                             lineHeight = PREVIEW_BODY_LINE_HEIGHT_SP.sp,
                             fontWeight = FontWeight.Normal, // weight 400, not light
+                            letterSpacing = PREVIEW_BODY_LETTER_SPACING_SP.sp,
                         )
                         1 -> MaterialTheme.typography.titleLarge.copy(
-                            fontFamily = InterTight,
+                            fontFamily = PreviewBodyFont,
                             fontSize = PREVIEW_H1_SIZE_SP.sp,
                             lineHeight = PREVIEW_H1_LINE_HEIGHT_SP.sp,
-                            fontWeight = FontWeight.Medium,
+                            fontWeight = FontWeight.Normal,
                             color = PreviewHeadingInk,
                         )
                         else -> MaterialTheme.typography.titleMedium.copy(
-                            fontFamily = InterTight,
+                            fontFamily = PreviewBodyFont,
                             fontSize = PREVIEW_H2_SIZE_SP.sp,
                             lineHeight = PREVIEW_H2_LINE_HEIGHT_SP.sp,
-                            fontWeight = FontWeight.Medium,
+                            fontWeight = FontWeight.Normal,
                             color = PreviewHeadingInk,
                         )
                     }
@@ -434,6 +448,7 @@ internal fun FilePreviewMarkdown(text: String, modifier: Modifier = Modifier) {
                         fontSize = PREVIEW_BODY_SIZE_SP.sp,
                         lineHeight = PREVIEW_BODY_LINE_HEIGHT_SP.sp,
                         fontWeight = FontWeight.Normal,
+                        letterSpacing = PREVIEW_BODY_LETTER_SPACING_SP.sp,
                     )
                     Box(Modifier.fillMaxWidth().testTag("preview_md_block_$index")) {
                         if (block.marker == "•") {
