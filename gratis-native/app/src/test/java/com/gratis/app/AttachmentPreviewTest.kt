@@ -36,6 +36,7 @@ import com.gratis.app.ui.PreviewAttachment
 import com.gratis.app.ui.PreviewPlayingKey
 import com.gratis.app.ui.formatClock
 import com.gratis.app.ui.formatTotal
+import com.gratis.app.ui.LocalPreviewVideoPrepared
 import com.gratis.app.ui.theme.GratisTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -85,6 +86,7 @@ class AttachmentPreviewTest {
     private fun render(item: PreviewAttachment) {
         compose.setContent {
             GratisTheme(darkTheme = true) {
+                androidx.compose.runtime.CompositionLocalProvider(LocalPreviewVideoPrepared provides true) {
                 Box(Modifier.fillMaxSize().background(Color(0xFF101010))) {
                     if (opened.value) {
                         AttachmentPreviewOverlay(item = item, onDismiss = {
@@ -93,7 +95,8 @@ class AttachmentPreviewTest {
                         })
                     }
                 }
-            }
+            
+                }}
         }
         compose.waitForIdle()
     }

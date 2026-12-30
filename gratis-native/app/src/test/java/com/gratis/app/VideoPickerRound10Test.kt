@@ -40,6 +40,7 @@ import com.gratis.app.ui.ComposerAttachment
 import com.gratis.app.ui.ComposerAttachmentKind
 import com.gratis.app.ui.PickedVideoInfo
 import com.gratis.app.ui.PreviewPlayingKey
+import com.gratis.app.ui.LocalPreviewVideoPrepared
 import com.gratis.app.ui.theme.GratisTheme
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -94,6 +95,7 @@ class VideoPickerRound10Test {
         repository = ChatRepository(ApplicationProvider.getApplicationContext())
         compose.setContent {
             GratisTheme(darkTheme = true) {
+                androidx.compose.runtime.CompositionLocalProvider(LocalPreviewVideoPrepared provides true) {
                 Box(Modifier.fillMaxSize()) {
                     ChatScreen(
                         initialChatId = null,
@@ -106,7 +108,8 @@ class VideoPickerRound10Test {
                         videoInfoOverride = { PickedVideoInfo(25_000L, videoFrame()) },
                     )
                 }
-            }
+            
+                }}
         }
         compose.waitForIdle()
     }
@@ -373,7 +376,11 @@ class VideoPickerRound10Test {
             outputUri.authority
         )
         val clipName = outputUri.lastPathSegment ?: error("the output URI has no file name: $outputUri")
-        assertTrue("the recorded clip must be an mp4 (was $clipName)", clipName.startsWith("gratis_video_") && clipName.endsWith(".mp4"))
+        // ROUND 21 ITEM 6: the clip's REAL file name is yyyyMMdd_HHmmss.mp4 (e.g. 20261230_114031.mp4).
+        assertTrue(
+            "the recorded clip must be named yyyyMMdd_HHmmss.mp4 (was $clipName)",
+            Regex("""\d{8}_\d{6}(-\d{1,4})?\.mp4""").matches(clipName)
+        )
         // ROUND 12 ITEM 1: the clip lives in filesDir/chat_recordings (PERMANENT), never in the cache.
         val clip = File(File(context.filesDir, "chat_recordings"), clipName)
         assertTrue(
@@ -389,7 +396,8 @@ class VideoPickerRound10Test {
         }
         val video = pending.value[0]
         assertEquals("recorded video kind", ComposerAttachmentKind.VIDEO, video.kind)
-        assertEquals("recorded video name", "Video", video.name)
+        // ROUND 21 ITEM 6: the attachment/preview shows the clip's real file name, never "Video".
+        assertEquals("recorded video name must be the real file name", clipName, video.name)
         assertEquals("recorded video mime", "video/mp4", video.mimeType)
         assertEquals("recorded video duration", 25_000L, video.durationMs)
         assertEquals("recorded video duration label", "0:25", video.durationLabel)

@@ -38,6 +38,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -109,6 +110,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -335,6 +338,13 @@ internal class ImagePreviewHostState {
 }
 
 internal val LocalImagePreviewHost = staticCompositionLocalOf<ImagePreviewHostState?> { null }
+
+/**
+ * ROUND 21 ITEM 6: a test-only override for the video player's "prepared" state. Robolectric has no
+ * decoder, so the JVM tests that inspect the play/pause control state it true; null everywhere in the
+ * app means the real player listener decides (spinner only while loading, play button only when ready).
+ */
+internal val LocalPreviewVideoPrepared = staticCompositionLocalOf<Boolean?> { null }
 
 @Composable
 internal fun ImagePreviewHostOverlay(host: ImagePreviewHostState) {
@@ -777,6 +787,15 @@ private fun VideoSheetPreview(
     var positionMs by remember { mutableStateOf(0L) }
     var durationMs by remember { mutableStateOf(item.durationMs ?: 0L) }
     var player by remember { mutableStateOf<VideoView?>(null) }
+    // ROUND 21 ITEM 6: while the video is loading, show ONLY the spinner and the thumbnail (never the
+    // black area and never the play button on top of the spinner). `preparedNow` lets a JVM test state
+    // that the player is ready (Robolectric has no decoder); in the app the real listener decides.
+    val forcedPrepared = LocalPreviewVideoPrepared.current
+    val preparedNow = forcedPrepared ?: prepared
+    val loading = !preparedNow && !failed
+    // The thumbnail shown instead of black until the first player frame. Composer/recorded videos carry
+    // it in `item.bitmap`; a sent video's frame is read off the main thread from its URI.
+    var poster by remember(item.id) { mutableStateOf(item.bitmap) }
     val videoFile = remember(item.id) {
         item.bytes?.let { bytes ->
             runCatching {
@@ -788,6 +807,28 @@ private fun VideoSheetPreview(
     // records and for tests that state a fixture.
     val sourceUri: Uri? = item.uri ?: videoFile?.let { Uri.fromFile(it) }
     var sourceMissing by remember(item.id) { mutableStateOf(false) }
+    // ROUND 21 ITEM 6: if no thumbnail was handed in (a sent video), read the first frame off the main
+    // thread and keep it as the loading poster until the player is prepared.
+    LaunchedEffect(item.id, sourceUri, item.bitmap) {
+        if (poster == null && sourceUri != null) {
+            val loaded = withContext(Dispatchers.IO) {
+                runCatching {
+                    val retriever = android.media.MediaMetadataRetriever()
+                    try {
+                        if (sourceUri.scheme == "file") {
+                            retriever.setDataSource(sourceUri.path ?: "")
+                        } else {
+                            retriever.setDataSource(context, sourceUri)
+                        }
+                        retriever.getFrameAtTime(0L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    } finally {
+                        retriever.release()
+                    }
+                }.getOrNull()
+            }
+            if (loaded != null && poster == null) poster = loaded.asImageBitmap()
+        }
+    }
     DisposableEffect(item.id) {
         onDispose {
             runCatching { player?.stopPlayback() }
@@ -802,11 +843,12 @@ private fun VideoSheetPreview(
         }
     }
     fun togglePlay() {
-        if (prepared) {
+        if (preparedNow) {
             playing = !playing
             runCatching { if (playing) player?.start() else player?.pause() }
         } else {
-            // Not ready yet (e.g. a test sandbox with no decoder): the button still reflects a state.
+            // Not ready yet: the button is not drawn while loading; this branch only keeps a stated
+            // test state consistent.
             playing = !playing
         }
     }
@@ -1036,7 +1078,17 @@ private fun VideoSheetPreview(
                         },
                     )
                 }
-                if (!prepared && !failed) {
+                // ROUND 21 ITEM 6: the thumbnail (poster) is drawn over the black area until the first
+                // player frame; while loading ONLY the spinner is shown on top (no play button yet).
+                if (loading && poster != null) {
+                    Image(
+                        bitmap = poster!!,
+                        contentDescription = "Video thumbnail",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize().testTag("preview_video_thumb"),
+                    )
+                }
+                if (loading) {
                     PreviewRingSpinner(Modifier.size(previewDp(96f)).testTag("preview_spinner"))
                 } else if (failed) {
                     // ROUND 13: a video that cannot load NEVER closes the preview. The header, the X, the
@@ -1050,8 +1102,9 @@ private fun VideoSheetPreview(
                     )
                 }
                 // The centre play/pause circle: 175 px, centred on the video area (540, 1208 on the
-                // owner's screen in the open sheet). Paused at open.
-                Box(
+                // owner's screen in the open sheet). Paused at open. ROUND 21 ITEM 6: it exists only
+                // once the player is prepared (never together with the loading spinner).
+                if (preparedNow && !failed) Box(
                     modifier = Modifier
                         .size(previewDp(VIDEO_PLAY_SIZE_PX))
                         .clip(CircleShape)

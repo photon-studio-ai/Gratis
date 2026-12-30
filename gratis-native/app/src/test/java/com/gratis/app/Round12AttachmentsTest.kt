@@ -51,6 +51,7 @@ import com.gratis.app.ui.ChatScreen
 import com.gratis.app.ui.ComposerAttachment
 import com.gratis.app.ui.ComposerAttachmentKind
 import com.gratis.app.ui.PickedVideoInfo
+import com.gratis.app.ui.LocalPreviewVideoPrepared
 import com.gratis.app.ui.theme.GratisTheme
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -130,6 +131,7 @@ class Round12AttachmentsTest {
         repository = ChatRepository(context)
         compose.setContent {
             GratisTheme(darkTheme = true) {
+                androidx.compose.runtime.CompositionLocalProvider(LocalPreviewVideoPrepared provides true) {
                 Box(Modifier.fillMaxSize()) {
                     // ROUND 12 ITEM 1: a "force stop + reopen" is a KEYED fresh subtree. Without the key,
                     // MessageAttachmentsRow's remembers (keyed by the same uri/path) would survive the
@@ -151,7 +153,8 @@ class Round12AttachmentsTest {
                     }
                     }
                 }
-            }
+            
+                }}
         }
         compose.waitForIdle()
     }

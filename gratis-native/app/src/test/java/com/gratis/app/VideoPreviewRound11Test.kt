@@ -25,6 +25,7 @@ import com.gratis.app.ui.ComposerAttachmentKind
 import com.gratis.app.ui.PreviewAttachment
 import com.gratis.app.ui.PreviewPlayingKey
 import com.gratis.app.ui.PreviewTextSizeSpKey
+import com.gratis.app.ui.LocalPreviewVideoPrepared
 import com.gratis.app.ui.theme.GratisTheme
 import java.io.File
 import kotlin.math.abs
@@ -70,6 +71,7 @@ class VideoPreviewRound11Test {
     private fun render(item: PreviewAttachment = videoItem()) {
         compose.setContent {
             GratisTheme(darkTheme = true) {
+                androidx.compose.runtime.CompositionLocalProvider(LocalPreviewVideoPrepared provides true) {
                 Box(Modifier.fillMaxSize().background(Color(0xFF101010))) {
                     if (opened.value) {
                         AttachmentPreviewOverlay(item = item, onDismiss = {
@@ -78,7 +80,8 @@ class VideoPreviewRound11Test {
                         })
                     }
                 }
-            }
+            
+                }}
         }
         compose.waitForIdle()
     }

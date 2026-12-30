@@ -23,6 +23,7 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import com.gratis.app.ui.AttachmentPreviewOverlay
 import com.gratis.app.ui.ComposerAttachmentKind
 import com.gratis.app.ui.PreviewAttachment
+import com.gratis.app.ui.LocalPreviewVideoPrepared
 import com.gratis.app.ui.theme.GratisTheme
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -63,7 +64,16 @@ class VideoPreviewRound13Test {
     private var dismissed = 0
 
     /** A composer-style video: no bytes, a content URI and a stated duration, exactly like a pick. */
-    private fun composerVideo(uri: Uri = Uri.fromFile(File("/nonexistent/clip.mp4"))) = PreviewAttachment(
+    private fun composerVideo(
+        uri: Uri = run {
+            // ROUND 21 ITEM 6: the loading preview is only "loading" when the source is readable; a
+            // missing source is the locked failed state (no spinner/play, error text). Give the default
+            // fixture a real readable file so these tests exercise the loading/prepared state.
+            val f = File(compose.activity.cacheDir, "clip13.mp4")
+            f.writeBytes(ByteArray(2048) { 2 })
+            Uri.fromFile(f)
+        }
+    ) = PreviewAttachment(
         id = "composer-video",
         kind = ComposerAttachmentKind.VIDEO,
         name = "clip.mp4",
@@ -77,6 +87,7 @@ class VideoPreviewRound13Test {
     private fun render(item: PreviewAttachment) {
         compose.setContent {
             GratisTheme(darkTheme = true) {
+                androidx.compose.runtime.CompositionLocalProvider(LocalPreviewVideoPrepared provides true) {
                 Box(Modifier.fillMaxSize().background(Color(0xFF101010))) {
                     if (opened) {
                         AttachmentPreviewOverlay(
@@ -88,7 +99,8 @@ class VideoPreviewRound13Test {
                         )
                     }
                 }
-            }
+            
+                }}
         }
         compose.waitForIdle()
     }

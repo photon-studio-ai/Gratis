@@ -24,6 +24,7 @@ import com.gratis.app.ui.AttachmentMotion
 import com.gratis.app.ui.ChatScreen
 import com.gratis.app.ui.ComposerAttachment
 import com.gratis.app.ui.ComposerAttachmentKind
+import com.gratis.app.ui.LocalPreviewVideoPrepared
 import com.gratis.app.ui.theme.GratisTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -58,6 +59,7 @@ class AttachmentPreviewIntegrationTest {
         val repository = repo!!
         compose.setContent {
             GratisTheme(darkTheme = true) {
+                androidx.compose.runtime.CompositionLocalProvider(LocalPreviewVideoPrepared provides true) {
                 Box(Modifier.fillMaxSize()) {
                     ChatScreen(
                         initialChatId = null,
@@ -67,7 +69,8 @@ class AttachmentPreviewIntegrationTest {
                         attachmentStateOverride = pending,
                     )
                 }
-            }
+            
+                }}
         }
         compose.waitForIdle()
     }

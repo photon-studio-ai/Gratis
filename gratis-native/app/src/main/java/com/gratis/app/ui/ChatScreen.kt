@@ -659,7 +659,10 @@ fun ChatScreen(
             attachment = ComposerAttachment(
                 id = id,
                 kind = ComposerAttachmentKind.VIDEO,
-                name = "Video",
+                // ROUND 21 ITEM 6 (owner, 2026-12-30): a recorded clip is titled with its REAL file name
+                // (e.g. 20261230_114031.mp4), not the placeholder "Video". launchVideo names the output file
+                // with the same timestamp pattern, so the name shown in the preview is the real one.
+                name = file.name,
                 mimeType = "video/mp4",
                 typeLabel = "Video",
                 videoLoading = true,
@@ -739,7 +742,13 @@ fun ChatScreen(
             // into filesDir/chat_recordings (not the cache), so it survives the cache being cleared and
             // the sent message keeps playing.
             val dir = File(context.filesDir, "chat_recordings").apply { mkdirs() }
-            val file = File(dir, "gratis_video_${System.currentTimeMillis()}.mp4")
+            // ROUND 21 ITEM 6: the recorded clip gets the owner's real-file-name shape
+            // yyyyMMdd_HHmmss.mp4 (e.g. 20261230_114031.mp4); it is the name the preview shows.
+            val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US)
+                .format(java.util.Date())
+            var candidate = File(dir, "$stamp.mp4")
+            if (candidate.exists()) candidate = File(dir, "$stamp-${System.currentTimeMillis() % 1000}.mp4")
+            val file = candidate
             val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
             pendingVideoFile = file
             recordVideoLauncher.launch(uri)
