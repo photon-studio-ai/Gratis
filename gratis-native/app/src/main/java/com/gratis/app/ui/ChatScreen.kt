@@ -102,6 +102,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import com.gratis.app.ui.theme.GreetingItalic
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontStyle
@@ -273,6 +274,10 @@ fun ChatScreen(
     // means the real MediaMetadataRetriever; the JVM tests state the metadata (Robolectric has no decoder).
     // ROUND 11 ITEM 2: the seam is called twice per video (duration phase, frame phase); it is a pure lookup.
     videoInfoOverride: ((Uri) -> PickedVideoInfo?)? = null,
+    // ROUND 21 ITEM 1 (owner, 2026-12-30): test seam for the keyboard hide requested when a preview is
+    // tapped. Null in the app means the real platform hide; a JVM test can count the request without a
+    // real IME (Robolectric has none).
+    previewKeyboardHideOverride: (() -> Unit)? = null,
 ) {
         // G1: the greeting block is moved ONLY by translationY, computed from the card's current top
         // edge every time it is reported - it has no animator and no timer of its own.
@@ -307,19 +312,20 @@ fun ChatScreen(
     // hides the IME (the field's input session ends), so the box rests on its small size while the reply
     // streams and the keyboard can never sit under the "Sending..." box.
     val focusManager = LocalFocusManager.current
-    // ROUND 6 (owner, 2026-12-24): THE IMAGE-PREVIEW FREEZE. While the image preview fades in, the chat
-    // behind must not follow the keyboard that is closing underneath. These hold ONE effective IME value
-    // for the whole page (composer, greeting, page gap, dock); null means live, exactly as before.
-    var previewFreezeImePx by remember { mutableStateOf<Int?>(null) }
-    var previewCovered by remember { mutableStateOf(false) }
-    var previewClosing by remember { mutableStateOf(false) }
-    var previewHoldKeyboardAfterDismiss by remember { mutableStateOf(false) }
+    val softwareKeyboard = LocalSoftwareKeyboardController.current
+    // ROUND 21 ITEM 1 (owner, 2026-12-30): THE PREVIEW WAITS FOR THE KEYBOARD. Cause: openPreview set
+    // the sheet at once and only cleared focus, so the in-window sheet slid UNDER a keyboard that was
+    // still animating down, and keyboard pixels covered the preview. FIX: the keyboard is hidden FIRST
+    // (focus cleared + keyboard.hide in the same tap), the preview is held in `pendingPreview` until
+    // the live IME inset and its animation target are both 0, and only then is the sheet composed - it
+    // is the last child of the activity window, so nothing (keyboard included) can paint over it.
+    var pendingPreview by remember { mutableStateOf<PreviewAttachment?>(null) }
     // E (2026-12-23): the live insets in px that the page's bottom gap and the dock's slide are read
     // from, every frame - the resting box and the dock are positioned by these, not by a boolean.
     val liveImeNowPx = imeOverridePx ?: WindowInsets.ime.getBottom(g1Density)
     val liveImeTargetNowPx = imeTargetOverridePx ?: WindowInsets.imeAnimationTarget.getBottom(g1Density)
-    val imeNowPx = previewFreezeImePx ?: liveImeNowPx
-    val imeTargetNowPx = previewFreezeImePx ?: liveImeTargetNowPx
+    val imeNowPx = liveImeNowPx
+    val imeTargetNowPx = liveImeTargetNowPx
     val navNowPx = WindowInsets.navigationBars.getBottom(g1Density)
     val projectRepository = remember(context) { ProjectRepository(context) }
     val voice = remember(context) { VoiceController(context) }
@@ -416,102 +422,51 @@ fun ChatScreen(
         attachmentState.value = current.filterNot { it.id == attachment.id }
     }
 
-    // ROUND 6/8 callbacks from the overlay. They are defined before openPreview because openPreview
-    // hands them to the top-level image host.
-    //
-    // Called by the image overlay when its 100 ms open cross-fade has reached alpha 1.
-    fun onPreviewFadeCovered() {
-        previewCovered = true
-    }
-
-    // Called BEFORE the 130 ms close cross-fade begins. If the black is already opaque, the chat behind
-    // is put in its final place now (it is invisible under the black), so nothing moves during the fade.
-    fun onPreviewCloseStart() {
-        if (previewClosing) return
-        previewClosing = true
-        if (previewCovered) {
-            val live = liveImeNowPx
-            val finalIme = if (live > 0 && liveImeTargetNowPx < live) liveImeTargetNowPx else live
-            previewFreezeImePx = finalIme
-            previewHoldKeyboardAfterDismiss = live > finalIme
-        } else {
-            // A close during the 100 ms open fade: never jump the visible page; hold it, and keep holding
-            // the final place after dismissal until the keyboard finishes closing underneath.
-            previewHoldKeyboardAfterDismiss = liveImeNowPx > 0
-        }
-    }
-
-    // Called by the image overlay after its 130 ms close fade is finished.
+    // ROUND 21 ITEM 1: the preview host callbacks. There is no keyboard freeze any more: the keyboard
+    // is hidden BEFORE the preview is composed, and nothing reopens it on close.
     fun onPreviewDismissed() {
         previewItem = null
         imagePreviewHost.item = null
+        pendingPreview = null
         // ROUND 10 ITEM 3: never leave the chrome hidden for the next preview or the chat.
         imagePreviewHost.chromeHidden = false
-        previewCovered = false
-        previewClosing = false
-        if (!previewHoldKeyboardAfterDismiss || liveImeNowPx == 0) {
-            previewFreezeImePx = null
-            previewHoldKeyboardAfterDismiss = false
-        }
     }
 
-    // ROUND 6/8: open the preview. Opening clears focus (the keyboard closes UNDER the preview) and
-    // captures the IME the chat is currently laid out with, so the page behind stays frozen through the
-    // 100 ms open fade. The overlay itself is shown by the top-level image host (or this screen's local
-    // fallback host), so it sits above the tab bar, composer, header and system bars.
-    fun openPreview(item: PreviewAttachment) {
-        // ROUND 15 ITEM 2: the video sheet now slides over a VISIBLE chat (no black backdrop), so the chat
-        // must not move while it slides: IMAGE and VIDEO previews both hold the page at the IME it is
-        // currently laid out with (the keyboard closes under the sheet, released once the sheet has
-        // landed). The FILE preview (locked round-5 Dialog) keeps its old behaviour.
-        if (item.kind == ComposerAttachmentKind.IMAGE || item.kind == ComposerAttachmentKind.VIDEO) {
-            previewFreezeImePx = imeNowPx
-            previewCovered = false
-            previewClosing = false
-            previewHoldKeyboardAfterDismiss = false
-            // ROUND 10 ITEM 3: the preview ALWAYS opens with its chrome (and the status bar) shown.
-            imagePreviewHost.chromeHidden = false
-        } else {
-            previewFreezeImePx = null
-            previewCovered = false
-            previewClosing = false
-            previewHoldKeyboardAfterDismiss = false
-        }
+    fun showPreviewNow(item: PreviewAttachment) {
+        pendingPreview = null
         previewItem = item
         imagePreviewHost.item = item
+    }
+
+    // ROUND 21 ITEM 1 (owner, 2026-12-30): TAPPING A FILE/VIDEO/IMAGE CARD HIDES THE KEYBOARD FIRST AND
+    // SHOWS THE SHEET ONLY WHEN NO KEYBOARD PIXEL CAN COVER IT. Cause: the sheet was composed at once and
+    // only cleared focus, so it slid UNDER a keyboard that was still leaving. FIX: request the keyboard
+    // down immediately (focus clear + hide), hold the request in pendingPreview, and compose the sheet
+    // when the live IME inset and its animation target are both 0. The host is the last child of the
+    // activity window, above the chat, dock, composer and header. Closing never asks for focus again.
+    fun openPreview(item: PreviewAttachment) {
+        pendingPreview = item
+        previewKeyboardHideOverride?.invoke()
         focusManager.clearFocus(force = true)
-    }
-
-    // Release the open-fade freeze only after the black is opaque AND one more frame has elapsed, so the
-    // frame on which alpha reaches 1 is still frozen. The chat then settles behind the black.
-    LaunchedEffect(previewCovered, previewClosing, previewItem, liveImeNowPx) {
-        if (previewItem != null && previewCovered && !previewClosing && liveImeNowPx == 0) {
-            delay(33)
-            if (previewItem != null && previewCovered && !previewClosing && liveImeNowPx == 0) {
-                previewFreezeImePx = null
-            }
+        softwareKeyboard?.hide()
+        if (liveImeNowPx == 0 && liveImeTargetNowPx == 0) {
+            showPreviewNow(item)
         }
     }
 
-    // A fast close may leave the keyboard still finishing under the preview. Keep the final layout until
-    // the live keyboard is fully down, then release; there is no slide after the preview disappears.
-    LaunchedEffect(liveImeNowPx) {
-        if (liveImeNowPx == 0 && previewFreezeImePx != null &&
-            (previewItem == null || previewCovered || previewClosing)
-        ) {
-            previewFreezeImePx = null
-            previewHoldKeyboardAfterDismiss = false
+    LaunchedEffect(pendingPreview, liveImeNowPx, liveImeTargetNowPx) {
+        val item = pendingPreview ?: return@LaunchedEffect
+        if (liveImeNowPx == 0 && liveImeTargetNowPx == 0) {
+            showPreviewNow(item)
         }
     }
 
-    // ROUND 8: refresh the host callbacks on EVERY composition. The callbacks capture this
-    // composition's liveImeNowPx; assigning them only in openPreview left the close callback looking at
-    // the keyboard height from opening time (the round-6 composer test caught the close freezing at the
-    // stale 832 px instead of the current 0).
+    // ROUND 8: refresh the host callbacks on EVERY composition. The image open/close callbacks are kept
+    // as no-ops for the host's signature; only dismissal clears the host.
     SideEffect {
         imagePreviewHost.onDismiss = { onPreviewDismissed() }
-        imagePreviewHost.onOpened = { onPreviewFadeCovered() }
-        imagePreviewHost.onCloseStart = { onPreviewCloseStart() }
+        imagePreviewHost.onOpened = { }
+        imagePreviewHost.onCloseStart = { }
     }
 
     fun boxPreview(attachment: ComposerAttachment): PreviewAttachment = PreviewAttachment(
@@ -1912,9 +1867,10 @@ fun ChatScreen(
                 draft = text
                 send()
             },
-            // ROUND 6: during an image preview this is the FROZEN IME (the chat stays still while the
-            // keyboard closes underneath); null in normal use means imePadding() reads the live inset.
-            imeOverridePx = previewFreezeImePx ?: imeOverridePx,
+            // ROUND 21 ITEM 2: the composer reads the SAME live per-frame IME inset as the page/greeting
+            // (WindowInsets.ime current value; a test may state it) instead of a separate imePadding()
+            // path, so the box follows the keyboard on every frame and cannot lag then jump.
+            imeOverridePx = liveImeNowPx,
             // ROUND 4: the attachment row and its one lift value.
             attachments = attachments,
             enteringFileId = enteringFileId,

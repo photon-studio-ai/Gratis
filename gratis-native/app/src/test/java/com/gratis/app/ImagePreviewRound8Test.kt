@@ -206,6 +206,19 @@ class ImagePreviewRound8Test {
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(80) // press circle 60 ms + one frame
         compose.waitForIdle()
+        // ROUND 21 ITEM 1: a preview tapped while the keyboard is open waits for the platform's hide
+        // (focus clear + keyboard.hide) to finish. Robolectric has no real IME, so state that completion
+        // here exactly as the platform would report it — and first prove the sheet is NOT up under it.
+        if (ime.value > 0) {
+            assertTrue("the preview must NOT show while the keyboard is still open", !exists("preview_overlay"))
+            compose.runOnUiThread {
+                ime.value = 0
+                imeTarget.value = 0
+            }
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(16)
+            compose.waitForIdle()
+        }
         compose.mainClock.advanceTimeBy(200) // 100 ms fade + settle
         compose.waitForIdle()
         assertTrue("the image preview must be open", exists("preview_overlay"))

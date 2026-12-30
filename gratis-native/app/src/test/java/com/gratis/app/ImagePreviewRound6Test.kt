@@ -290,6 +290,7 @@ class ImagePreviewRound6Test {
     private val ime = mutableStateOf(0)
     private val imeTarget = mutableStateOf(0)
     private var screenSet = false
+    private var previewHideRequests = 0
 
     private fun clearStore() {
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -324,6 +325,7 @@ class ImagePreviewRound6Test {
                         imeOverridePx = ime.value,
                         imeTargetOverridePx = imeTarget.value,
                         attachmentStateOverride = pending,
+                        previewKeyboardHideOverride = { previewHideRequests++ },
                     )
                 }
             }
@@ -435,14 +437,15 @@ class ImagePreviewRound6Test {
     }
 
     @Test
-    fun theComposerIsFrozenThroughBothFadesWhileTheKeyboardClosesUnderThePreview() {
+    fun aPreviewTapWithTheKeyboardOpenHidesTheKeyboardFirstAndTheSheetNeverShowsUnderIt() {
         setChatScreen()
         compose.mainClock.autoAdvance = false
         compose.waitForIdle()
         settle(4)
         val restTop = composerTop()
+        previewHideRequests = 0
 
-        // Open the keyboard the same way the round-3/4 tests do: through the live IME seam.
+        // Open the keyboard through the live IME seam.
         compose.runOnUiThread {
             ime.value = 832
             imeTarget.value = 832
@@ -455,56 +458,51 @@ class ImagePreviewRound6Test {
             openTop < restTop - 300f
         )
 
-        clickAction("attachment_tile_a")
-        // One frame for the click state to land, then the 60 ms press circle.
+        // Tap the image card: 16 ms for the click + the 60 ms press circle, then the preview is requested.
+        compose.onNodeWithTag("attachment_tile_a", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
         compose.mainClock.advanceTimeBy(16)
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(64)
         compose.waitForIdle()
-        println(
-            "R6-DBG open after press circle: tile=${exists("attachment_tile_a")} " +
-                "circle=${exists("preview_press_circle")} overlay=${exists("preview_overlay")} " +
-                "t=${compose.mainClock.currentTime}"
-        )
-        assertTrue("the image preview must be open", exists("preview_overlay"))
-        near("the composer must still be at its keyboard-open place when the fade starts", openTop, composerTop(), 0.6f)
 
-        // The keyboard closes UNDER the preview while the open fade runs.
+        // ROUND 21 ITEM 1: the hide is requested at once and NO sheet is composed while the keyboard
+        // still has any pixels on screen.
+        assertEquals("the keyboard hide must be requested once on the preview tap", 1, previewHideRequests)
+        assertTrue("no preview may be composed while the keyboard is still open", !exists("preview_overlay"))
+        assertTrue("the composer is still at its keyboard-open place until the IME is gone", composerTop() < restTop - 300f)
+
+        // The platform keyboard finishes leaving: only now may the preview appear, and the chat behind is
+        // already at its keyboard-closed place (the sheet is never under a keyboard pixel).
         compose.runOnUiThread {
             ime.value = 0
             imeTarget.value = 0
         }
         compose.waitForIdle()
-        near("the composer must stay frozen when the keyboard starts closing under the preview", openTop, composerTop(), 0.6f)
-
-        val openFrames = openFadeTops()
-        println("R6-OPEN open frames=$openFrames alpha=${alpha()}")
-        assertTrue("the open fade must have run through intermediate frames", openFrames.size >= 4)
-        assertTrue("the open fade must have reached full black", alpha() >= 0.99f)
-        allTopsNear(openFrames, openTop, "keyboard closing, open fade")
-
-        // Now the black is opaque: the chat may settle to its real final place behind it. Give the
-        // release effect (one frame for the cover state + a 33 ms hold) and the keyboard-close layout
-        // time to land; the owner's rule is that it IS final before the close fade, not that it lands on
-        // a particular frame.
-        var settleMs = 0
-        while (settleMs < 600 && abs(composerTop() - restTop) > 1.5f) {
+        var waited = 0
+        while (waited < 400 && !exists("preview_overlay")) {
             compose.mainClock.advanceTimeBy(16)
             compose.waitForIdle()
-            settleMs += 16
+            waited += 16
         }
-        println("R6-OPEN settled after ${settleMs}ms: top=${composerTop()} rest=$restTop")
-        val finalTop = composerTop()
-        near("the chat must settle to its final keyboard-closed place behind the black", restTop, finalTop, 1.5f)
+        assertTrue("the preview must appear after the keyboard is gone", exists("preview_overlay"))
+        near("the composer is at its keyboard-closed place when the preview first appears", restTop, composerTop(), 0.6f)
 
-        // The close fade must show the chat already in its final place, frozen in every frame.
-        clickAction("preview_close")
-        near("the chat must already be final before the close fade starts", finalTop, composerTop(), 0.6f)
-        val closeFrames = closeFadeTops()
-        println("R6-OPEN close frames=$closeFrames")
-        assertTrue("the close fade must have run through intermediate frames", closeFrames.size >= 4)
-        allTopsNear(closeFrames, finalTop, "keyboard closed under preview, close fade")
+        // Close: the keyboard must STAY closed - no new hide/show request, and the chat does not move.
+        compose.onNodeWithTag("preview_close", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        var closed = 0
+        while (closed < 400 && exists("preview_overlay")) {
+            compose.mainClock.advanceTimeBy(16)
+            compose.waitForIdle()
+            closed += 16
+        }
         assertTrue("the preview must be gone after its 130 ms close", !exists("preview_overlay"))
-        near("nothing moved after the close either", finalTop, composerTop(), 0.6f)
+        assertEquals("closing must not request any keyboard action", 1, previewHideRequests)
+        near("the composer keeps its keyboard-closed place after the close", restTop, composerTop(), 0.6f)
+        compose.mainClock.autoAdvance = true
     }
+
 }
