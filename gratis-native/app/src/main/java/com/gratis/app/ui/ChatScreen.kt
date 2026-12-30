@@ -398,7 +398,7 @@ fun ChatScreen(
     var pendingVideoFile by remember { mutableStateOf<File?>(null) }
     // ROUND 16 ITEM C: the FILE just returned by the picker (its card animates its entrance + X fade).
     var enteringFileId by remember { mutableStateOf<String?>(null) }
-    fun addPickedAttachment(attachment: ComposerAttachment) {
+    fun addPickedAttachment(attachment: ComposerAttachment, focusComposer: Boolean = true) {
         attachmentRemoval = null
         if (attachment.kind == ComposerAttachmentKind.FILE) enteringFileId = attachment.id
         // ROUND 12 ITEM 2: a new pick clears the previous file error (and a stale provider error from
@@ -406,8 +406,12 @@ fun ChatScreen(
         fileError = ""
         error = ""
         attachmentState.value = attachmentState.value + attachment
-        // ROUND 5 ITEM 1: the picker has returned - focus the text field and open the keyboard.
-        focusRequestToken += 1
+        // ROUND 21 ITEM 2 (owner, 2026-12-30): AFTER THE CAMERA / RECORDED VIDEO, DO NOT FOCUS THE FIELD
+        // OR OPEN THE KEYBOARD. Cause: this incremented focusRequestToken for EVERY returned pick, so the
+        // camera return focused the field and raised the IME on its own; the box was under the rising
+        // keyboard for ~0.2 s and then jumped up. Camera and recorded video pass focusComposer = false;
+        // the gallery pickers keep the old focus behaviour.
+        if (focusComposer) focusRequestToken += 1
     }
 
     fun removeAttachment(attachment: ComposerAttachment) {
@@ -549,7 +553,8 @@ fun ChatScreen(
                 } else {
                     val (staged, preview, jpeg) = result
                     addPickedAttachment(
-                        ComposerAttachment(
+                        focusComposer = false,
+                        attachment = ComposerAttachment(
                             id = id,
                             kind = ComposerAttachmentKind.IMAGE,
                             name = "Camera photo",
@@ -650,7 +655,8 @@ fun ChatScreen(
             return
         }
         addPickedAttachment(
-            ComposerAttachment(
+            focusComposer = false,
+            attachment = ComposerAttachment(
                 id = id,
                 kind = ComposerAttachmentKind.VIDEO,
                 name = "Video",
@@ -707,6 +713,10 @@ fun ChatScreen(
 
     fun launchCamera() {
         fileError = ""
+        // ROUND 21 ITEM 2: do not leave the field focused while the camera is away - otherwise Android
+        // restores focus to it when the camera returns and opens the keyboard by itself.
+        focusManager.clearFocus(force = true)
+        softwareKeyboard?.hide()
         try {
             // The camera's own output is a temporary cache file; it is stream-copied to private staging
             // the moment the camera returns, so the photo's original never depends on the cache.
@@ -721,6 +731,9 @@ fun ChatScreen(
 
     fun launchVideo() {
         fileError = ""
+        // ROUND 21 ITEM 2: same as launchCamera - drop focus before the capture activity opens.
+        focusManager.clearFocus(force = true)
+        softwareKeyboard?.hide()
         try {
             // ROUND 12 ITEM 1 (owner, 2026-12-27): CAMERA RECORDINGS ARE PERMANENT. The clip is written
             // into filesDir/chat_recordings (not the cache), so it survives the cache being cleared and
