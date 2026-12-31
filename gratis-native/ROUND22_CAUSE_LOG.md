@@ -77,3 +77,17 @@ CAUSE (logged before the fix):
   the real 400 instance, and the weight was only the `Normal` enum. The colour was already white.
 FIX: the name now uses `PreviewBodyFont` (the bundled Inter Tight with `FontVariation.weight(400)`,
 the same true-400 family as the file preview body), `FontWeight(400)` and `Color.White`.
+
+## C. ADD-TO-CHAT SHEET
+
+CAUSE (logged before the fix):
+- `sheetRowTap` drove the row's press look (4 % scale + 82 % alpha on the whole row content, plus the
+  left-to-right white sweep) straight from `collectIsPressedAsState()`, with no knowledge of the
+  sheet's drag. A drag that started on the Camera tile or the Record video row pressed the row on
+  touch-down; while the sheet followed the finger the row could keep that pressed state (the grey
+  plate behind the icon faded to 82 % and shrank, the sweep stayed on), and the clickable could fire
+  the row's click for the drag gesture. The grey card itself was painted outside the alpha layer, so
+  what "lost its grey background" was the grey plate behind the icon.
+FIX: `GratisSheetHost` publishes `SheetRowDragState` (`dragging`, `dragHappened`) to its content.
+`sheetRowTap` drops the press visuals while the sheet is dragged and for the rest of a drag gesture,
+and ignores a click for a gesture that became a drag. A plain tap still presses, sweeps and clicks.

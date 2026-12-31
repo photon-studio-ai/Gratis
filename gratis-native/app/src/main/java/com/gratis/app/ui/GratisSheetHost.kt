@@ -66,6 +66,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -230,6 +231,23 @@ internal val SheetSwitchTrackKey = SemanticsPropertyKey<Long>("GratisSheetSwitch
 internal val SheetHeaderInkKey = SemanticsPropertyKey<Float>("GratisSheetHeaderInkPx")
 /** ROUND 16 "Also": the current 0..1 sweep of a sheet row's left-to-right press highlight. */
 internal val SheetRowSweepKey = SemanticsPropertyKey<() -> Float>("GratisSheetRowSweep")
+/** ROUND 22 ITEM C: a sheet row's content alpha (1 = normal, 0.82 = pressed). */
+internal val SheetRowAlphaKey = SemanticsPropertyKey<Float>("GratisSheetRowAlpha")
+
+/**
+ * ROUND 22 ITEM C (owner, 2026-12-31): shared drag state for the rows inside a sheet.
+ *
+ * [dragging] is true from the moment the sheet starts to follow the finger until the release; a row
+ * must NOT keep its pressed look (faded grey plate, shrunk content, stuck sweep) while the sheet is
+ * being dragged. [dragHappened] is true for the rest of a gesture that became a drag, so a click that
+ * belongs to a drag gesture is ignored; it resets on the next touch-down.
+ */
+internal class SheetRowDragState {
+    var dragging by mutableStateOf(false)
+    var dragHappened by mutableStateOf(false)
+}
+
+internal val LocalSheetRowDragState = compositionLocalOf<SheetRowDragState?> { null }
 
 // ---- THE OPEN CURVE, AS A PURE MAP AND AS THE KEYFRAMES BUILT FROM IT ------------------------------
 
@@ -462,6 +480,9 @@ internal fun GratisSheetHost(
             var dragTop by remember { mutableStateOf(initialTop) }
             var dragStartTop by remember { mutableStateOf(initialTop) }
             var dragDown by remember { mutableStateOf(0f) }
+            // ROUND 22 ITEM C: the rows inside this sheet read this to drop their press feedback
+            // while the sheet is dragged and to ignore a click that belongs to a drag gesture.
+            val rowDragState = remember { SheetRowDragState() }
             var closing by remember { mutableStateOf(false) }
             var dismissed by remember { mutableStateOf(false) }
             var firstTarget by remember { mutableStateOf(true) }
@@ -575,6 +596,8 @@ internal fun GratisSheetHost(
             fun beginDragIfNeeded() {
                 if (!dragging && !closing && !dismissed) {
                     dragging = true
+                    rowDragState.dragging = true
+                    rowDragState.dragHappened = true
                     dragStartTop = top.value
                     dragTop = top.value
                     dragDown = 0f
@@ -608,6 +631,7 @@ internal fun GratisSheetHost(
                 val close = !movingUp && (flickDown || endTop > halfTop)
                 gestureSawScroll = false
                 nestedOwnsGesture = false
+                rowDragState.dragging = false
                 scope.launch {
                     top.snapTo(endTop)
                     dragging = false
@@ -772,6 +796,9 @@ internal fun GratisSheetHost(
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             nestedOwnsGesture = false
+                            // ROUND 22 ITEM C: a new gesture starts; a click is allowed again until
+                            // this gesture becomes a drag.
+                            if (!dragging) rowDragState.dragHappened = false
                             tracker.resetTracking()
                             tracker.addPosition(down.uptimeMillis, down.position)
                             val slop = awaitVerticalTouchSlopOrCancellation(down.id) { change, _ ->
@@ -801,7 +828,10 @@ internal fun GratisSheetHost(
             ) {
                 // ROUND 18 ITEM 1: NO Android stretch effect on the content - overscroll is disabled for
                 // every scrollable inside a sheet (the sheet itself is what moves when pulled at the top).
-                CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
+                CompositionLocalProvider(
+                    LocalOverscrollConfiguration provides null,
+                    LocalSheetRowDragState provides rowDragState,
+                ) {
                     if (layoutAtFullHeight) {
                         Box(
                             Modifier
@@ -1020,9 +1050,16 @@ internal fun Modifier.sheetRowTap(
 ): Modifier {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    // ROUND 22 ITEM C: a drag that started on this row must not leave it pressed/faded. The sheet's
+    // shared drag state drops the press look while the sheet is dragged and for the rest of that
+    // gesture, and the click that belongs to the drag gesture is ignored.
+    val rowDrag = LocalSheetRowDragState.current
+    val draggingNow = rowDrag?.dragging == true
+    val dragHappened = rowDrag?.dragHappened == true
+    val pressedVisual = pressed && enabled && !draggingNow && !dragHappened
     val sweepProgress = remember { Animatable(0f) }
-    LaunchedEffect(pressed, sweep) {
-        if (pressed) {
+    LaunchedEffect(pressedVisual, sweep) {
+        if (pressedVisual) {
             sweepProgress.snapTo(0f)
             sweepProgress.animateTo(1f, tween(240, easing = LinearEasing))
         } else if (sweep > 0) {
@@ -1034,13 +1071,13 @@ internal fun Modifier.sheetRowTap(
         }
     }
     val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) 0.96f else 1f,
-        animationSpec = tween(durationMillis = if (pressed) 90 else 160),
+        targetValue = if (pressedVisual) 0.96f else 1f,
+        animationSpec = tween(durationMillis = if (pressedVisual) 90 else 160),
         label = "sheet row press scale",
     )
     val contentAlpha by animateFloatAsState(
-        targetValue = if (pressed && enabled) 0.82f else 1f,
-        animationSpec = tween(durationMillis = if (pressed) 90 else 160),
+        targetValue = if (pressedVisual) 0.82f else 1f,
+        animationSpec = tween(durationMillis = if (pressedVisual) 90 else 160),
         label = "sheet row press alpha",
     )
     return this
@@ -1071,12 +1108,18 @@ internal fun Modifier.sheetRowTap(
                 )
             }
         }
-        .semantics { this[SheetRowSweepKey] = { sweepProgress.value } }
+        .semantics {
+            this[SheetRowSweepKey] = { sweepProgress.value }
+            this[SheetRowAlphaKey] = contentAlpha
+        }
         .clickable(
             interactionSource = interaction,
             indication = null,
             enabled = enabled,
-            onClick = onClick,
+            onClick = {
+                // ROUND 22 ITEM C: a gesture that became a sheet drag is never a click.
+                if (!dragHappened) onClick()
+            },
         )
 }
 
