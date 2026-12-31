@@ -87,12 +87,19 @@ class MainActivity : ComponentActivity() {
                         // there is no contrast scrim; the navigation handle is kept (nav bars are never
                         // hidden). The normal bars are restored by the branch below on close.
                         val clear = android.graphics.Color.TRANSPARENT
+                        // ROUND 22 ITEM B1 (owner, 2026-12-31): THE BLACK OVERLAY COVERS THE FULL WINDOW.
+                        // The navigation bar was handed TRANSPARENT, so where the window content does
+                        // not extend behind the navigation-bar strip the system painted the strip with
+                        // the app's navigation-bar colour (the chat's bottom bar) instead of the
+                        // preview's black. The strip is now opaque BLACK for the whole preview, so
+                        // nothing of the chat's bottom bar can show under it; the normal colour comes
+                        // back when the preview closes (the branch below).
                         enableEdgeToEdge(
                             statusBarStyle = SystemBarStyle.dark(clear),
-                            navigationBarStyle = SystemBarStyle.dark(clear),
+                            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.BLACK),
                         )
                         this@MainActivity.window.statusBarColor = clear
-                        this@MainActivity.window.navigationBarColor = clear
+                        this@MainActivity.window.navigationBarColor = android.graphics.Color.BLACK
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                             this@MainActivity.window.isStatusBarContrastEnforced = false
                             this@MainActivity.window.isNavigationBarContrastEnforced = false

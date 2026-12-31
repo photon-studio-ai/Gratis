@@ -44,3 +44,16 @@ CAUSE (logged before the fix):
 FIX: a 48 px canvas at (980, 236): back square stroked first (centre line inset by half the 5 px
 stroke), the front square's 33 px outer shape filled with the sheet colour to hide the back square
 under it, then the front square stroked.
+
+## B. IMAGE PREVIEW
+
+### B1 — the black overlay must cover the full window (no chat bottom bar under it)
+
+CAUSE (logged before the fix):
+- The preview's system-bar setup handed the navigation bar a TRANSPARENT colour. Where the window
+  content does not extend behind the navigation-bar strip (the platform keeps the strip out of the
+  app content), the system painted that strip with the app's own navigation-bar colour, which is the
+  chat's bottom strip. The owner saw the bottom bar under the preview.
+FIX: while an image preview is open the navigation bar is painted opaque BLACK
+(`SystemBarStyle.dark(Color.BLACK)` + `window.navigationBarColor = Color.BLACK`); the normal colour
+is restored by the existing non-preview branch when the preview closes.

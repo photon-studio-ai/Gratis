@@ -206,6 +206,13 @@ class ImagePreviewRound10MainActivityTest {
         assertTrue("the preview opens with the name/pencil/X", exists("preview_name") && exists("preview_edit") && exists("preview_close"))
         assertEquals("the preview opens with chrome shown", false, chromeHidden())
         assertEquals("the preview opens with the status bar shown", false, PreviewSystemBars.lastStatusBarHidden)
+        // ROUND 22 ITEM B1: the black overlay covers the full window: the navigation-bar strip is
+        // opaque black for the whole preview, so the chat's bottom bar cannot show through under it.
+        assertEquals(
+            "the preview paints the navigation bar black",
+            android.graphics.Color.BLACK,
+            compose.activity.window.navigationBarColor,
+        )
 
         val imageBefore = bounds("preview_image")
         near("image fills the window (left)", 0f, imageBefore.left, 1f)
@@ -300,6 +307,11 @@ class ImagePreviewRound10MainActivityTest {
         advance(300)
         assertTrue("the preview must close with X", !exists("preview_overlay"))
         assertEquals("after closing with X the status bar is visible", false, PreviewSystemBars.lastStatusBarHidden)
+        // ROUND 22 ITEM B1: the normal navigation-bar colour comes back when the preview closes.
+        assertTrue(
+            "the navigation bar colour is restored after the preview closes",
+            compose.activity.window.navigationBarColor != android.graphics.Color.BLACK,
+        )
         assertTrue("the chat is visible again", exists("message_attachment_0"))
     }
 }
