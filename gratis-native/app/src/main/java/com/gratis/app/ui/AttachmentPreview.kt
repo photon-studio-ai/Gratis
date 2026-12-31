@@ -1480,7 +1480,17 @@ private const val FILE_CODE_CENTRE_X_PX = 843f
 private const val FILE_CODE_INK_W_PX = 53f
 private const val FILE_CODE_INK_H_PX = 38f
 private const val FILE_COPY_CENTRE_X_PX = 980f
+// ROUND 22 ITEM A3 (owner, 2026-12-31): the copy icon is centred at (980, 236) = sheet y 104, 1 px
+// below the other header icons' centre line (235).
+private const val FILE_COPY_CENTRE_Y_PX = FILE_HEADER_CENTRE_PX + 1f
 private const val FILE_COPY_INK_PX = 48f
+// ROUND 22 ITEM A3: two rounded squares, each 33 px visible, offset 14 px diagonally, 5 px stroke.
+// The FRONT square is the UPPER-LEFT one (complete); the BACK square is the LOWER-RIGHT one and is
+// hidden where the front covers it. Union = 33 + 14 = 47 px inside the 48 px canvas.
+private const val FILE_COPY_SQUARE_PX = 33f
+private const val FILE_COPY_OFFSET_PX = 14f
+private const val FILE_COPY_STROKE_PX = 5f
+private const val FILE_COPY_RADIUS_PX = 7f
 private const val FILE_ICON_TOUCH_PX = 100f
 private const val FILE_FADE_H_PX = 140f
 // ROUND 18 ITEM 3 (owner, 2026-12-28): side padding 46 px (replaces round 17's 67 px).
@@ -1642,12 +1652,16 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
                             drawPath(p2, ink, style = pen)
                         }
                     }
-                    // Copy: our own two-sheet glyph, 48 px ink, centre (980, 235), copies the text.
+                    // Copy: ROUND 22 ITEM A3 (owner, 2026-12-31): two rounded squares, each 33 px visible,
+                    // offset 14 px diagonally, 5 px stroke, total ~48 x 48 px, centred (980, 236). The
+                    // FRONT square is UPPER-LEFT and complete; the BACK square is LOWER-RIGHT and is
+                    // hidden where the front covers it (the front's interior is filled with the sheet
+                    // colour before the front stroke is drawn).
                     Box(
                         Modifier
                             .offset(
                                 x = sheetDp(FILE_COPY_CENTRE_X_PX - FILE_ICON_TOUCH_PX / 2f),
-                                y = sheetDp(FILE_HEADER_CENTRE_PX - FILE_ICON_TOUCH_PX / 2f),
+                                y = sheetDp(FILE_COPY_CENTRE_Y_PX - FILE_ICON_TOUCH_PX / 2f),
                             )
                             .size(sheetDp(FILE_ICON_TOUCH_PX))
                             .clip(CircleShape)
@@ -1657,21 +1671,36 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
                         contentAlignment = Alignment.Center,
                     ) {
                         androidx.compose.foundation.Canvas(Modifier.size(sheetDp(FILE_COPY_INK_PX))) {
-                            val w = size.width
-                            val stroke = w * 0.085f
-                            val pen = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                            val half = FILE_COPY_STROKE_PX / 2f
+                            val pen = Stroke(width = FILE_COPY_STROKE_PX, join = StrokeJoin.Round)
+                            // The union (33 + 14 = 47 px) is centred in the 48 px canvas: 0.5 px margin.
+                            val origin = (FILE_COPY_INK_PX - FILE_COPY_SQUARE_PX - FILE_COPY_OFFSET_PX) / 2f
+                            val innerSize = FILE_COPY_SQUARE_PX - FILE_COPY_STROKE_PX
+                            val innerRadius = androidx.compose.ui.geometry.CornerRadius(
+                                FILE_COPY_RADIUS_PX - half
+                            )
+                            // Back (lower-right) square, 33 px visible, centre line inset by half a stroke.
+                            val backLeft = origin + FILE_COPY_OFFSET_PX + half
                             drawRoundRect(
                                 color = PreviewInk,
-                                topLeft = Offset(w * 0.30f, w * 0.02f),
-                                size = Size(w * 0.68f, w * 0.68f),
-                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.09f),
+                                topLeft = Offset(backLeft, backLeft),
+                                size = Size(innerSize, innerSize),
+                                cornerRadius = innerRadius,
                                 style = pen,
+                            )
+                            // Front (upper-left) square: fill its 33 px outer shape with the sheet colour
+                            // so the back square is hidden where the front covers it, then stroke it.
+                            drawRoundRect(
+                                color = PreviewPageFill,
+                                topLeft = Offset(origin, origin),
+                                size = Size(FILE_COPY_SQUARE_PX, FILE_COPY_SQUARE_PX),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(FILE_COPY_RADIUS_PX),
                             )
                             drawRoundRect(
                                 color = PreviewInk,
-                                topLeft = Offset(w * 0.02f, w * 0.30f),
-                                size = Size(w * 0.68f, w * 0.68f),
-                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.09f),
+                                topLeft = Offset(origin + half, origin + half),
+                                size = Size(innerSize, innerSize),
+                                cornerRadius = innerRadius,
                                 style = pen,
                             )
                         }

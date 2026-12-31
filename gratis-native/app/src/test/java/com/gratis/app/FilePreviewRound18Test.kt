@@ -192,7 +192,8 @@ class FilePreviewRound18Test {
         assertEquals("</> centre x 843", 843f, boundsPx("preview_code_toggle").center.x, 2f)
         assertEquals("</> centre y 235", 235f, boundsPx("preview_code_toggle").center.y, 2f)
         assertEquals("copy centre x 980", 980f, boundsPx("preview_copy").center.x, 2f)
-        assertEquals("copy centre y 235", 235f, boundsPx("preview_copy").center.y, 2f)
+        // ROUND 22 ITEM A3: the copy icon is centred at (980, 236).
+        assertEquals("copy centre y 236", 236f, boundsPx("preview_copy").center.y, 2f)
 
         // Pixels: the X ink is ~45 px, the </> ink is 53 x 38 px (centre 843, 235) and the copy glyph
         // is 48 px (centre 980, 235).
@@ -209,7 +210,20 @@ class FilePreviewRound18Test {
         assertTrue("copy ink width 48 (was ${copyInk.width})", copyInk.width in 42..52)
         assertTrue("copy ink height 48 (was ${copyInk.height})", copyInk.height in 42..52)
         assertEquals("copy ink centre x 980", 980f, copyInk.cx, 4f)
-        assertEquals("copy ink centre y 235", 235f, copyInk.cy, 4f)
+        assertEquals("copy ink centre y 236", 236f, copyInk.cy, 4f)
+
+        // ROUND 22 ITEM A3: two rounded squares, each 33 px visible, offset 14 px diagonally, 5 px
+        // stroke. FRONT = UPPER-LEFT (complete); BACK = LOWER-RIGHT, hidden where the front covers it.
+        // Canvas top-left is (956, 212) for the 48 px glyph centred at (980, 236).
+        assertTrue("front square top edge has ink", bright(shot.getPixel(972, 215)))
+        assertTrue("front square left edge has ink", bright(shot.getPixel(959, 228)))
+        assertTrue("front square bottom-right corner is complete", bright(shot.getPixel(986, 242)))
+        assertTrue("back square lower-right corner is visible", bright(shot.getPixel(1000, 256)))
+        assertTrue("back square right edge is visible", bright(shot.getPixel(1000, 236)))
+        assertTrue(
+            "the back square is hidden where the front covers it",
+            !bright(shot.getPixel(973, 229)),
+        )
     }
 
     @Test

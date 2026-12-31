@@ -33,3 +33,14 @@ CAUSE (logged before the fix):
   now written explicitly as `FontWeight(400)` with the real-wght-400 preview family.
 FIX: `FILE_TITLE_LEFT_PX = 164`, `FILE_TITLE_RIGHT_PX = 784`, block height 132 px, block top
 `FILE_HEADER_CENTRE_PX - 66`, `lineHeight = 24.sp`, `fontWeight = FontWeight(400)`.
+
+### A3 — copy icon: two 33 px rounded squares, 14 px diagonal offset, 5 px stroke, front upper-left
+
+CAUSE (logged before the fix):
+- The copy glyph was drawn as two 32.6 px rounded rects with an 8.5 % stroke (~4 px), the front one
+  was the LOWER-LEFT square (drawn second), and the icon was centred on y=235. The owner's glyph is
+  two 33 px visible squares offset 14 px diagonally (total ~48 px), 5 px stroke, FRONT = UPPER-LEFT
+  and complete, BACK = LOWER-RIGHT hidden where the front covers it, centred (980, 236).
+FIX: a 48 px canvas at (980, 236): back square stroked first (centre line inset by half the 5 px
+stroke), the front square's 33 px outer shape filled with the sheet colour to hide the back square
+under it, then the front square stroked.
