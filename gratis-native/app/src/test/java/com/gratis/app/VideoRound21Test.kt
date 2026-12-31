@@ -93,7 +93,7 @@ class VideoRound21Test {
     }
 
     @Test
-    fun whileLoadingOnlyTheSpinnerAndTheThumbnailAreShownNotThePlayButton() {
+    fun whileLoadingTheFixedRectangleShowsBlackWithTheSpinnerAndNoPlayButton() {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             GratisTheme(darkTheme = true) {
@@ -107,16 +107,23 @@ class VideoRound21Test {
 
         assertTrue("the loading spinner must be shown", exists("preview_spinner"))
         assertTrue("the play button must NOT be shown while loading", !exists("preview_play"))
-        assertTrue("the thumbnail must be shown while loading", exists("preview_video_thumb"))
+        // ROUND 22 ITEM D1: while loading the ONE fixed 9:16 rectangle is black with the spinner
+        // inside it; there is no edge-to-edge video and no thumbnail over the black.
+        assertTrue("the fixed 9:16 video frame must exist while loading", exists("preview_video_frame"))
+        assertTrue("no thumbnail may cover the black loading rectangle", !exists("preview_video_thumb"))
+        val frame = bounds("preview_video_frame")
+        assertTrue("the fixed frame is 9:16 inside the video area (left ${frame.left}, right ${frame.right})", frame.left > 25f && frame.right < 1055f)
+        assertTrue("the fixed frame top is the video area top", kotlin.math.abs(frame.top - 302f) <= 2f)
+        assertTrue("the fixed frame bottom is the video area bottom", kotlin.math.abs(frame.bottom - 2114f) <= 2f)
 
-        // Pixels: the video area shows the green poster thumbnail instead of black until the first frame.
+        // Pixels: the loading rectangle is black (the spinner is drawn over it).
         val shot = capture()
         val area = bounds("preview_video_area")
         val p = shot.getPixel((area.left + 40f).toInt(), (area.top + 60f).toInt())
         val r = (p shr 16) and 0xFF
         val g = (p shr 8) and 0xFF
         val b = p and 0xFF
-        assertTrue("the video area must show the thumbnail, not black (got r=$r g=$g b=$b)", g > 140 && r < 80 && b < 140)
+        assertTrue("the loading video area must be black (got r=$r g=$g b=$b)", r < 20 && g < 20 && b < 20)
         compose.mainClock.autoAdvance = true
     }
 

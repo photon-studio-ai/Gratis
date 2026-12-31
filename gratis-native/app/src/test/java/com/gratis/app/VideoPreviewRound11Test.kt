@@ -321,7 +321,7 @@ class VideoPreviewRound11Test {
     }
 
     @Test
-    fun theSheetSlidesUpAndDownIn200Ms() {
+    fun theSheetSlidesUpIn200MsAndClosesIn150Ms() {
         compose.mainClock.autoAdvance = false
         render()
         compose.waitForIdle()
@@ -349,7 +349,7 @@ class VideoPreviewRound11Test {
         assertTrue("the slide up must take about 200 ms (measured $openMs ms)", openMs in 160..280)
         assertNear("the sheet settles at y=126", 126f, openTops.last(), 2f)
 
-        // Closing: X slides the sheet down in 200 ms and only then dismisses it.
+        // Closing: ROUND 22 ITEM D5 — X slides the sheet down in ~150 ms and only then dismisses it.
         compose.onNodeWithTag("preview_close", useUnmergedTree = true).performClick()
         compose.waitForIdle()
         val closeTops = mutableListOf<Float>()
@@ -369,8 +369,9 @@ class VideoPreviewRound11Test {
         assertTrue("the sheet must show intermediate positions while sliding down", closeTops.any { it > 300f && it < 2380f })
         assertTrue("the preview must be dismissed once the sliding sheet is gone", closeDone > 0)
         val closeMs = (closeDone - closeStart) * 16
-        assertTrue("the slide down must take about 200 ms (measured $closeMs ms)", closeMs in 150..300)
-        assertTrue("at ~160 ms after the close starts the sheet must still be visible (dismissed=${closeDismissed[closeStart + 10]})", closeDismissed.getOrNull(closeStart + 10) == 0)
+        assertTrue("the slide down must take about 150 ms (measured $closeMs ms)", closeMs in 100..220)
+        assertTrue("at ~96 ms after the close starts the sheet must still be visible (dismissed=${closeDismissed[closeStart + 6]})", closeDismissed.getOrNull(closeStart + 6) == 0)
+        assertTrue("by ~176 ms after the close starts the preview must be dismissed (dismissed=${closeDismissed.getOrNull(closeStart + 11)})", closeDismissed.getOrNull(closeStart + 11) == 1)
         assertTrue("the overlay must be gone at the end", !exists("preview_overlay"))
         assertEquals("the video preview must be dismissed exactly once", 1, dismissed)
     }

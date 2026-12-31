@@ -41,9 +41,13 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -98,6 +102,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -114,6 +119,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -313,7 +319,8 @@ internal class ImagePreviewHostState {
         if (current.kind == ComposerAttachmentKind.VIDEO) {
             val reason = pendingCloseReason
             pendingCloseReason = null
-            if (reason != "X" && reason != "BACK") return false
+            // ROUND 22 ITEM D2: a drag-close is now a real close path too ("DRAG").
+            if (reason != "X" && reason != "BACK" && reason != "DRAG") return false
             backing = null
             VideoPreviewKeepAlive.item = null
             return true
@@ -758,20 +765,38 @@ private const val VIDEO_DOWNLOAD_WIDTH_PX = 414f
 private const val VIDEO_DOWNLOAD_HEIGHT_PX = 152f
 private const val VIDEO_DOWNLOAD_TEXT_SP = 17.28f
 private const val VIDEO_DOWNLOAD_ICON_PX = 40f
+// ROUND 22 (owner, 2026-12-31)
+private const val VIDEO_SCREEN_WIDTH_PX = 1080f
+/** D1: the fixed 9:16 frame inside the video area (~30 px black margins on a 1080 px screen). */
+private const val VIDEO_FRAME_ASPECT = 9f / 16f
+/** D5: X (and a drag-close) slides the sheet down in ~150 ms. */
+private const val VIDEO_CLOSE_MS = 150
 
 /**
  * ROUND 11 ITEM 4: the video preview. A sheet from y=126 to y=2400 that slides up on open (200 ms) and
- * down on close (200 ms, X or Back), in the activity's own window (no Dialog). ROUND 15 ITEM 2: only the
- * sheet is opaque (page #181818, video area black); the root is transparent so the chat stays visible
- * above the moving sheet. The player OPENS PAUSED: onPrepared never calls start() unless the owner
- * already tapped play.
+ * down on close (X or Back) in the activity's own window (no Dialog). ROUND 15 ITEM 2: only the sheet is
+ * opaque (page #181818, video area black); the root is transparent so the chat stays visible above the
+ * moving sheet. The player OPENS PAUSED: onPrepared never calls start() unless the owner already
+ * tapped play.
+ *
+ * ROUND 22 (owner, 2026-12-31):
+ *   D1  the video lives in ONE fixed 9:16 rectangle (~30 px black margins) from the first frame of the
+ *       slide-up; while loading that rectangle is black with the spinner inside it (no edge-to-edge
+ *       video first, no size jump).
+ *   D2  a drag on the header OR the video moves the whole sheet as one layer; the video keeps playing;
+ *       a short drag springs back, a long drag or a fast swipe down closes; taps still work.
+ *   D3  the Download button stays at its screen place and fades out when a drag starts, fading back in
+ *       on a spring-back.
+ *   D4  the controls (play/pause, time, fullscreen, seek) fade out 3 s after playback starts; a tap on
+ *       the video shows them again with a light dark overlay; while paused they stay visible.
+ *   D5  X (and a drag-close) slides the sheet down in ~150 ms.
  */
 @Composable
 private fun VideoSheetPreview(
     item: PreviewAttachment,
     onDismiss: () -> Unit,
-    // "X" or "BACK", reported to the host BEFORE the 200 ms slide-down starts. The host refuses every
-    // other close, so the preview can only be closed by the X or by Back.
+    // "X", "BACK" or "DRAG", reported to the host BEFORE the slide-down starts. The host refuses every
+    // other close, so the preview can only be closed by the X, Back or a drag-close.
     onCloseReason: (String) -> Unit = {},
     // ROUND 15 ITEM 2: ChatScreen holds the chat still while the sheet slides (open: released once the
     // sheet has landed; close: held from the moment the slide-down starts) so the chat does not move
@@ -786,7 +811,6 @@ private fun VideoSheetPreview(
     var fullscreen by remember { mutableStateOf(false) }
     // ROUND 14 (owner's test of the cause): the header, the X and the rest of the sheet are composed and
     // on screen FIRST; the video player (VideoView) is created only after the open slide has finished.
-    // The diag log records HEADER_FIRST then PLAYER_MOUNT, so the CI run shows the order.
     var mountPlayer by remember(item.id) { mutableStateOf(false) }
 
     // ---- the player (opens paused) ----
@@ -796,15 +820,11 @@ private fun VideoSheetPreview(
     var positionMs by remember { mutableStateOf(0L) }
     var durationMs by remember { mutableStateOf(item.durationMs ?: 0L) }
     var player by remember { mutableStateOf<VideoView?>(null) }
-    // ROUND 21 ITEM 6: while the video is loading, show ONLY the spinner and the thumbnail (never the
-    // black area and never the play button on top of the spinner). `preparedNow` lets a JVM test state
-    // that the player is ready (Robolectric has no decoder); in the app the real listener decides.
+    // ROUND 21 ITEM 6: while the video is loading the play button is NOT drawn. `preparedNow` lets a
+    // JVM test state that the player is ready (Robolectric has no decoder).
     val forcedPrepared = LocalPreviewVideoPrepared.current
     val preparedNow = forcedPrepared ?: prepared
     val loading = !preparedNow && !failed
-    // The thumbnail shown instead of black until the first player frame. Composer/recorded videos carry
-    // it in `item.bitmap`; a sent video's frame is read off the main thread from its URI.
-    var poster by remember(item.id) { mutableStateOf(item.bitmap) }
     val videoFile = remember(item.id) {
         item.bytes?.let { bytes ->
             runCatching {
@@ -816,28 +836,39 @@ private fun VideoSheetPreview(
     // records and for tests that state a fixture.
     val sourceUri: Uri? = item.uri ?: videoFile?.let { Uri.fromFile(it) }
     var sourceMissing by remember(item.id) { mutableStateOf(false) }
-    // ROUND 21 ITEM 6: if no thumbnail was handed in (a sent video), read the first frame off the main
-    // thread and keep it as the loading poster until the player is prepared.
-    LaunchedEffect(item.id, sourceUri, item.bitmap) {
-        if (poster == null && sourceUri != null) {
-            val loaded = withContext(Dispatchers.IO) {
-                runCatching {
-                    val retriever = android.media.MediaMetadataRetriever()
-                    try {
-                        if (sourceUri.scheme == "file") {
-                            retriever.setDataSource(sourceUri.path ?: "")
-                        } else {
-                            retriever.setDataSource(context, sourceUri)
-                        }
-                        retriever.getFrameAtTime(0L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                    } finally {
-                        retriever.release()
-                    }
-                }.getOrNull()
+
+    // ---- ROUND 22 ITEM D4: controls visibility ----
+    // Shown at open (paused). While playing they fade out 3 s after playback starts; a tap on the video
+    // shows them again (restarting the 3 s timer) with a light dark overlay; while paused they stay.
+    var controlsShown by remember(item.id) { mutableStateOf(true) }
+    var controlsEpoch by remember(item.id) { mutableStateOf(0) }
+    val controlsAlpha = remember(item.id) { Animatable(1f) }
+    val controlsVisible = controlsShown || controlsAlpha.value > 0.001f
+    LaunchedEffect(playing) {
+        if (!playing) controlsShown = true
+    }
+    LaunchedEffect(playing, controlsShown, controlsEpoch) {
+        if (playing && controlsShown) {
+            controlsAlpha.animateTo(1f, tween(150, easing = LinearEasing))
+            // ROUND 22 ITEM D4: 3 s after playback starts the controls fade out. Timed on the frame
+            // clock so the device and the JVM test clock count the same 3 s.
+            val startNanos = withFrameNanos { it }
+            while (true) {
+                val nowNanos = withFrameNanos { it }
+                if (nowNanos - startNanos >= 3_000_000_000L) break
             }
-            if (loaded != null && poster == null) poster = loaded.asImageBitmap()
+            controlsShown = false
+        }
+        if (controlsShown) {
+            controlsAlpha.animateTo(1f, tween(150, easing = LinearEasing))
+        } else {
+            controlsAlpha.animateTo(0f, tween(180, easing = LinearEasing))
         }
     }
+
+    // ---- ROUND 22 ITEM D3: the Download button stays at its screen place and fades ----
+    val downloadAlpha = remember(item.id) { Animatable(1f) }
+
     DisposableEffect(item.id) {
         onDispose {
             runCatching { player?.stopPlayback() }
@@ -916,25 +947,30 @@ private fun VideoSheetPreview(
         }
     }
 
-    // close(reason) is called ONLY from the X click and from Back. The reason is handed to the host
-    // BEFORE the slide (the host refuses any other close), and onCloseStart() lets ChatScreen hold the
-    // chat still while the sheet slides down (round 15 item 2: the chat stays visible above the sheet).
+    val sheetTopPx = if (fullscreen) 0f else VIDEO_SHEET_TOP_PX
+    val sheetHeightPx = VIDEO_SCREEN_HEIGHT_PX - sheetTopPx
+
+    // close(reason) is called ONLY from the X click, Back and a drag-close. The reason is handed to the
+    // host BEFORE the slide (the host refuses any other close), and onCloseStart() lets ChatScreen hold
+    // the chat still while the sheet slides down. ROUND 22 ITEM D5: the slide down is ~150 ms.
     fun close(reason: String) {
         if (closing) return
         closing = true
         onCloseReason(reason)
         onCloseStart()
         scope.launch {
-            slide.animateTo(1f, tween(200, easing = FastOutSlowInEasing))
+            downloadAlpha.animateTo(0f, tween(120, easing = LinearEasing))
+        }
+        scope.launch {
+            slide.animateTo(1f, tween(VIDEO_CLOSE_MS, easing = FastOutSlowInEasing))
             onDismiss()
         }
     }
     // ROUND 13 (owner, 2026-12-27): THE PREVIEW STAYS OPEN UNTIL THE OWNER CLOSES IT.
     //
-    // The ONLY close paths are the X click and this handler: Back is consumed (never forwarded, never
-    // falls through to finish the activity) while the sheet is still sliding in or already closing; only
-    // a settled, on-screen sheet closes on Back. A stray Back in the first frames can never close a
-    // preview that is not on screen (and the activity-level callback in MainActivity consumes it).
+    // The ONLY close paths are the X click, Back and a drag-close: Back is consumed (never forwarded,
+    // never falls through to finish the activity) while the sheet is still sliding in or already
+    // closing; only a settled, on-screen sheet closes on Back.
     BackHandler {
         if (!closing && slide.value <= 0.02f) close("BACK")
     }
@@ -962,25 +998,66 @@ private fun VideoSheetPreview(
         }
     }
 
-    val sheetTopPx = if (fullscreen) 0f else VIDEO_SHEET_TOP_PX
-    val sheetHeightPx = VIDEO_SCREEN_HEIGHT_PX - sheetTopPx
     val videoTopLocalPx = if (fullscreen) 0f else VIDEO_HEADER_BOTTOM_PX - sheetTopPx
     val videoBottomLocalPx = VIDEO_AREA_BOTTOM_PX - sheetTopPx
     val videoHeightPx = videoBottomLocalPx - videoTopLocalPx
+    // ROUND 22 ITEM D1: the ONE fixed 9:16 rectangle inside the video area (contain-fit, centred):
+    // 1812 px tall -> 1019.25 px wide -> 30.375 px black margins on the 1080 px screen.
+    val frameWidthPx = min(VIDEO_SCREEN_WIDTH_PX, videoHeightPx * VIDEO_FRAME_ASPECT)
+    val frameHeightPx = frameWidthPx / VIDEO_FRAME_ASPECT
     val timeCentreLocalPx = VIDEO_TIME_CENTRE_Y_PX - sheetTopPx
     val fullscreenCentreLocalPx = VIDEO_FULLSCREEN_CENTRE_Y_PX - sheetTopPx
-    val downloadTopLocalPx = VIDEO_DOWNLOAD_TOP_PX - sheetTopPx
 
     Box(
         Modifier
             .fillMaxSize()
-            // ROUND 15 ITEM 2 (owner, 2026-12-28): NO BLACK BACKDROP. The root is transparent, so the chat
-            // stays visible above the moving sheet during BOTH 200 ms slides (up and down); black lives
-            // only inside the sheet (the opaque #181818 page and its black video area). The full-screen
-            // pointerInput still swallows taps so nothing behind the sheet moves or reacts.
-            .pointerInput(Unit) { detectTapGestures { } }
+            // ROUND 15 ITEM 2: NO BLACK BACKDROP. The root is transparent, so the chat stays visible
+            // above the moving sheet during the slides; black lives only inside the sheet.
+            // ROUND 22 ITEM D2: the root carries the drag (works on the header AND the video) and
+            // swallows taps so nothing behind the sheet reacts.
+            .pointerInput(item.id, closing, fullscreen) {
+                if (closing) return@pointerInput
+                val tracker = VelocityTracker()
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    tracker.resetTracking()
+                    tracker.addPosition(down.uptimeMillis, down.position)
+                    val slop = awaitVerticalTouchSlopOrCancellation(down.id) { change, _ ->
+                        change.consume()
+                    }
+                    if (slop == null) return@awaitEachGesture
+                    val startSlide = slide.value
+                    val startY = down.position.y
+                    tracker.addPosition(slop.uptimeMillis, slop.position)
+                    // D3: the Download button fades out as soon as the drag starts.
+                    scope.launch { downloadAlpha.animateTo(0f, tween(120, easing = LinearEasing)) }
+                    slide.snapTo(
+                        (startSlide + (slop.position.y - startY) / sheetHeightPx).coerceIn(0f, 1f)
+                    )
+                    val endedWithUp = drag(slop.id) { change ->
+                        change.consume()
+                        tracker.addPosition(change.uptimeMillis, change.position)
+                        slide.snapTo(
+                            (startSlide + (change.position.y - startY) / sheetHeightPx).coerceIn(0f, 1f)
+                        )
+                    }
+                    val velocity = if (endedWithUp) tracker.calculateVelocity() else Velocity.Zero
+                    val endPx = slide.value * sheetHeightPx
+                    val closeByDrag = endedWithUp &&
+                        (velocity.y >= SHEET_FLICK_DOWN_VY || endPx > sheetHeightPx / 2f)
+                    if (closeByDrag) {
+                        close("DRAG")
+                    } else {
+                        scope.launch {
+                            slide.animateTo(0f, tween(SHEET_SPRING_MS, easing = FastOutSlowInEasing))
+                            downloadAlpha.animateTo(1f, tween(120, easing = LinearEasing))
+                        }
+                    }
+                }
+            }
             .testTag("preview_overlay")
     ) {
+        // The moving sheet: header + video area + controls move as ONE layer (slide offset).
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
@@ -1008,240 +1085,274 @@ private fun VideoSheetPreview(
                 )
             }
 
-            // ---- VIDEO AREA: sheet y 176..1988 (screen 302..2114), contain-fit, black sides -----
+            // ---- VIDEO AREA: sheet y 176..1988 (screen 302..2114), black, fixed 9:16 frame ------
             Box(
                 Modifier
                     .offset(y = previewDp(videoTopLocalPx))
                     .fillMaxWidth()
                     .height(previewDp(videoHeightPx))
                     .background(Color.Black)
+                    // ROUND 22 ITEM D4: a tap on the video toggles the controls (and shows the light
+                    // dark overlay). The play button and the seek bar are children and take their own
+                    // taps/drags first.
+                    .pointerInput(item.id, playing, controlsShown) {
+                        detectTapGestures {
+                            if (controlsShown) {
+                                if (playing) controlsShown = false
+                            } else {
+                                controlsShown = true
+                                controlsEpoch++
+                            }
+                        }
+                    }
                     .testTag("preview_video_area"),
                 contentAlignment = Alignment.Center,
             ) {
-                // ROUND 14 (kept in round 15): the sheet's header, X and footer are composed BEFORE
-                // this; the player (VideoView) is created only once `mountPlayer` turns true, one frame
-                // after the 200 ms open slide has finished.
-                if (mountPlayer) {
-                    AndroidView(
-                        modifier = Modifier.fillMaxSize(),
-                        factory = { ctx ->
-                            VideoView(ctx).apply {
-                                setOnPreparedListener { mp ->
-                                    prepared = true
-                                    failed = false
-                                    if (mp.duration > 0) durationMs = mp.duration.toLong()
-                                    runCatching { this@apply.seekTo(0) }
-                                    // ROUND 11 ITEM 4: OPEN PAUSED - do NOT start here. Only if the owner
-                                    // already tapped the play button while the video was preparing do we
-                                    // start it. Otherwise the first frame waits with the play button shown.
-                                    if (playing) runCatching { start() }
-                                }
-                                setOnCompletionListener {
-                                    playing = false
-                                    positionMs = if (durationMs > 0) durationMs else positionMs
-                                }
-                                setOnErrorListener { _, _, _ ->
-                                    failed = true
-                                    prepared = true
-                                    playing = false
-                                    // A player error NEVER closes the preview: the sheet stays open with
-                                    // its header and says "Can't play this video" (or "Video no longer
-                                    // available" when the source is gone).
-                                    true
-                                }
-                            }
-                        },
-                        update = { vv ->
-                            player = vv
-                            // ROUND 12 ITEM 1: read the video FROM ITS REFERENCE (no copy). A missing or
-                            // no-longer-readable original (the owner deleted it, or Android took the grant
-                            // back) is reported as "Video no longer available", never a crash.
-                            val target = sourceUri
-                            val key = target?.toString()
-                            if (key != null && vv.tag != key) {
-                                vv.tag = key
-                                val readable = runCatching {
-                                    val ref = target ?: return@runCatching false
-                                    if (ref.scheme == "file") {
-                                        File(ref.path ?: "").isFile
-                                    } else {
-                                        context.contentResolver.openAssetFileDescriptor(ref, "r")?.use { true } ?: false
+                // ROUND 22 ITEM D1: ONE fixed 9:16 rectangle from the first frame of the slide-up. The
+                // player, the spinner, the error line, the light overlay and the play button all live
+                // INSIDE it, so the video is never shown edge to edge first and never jumps in size.
+                Box(
+                    Modifier
+                        .size(previewDp(frameWidthPx), previewDp(frameHeightPx))
+                        .background(Color.Black)
+                        .testTag("preview_video_frame"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    // ROUND 14 (kept in round 15): the player (VideoView) is created only once
+                    // `mountPlayer` turns true, one frame after the 200 ms open slide has finished.
+                    if (mountPlayer) {
+                        AndroidView(
+                            modifier = Modifier.fillMaxSize(),
+                            factory = { ctx ->
+                                VideoView(ctx).apply {
+                                    setOnPreparedListener { mp ->
+                                        prepared = true
+                                        failed = false
+                                        if (mp.duration > 0) durationMs = mp.duration.toLong()
+                                        runCatching { this@apply.seekTo(0) }
+                                        // ROUND 11 ITEM 4: OPEN PAUSED - do NOT start here. Only if
+                                        // the owner already tapped play while preparing do we start.
+                                        if (playing) runCatching { start() }
                                     }
-                                }.getOrDefault(false)
-                                if (!readable) {
-                                    sourceMissing = true
-                                    failed = true
-                                    prepared = false
-                                    playing = false
-                                } else {
-                                    // ROUND 14 (kept): a setVideoURI that THROWS (e.g. SecurityException)
-                                    // used to be swallowed silently and left the spinner forever. Now the
-                                    // sheet says "Can't play this video" instead.
-                                    runCatching { vv.setVideoURI(target) }.onFailure { _ ->
+                                    setOnCompletionListener {
+                                        playing = false
+                                        positionMs = if (durationMs > 0) durationMs else positionMs
+                                    }
+                                    setOnErrorListener { _, _, _ ->
                                         failed = true
                                         prepared = true
                                         playing = false
+                                        // A player error NEVER closes the preview: the sheet stays open
+                                        // with its header and says "Can't play this video" (or "Video no
+                                        // longer available" when the source is gone).
+                                        true
                                     }
                                 }
+                            },
+                            update = { vv ->
+                                player = vv
+                                // ROUND 12 ITEM 1: read the video FROM ITS REFERENCE (no copy).
+                                val target = sourceUri
+                                val key = target?.toString()
+                                if (key != null && vv.tag != key) {
+                                    vv.tag = key
+                                    val readable = runCatching {
+                                        val ref = target ?: return@runCatching false
+                                        if (ref.scheme == "file") {
+                                            File(ref.path ?: "").isFile
+                                        } else {
+                                            context.contentResolver.openAssetFileDescriptor(ref, "r")
+                                                ?.use { true } ?: false
+                                        }
+                                    }.getOrDefault(false)
+                                    if (!readable) {
+                                        sourceMissing = true
+                                        failed = true
+                                        prepared = false
+                                        playing = false
+                                    } else {
+                                        // ROUND 14 (kept): a setVideoURI that THROWS (e.g.
+                                        // SecurityException) is reported, never left as a spinner.
+                                        runCatching { vv.setVideoURI(target) }.onFailure { _ ->
+                                            failed = true
+                                            prepared = true
+                                            playing = false
+                                        }
+                                    }
+                                }
+                            },
+                        )
+                    }
+                    // ROUND 22 ITEM D1: while loading the fixed rectangle is BLACK with the spinner
+                    // inside it (no edge-to-edge video first, no thumbnail jump).
+                    if (loading) {
+                        PreviewRingSpinner(Modifier.size(previewDp(96f)).testTag("preview_spinner"))
+                    } else if (failed) {
+                        // ROUND 13: a video that cannot load NEVER closes the preview.
+                        Text(
+                            if (sourceMissing) "Video no longer available" else "Can't play this video",
+                            color = PreviewInk,
+                            fontFamily = InterTight,
+                            fontSize = 14.sp,
+                            modifier = Modifier.testTag("preview_video_error"),
+                        )
+                    }
+                    // ROUND 22 ITEM D4: the light dark overlay behind the shown controls while playing.
+                    if (playing && controlsVisible) {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { alpha = controlsAlpha.value }
+                                .background(Color.Black.copy(alpha = 0.30f))
+                                .testTag("preview_video_controls_scrim"),
+                        )
+                    }
+                    // The centre play/pause circle: 175 px, centred on the video area (540, 1208 on the
+                    // owner's screen in the open sheet). Paused at open. ROUND 21 ITEM 6: it exists only
+                    // once the player is prepared. ROUND 22 ITEM D4: it is part of the controls, so it
+                    // fades with them and is absent while hidden.
+                    if (preparedNow && !failed && controlsVisible) Box(
+                        modifier = Modifier
+                            .size(previewDp(VIDEO_PLAY_SIZE_PX))
+                            .graphicsLayer { alpha = controlsAlpha.value }
+                            .clip(CircleShape)
+                            .background(Color(0xB3000000))
+                            .pointerInput(playing) { detectTapGestures { togglePlay() } }
+                            .semantics { this[PreviewPlayingKey] = playing }
+                            .testTag("preview_play"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Canvas(Modifier.size(previewDp(VIDEO_PLAY_GLYPH_PX))) {
+                            val w = size.width
+                            if (playing) {
+                                val barW = w * 0.26f
+                                val barH = w * 0.86f
+                                drawRoundRect(
+                                    color = PreviewInk,
+                                    topLeft = Offset(w * 0.14f, w * 0.07f),
+                                    size = Size(barW, barH),
+                                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(barW * 0.25f),
+                                )
+                                drawRoundRect(
+                                    color = PreviewInk,
+                                    topLeft = Offset(w * 0.60f, w * 0.07f),
+                                    size = Size(barW, barH),
+                                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(barW * 0.25f),
+                                )
+                            } else {
+                                val path = Path().apply {
+                                    moveTo(w * 0.22f, w * 0.08f)
+                                    lineTo(w * 0.86f, w * 0.50f)
+                                    lineTo(w * 0.22f, w * 0.92f)
+                                    close()
+                                }
+                                drawPath(path, PreviewInk)
                             }
-                        },
-                    )
-                }
-                // ROUND 21 ITEM 6: the thumbnail (poster) is drawn over the black area until the first
-                // player frame; while loading ONLY the spinner is shown on top (no play button yet).
-                if (loading && poster != null) {
-                    Image(
-                        bitmap = poster!!,
-                        contentDescription = "Video thumbnail",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize().testTag("preview_video_thumb"),
-                    )
-                }
-                if (loading) {
-                    PreviewRingSpinner(Modifier.size(previewDp(96f)).testTag("preview_spinner"))
-                } else if (failed) {
-                    // ROUND 13: a video that cannot load NEVER closes the preview. The header, the X, the
-                    // score controls and this line stay until the owner closes it.
-                    Text(
-                        if (sourceMissing) "Video no longer available" else "Can't play this video",
-                        color = PreviewInk,
-                        fontFamily = InterTight,
-                        fontSize = 14.sp,
-                        modifier = Modifier.testTag("preview_video_error"),
-                    )
-                }
-                // The centre play/pause circle: 175 px, centred on the video area (540, 1208 on the
-                // owner's screen in the open sheet). Paused at open. ROUND 21 ITEM 6: it exists only
-                // once the player is prepared (never together with the loading spinner).
-                if (preparedNow && !failed) Box(
-                    modifier = Modifier
-                        .size(previewDp(VIDEO_PLAY_SIZE_PX))
-                        .clip(CircleShape)
-                        .background(Color(0xB3000000))
-                        .pointerInput(playing) { detectTapGestures { togglePlay() } }
-                        .semantics { this[PreviewPlayingKey] = playing }
-                        .testTag("preview_play"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Canvas(Modifier.size(previewDp(VIDEO_PLAY_GLYPH_PX))) {
-                        val w = size.width
-                        if (playing) {
-                            val barW = w * 0.26f
-                            val barH = w * 0.86f
-                            drawRoundRect(
-                                color = PreviewInk,
-                                topLeft = Offset(w * 0.14f, w * 0.07f),
-                                size = Size(barW, barH),
-                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(barW * 0.25f),
-                            )
-                            drawRoundRect(
-                                color = PreviewInk,
-                                topLeft = Offset(w * 0.60f, w * 0.07f),
-                                size = Size(barW, barH),
-                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(barW * 0.25f),
-                            )
-                        } else {
-                            val path = Path().apply {
-                                moveTo(w * 0.22f, w * 0.08f)
-                                lineTo(w * 0.86f, w * 0.50f)
-                                lineTo(w * 0.22f, w * 0.92f)
-                                close()
-                            }
-                            drawPath(path, PreviewInk)
                         }
                     }
                 }
             }
 
-            // ---- TIME PILL: text left x=78, centre y=1916 (OVER the video) ---------------------
-            Box(
-                Modifier
-                    .offset(
-                        x = previewDp(VIDEO_TIME_PILL_LEFT_PX),
-                        y = previewDp(timeCentreLocalPx - VIDEO_TIME_PILL_HEIGHT_PX / 2f),
-                    )
-                    .height(previewDp(VIDEO_TIME_PILL_HEIGHT_PX))
-                    .clip(RoundedCornerShape(50))
-                    .background(PreviewChip)
-                    .padding(horizontal = previewDp(24f))
-                    .testTag("preview_time"),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                Text(
-                    "${formatClock(positionMs)} / ${formatTotal(durationMs, item.durationLabel)}",
-                    color = PreviewInk,
-                    fontFamily = InterTight,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = VIDEO_TIME_SIZE_SP.sp,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .semantics { this[PreviewTextSizeSpKey] = VIDEO_TIME_SIZE_SP }
-                        .testTag("preview_time_text"),
-                )
-            }
-
-            // ---- FULL SCREEN: centre (980, 1916), 50 px (OVER the video) ----------------------
-            ImageHeaderIconButton(
-                tag = "preview_fullscreen",
-                glyphTag = "video_fullscreen_glyph",
-                description = if (fullscreen) "Exit full screen" else "Full screen",
-                centerX = VIDEO_FULLSCREEN_CENTRE_X_PX,
-                centerY = fullscreenCentreLocalPx,
-                glyphPx = VIDEO_FULLSCREEN_GLYPH_PX,
-                onClick = { fullscreen = !fullscreen },
-                drawGlyph = { tint, px -> drawFullscreenVector(tint, px) },
-            )
-
-            // ---- SEEK: track x 30..1041, centre y=2048; thumb 39 px, starts at x=44 ------------
-            VideoSheetSeek(
-                positionMs = positionMs,
-                durationMs = durationMs,
-                sheetTopPx = sheetTopPx,
-                onSeek = { seekTo(it) },
-            )
-
-            // ---- FOOTER Download: x 333..747, y 2159..2311 (NOT full width) --------------------
-            // ROUND 12 ITEM 1: a referenced video can be downloaded even though its bytes are not held.
-            val hasBytes = item.bytes != null || item.uri != null
-            Box(
-                Modifier
-                    .offset(
-                        x = previewDp(VIDEO_DOWNLOAD_LEFT_PX),
-                        y = previewDp(downloadTopLocalPx),
-                    )
-                    .size(
-                        width = previewDp(VIDEO_DOWNLOAD_WIDTH_PX),
-                        height = previewDp(VIDEO_DOWNLOAD_HEIGHT_PX),
-                    )
-                    .clip(RoundedCornerShape(50))
-                    .background(if (hasBytes) Color(0xFF2A2A2A) else Color(0xFF222222))
-                    .pointerInput(item.bytes, item.uri) {
-                        if (hasBytes) detectTapGestures { download() }
-                    }
-                    .testTag("preview_download"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Canvas(
+            // ---- ROUND 22 ITEM D4: the rest of the controls (time, fullscreen, seek) fade together ----
+            if (controlsVisible) {
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = controlsAlpha.value }) {
+                    // ---- TIME PILL: text left x=78, centre y=1916 (OVER the video) ----------------
+                    Box(
                         Modifier
-                            .size(previewDp(VIDEO_DOWNLOAD_ICON_PX))
-                            .testTag("preview_download_icon")
+                            .offset(
+                                x = previewDp(VIDEO_TIME_PILL_LEFT_PX),
+                                y = previewDp(timeCentreLocalPx - VIDEO_TIME_PILL_HEIGHT_PX / 2f),
+                            )
+                            .height(previewDp(VIDEO_TIME_PILL_HEIGHT_PX))
+                            .clip(RoundedCornerShape(50))
+                            .background(PreviewChip)
+                            .padding(horizontal = previewDp(24f))
+                            .testTag("preview_time"),
+                        contentAlignment = Alignment.CenterStart,
                     ) {
-                        drawDownloadVector(if (hasBytes) PreviewInk else PreviewMuted, VIDEO_DOWNLOAD_ICON_PX)
+                        Text(
+                            "${formatClock(positionMs)} / ${formatTotal(durationMs, item.durationLabel)}",
+                            color = PreviewInk,
+                            fontFamily = InterTight,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = VIDEO_TIME_SIZE_SP.sp,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .semantics { this[PreviewTextSizeSpKey] = VIDEO_TIME_SIZE_SP }
+                                .testTag("preview_time_text"),
+                        )
                     }
-                    Spacer(Modifier.width(previewDp(16f)))
-                    Text(
-                        "Download",
-                        color = if (hasBytes) PreviewInk else PreviewMuted,
-                        fontFamily = InterTight,
-                        fontWeight = FontWeight.Normal,
-                        fontSize = VIDEO_DOWNLOAD_TEXT_SP.sp,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .semantics { this[PreviewTextSizeSpKey] = VIDEO_DOWNLOAD_TEXT_SP }
-                            .testTag("preview_download_text"),
+
+                    // ---- FULL SCREEN: centre (980, 1916), 50 px (OVER the video) ------------------
+                    ImageHeaderIconButton(
+                        tag = "preview_fullscreen",
+                        glyphTag = "video_fullscreen_glyph",
+                        description = if (fullscreen) "Exit full screen" else "Full screen",
+                        centerX = VIDEO_FULLSCREEN_CENTRE_X_PX,
+                        centerY = fullscreenCentreLocalPx,
+                        glyphPx = VIDEO_FULLSCREEN_GLYPH_PX,
+                        onClick = { fullscreen = !fullscreen },
+                        drawGlyph = { tint, px -> drawFullscreenVector(tint, px) },
+                    )
+
+                    // ---- SEEK: track x 30..1041, centre y=2048; thumb 39 px, starts at x=44 --------
+                    VideoSheetSeek(
+                        positionMs = positionMs,
+                        durationMs = durationMs,
+                        sheetTopPx = sheetTopPx,
+                        onSeek = { seekTo(it) },
                     )
                 }
+            }
+        }
+
+        // ---- FOOTER Download: x 333..747, y 2159..2311 (NOT full width) ------------------------
+        // ROUND 22 ITEM D3: the button stays at its screen place (it does not move with the dragged
+        // sheet) and fades out when a drag starts; it fades back in when the sheet springs back.
+        val hasBytes = item.bytes != null || item.uri != null
+        Box(
+            Modifier
+                .offset(
+                    x = previewDp(VIDEO_DOWNLOAD_LEFT_PX),
+                    y = previewDp(VIDEO_DOWNLOAD_TOP_PX),
+                )
+                .size(
+                    width = previewDp(VIDEO_DOWNLOAD_WIDTH_PX),
+                    height = previewDp(VIDEO_DOWNLOAD_HEIGHT_PX),
+                )
+                .graphicsLayer { alpha = downloadAlpha.value }
+                .clip(RoundedCornerShape(50))
+                .background(if (hasBytes) Color(0xFF2A2A2A) else Color(0xFF222222))
+                .pointerInput(item.bytes, item.uri) {
+                    if (hasBytes) {
+                        detectTapGestures {
+                            if (downloadAlpha.value > 0.5f) download()
+                        }
+                    }
+                }
+                .testTag("preview_download"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Canvas(
+                    Modifier
+                        .size(previewDp(VIDEO_DOWNLOAD_ICON_PX))
+                        .testTag("preview_download_icon")
+                ) {
+                    drawDownloadVector(if (hasBytes) PreviewInk else PreviewMuted, VIDEO_DOWNLOAD_ICON_PX)
+                }
+                Spacer(Modifier.width(previewDp(16f)))
+                Text(
+                    "Download",
+                    color = if (hasBytes) PreviewInk else PreviewMuted,
+                    fontFamily = InterTight,
+                    fontWeight = FontWeight.Normal,
+                    fontSize = VIDEO_DOWNLOAD_TEXT_SP.sp,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .semantics { this[PreviewTextSizeSpKey] = VIDEO_DOWNLOAD_TEXT_SP }
+                        .testTag("preview_download_text"),
+                )
             }
         }
     }

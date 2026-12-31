@@ -91,3 +91,57 @@ CAUSE (logged before the fix):
 FIX: `GratisSheetHost` publishes `SheetRowDragState` (`dragging`, `dragHappened`) to its content.
 `sheetRowTap` drops the press visuals while the sheet is dragged and for the rest of a drag gesture,
 and ignores a click for a gesture that became a drag. A plain tap still presses, sweeps and clicks.
+
+## D. VIDEO PREVIEW
+
+### D1 — one fixed 9:16 rectangle from the first slide frame; black + spinner while loading
+
+CAUSE (logged before the fix):
+- The `VideoView` was placed in the FULL-WIDTH black area (`fillMaxSize`, 1080 x 1812) and its own
+  `onMeasure`/surface decided the video size only after the decoder prepared, so the video appeared
+  edge to edge first and then changed size; the loading state also drew the poster thumbnail over
+  the area instead of a black rectangle with the spinner.
+FIX: a fixed 9:16 frame Box (`preview_video_frame`, 1019.25 x 1812 px, 30.375 px black margins,
+centred in the video area) exists from the first composition of the sheet (first frame of the
+slide-up) and in the playing state; the player, the spinner, the error line, the light overlay and
+the play button all live inside it. The loading poster overlay is removed: loading shows the black
+frame with the spinner inside it. No size jump.
+
+### D2 — drag on header or video moves the whole sheet; video keeps playing; short springs back; long/fast closes
+
+CAUSE (logged before the fix):
+- The video sheet had no drag handling at all: only the X and Back closed it, so a drag on the header
+  or the video did nothing.
+FIX: the video sheet's root has one drag detector (`awaitVerticalTouchSlopOrCancellation` + `drag`)
+that moves the whole sheet (header + video area + controls) through the same slide offset, so it is
+one layer; the player is not paused or touched; on release a flick down (>= 600 px/s) or a drag past
+half the sheet height closes (reason "DRAG"), anything else springs back to y=126 in ~130 ms. Taps
+still reach the play button, the seek bar and the other controls (they are children and consume
+their own taps/drags first).
+
+### D3 — Download stays in place and fades out on drag, back in on spring-back
+
+CAUSE (logged before the fix):
+- The Download button was a child of the moving sheet (so it slid away with it) and had no fade.
+FIX: the button is drawn at its fixed screen place (x 333..747, y 2159..2311) above the sheet and its
+alpha is animated: 1 -> 0 when a drag starts, 0 -> 1 when the sheet springs back, 0 on close. It is
+not clickable while faded.
+
+### D4 — controls fade out 3 s after playback starts; tap shows them with a light dark overlay; stay visible while paused
+
+CAUSE (logged before the fix):
+- The play/pause circle, time pill, fullscreen button and seek bar were always drawn; nothing hid
+  them after playback started and a tap on the video did nothing.
+FIX: the controls are a `controlsVisible` group with one alpha; while playing they stay for 3 s
+(frame-clock timed) and then fade out; a tap on the video shows them again (restarting the 3 s) and
+shows a 30 % black overlay over the video; while paused they stay visible and no timer runs.
+
+### D5 — X closes with a fast slide down (~150 ms)
+
+CAUSE (logged before the fix):
+- `close()` animated the slide down with `tween(200, FastOutSlowInEasing)`; the owner wants ~150 ms.
+FIX: `VIDEO_CLOSE_MS = 150` is used for the X, Back and drag-close slides.
+
+NOTE: D1-D5 are one rewrite of `VideoSheetPreview` (one function) and therefore share one commit;
+every item has its own cause above and its own test in `VideoRound22Test` (D1/D2/D3/D4) and
+`VideoPreviewRound11Test` (D5 close timing, updated to ~150 ms).
