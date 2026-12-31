@@ -473,6 +473,11 @@ internal fun GratisSheetHost(
             // gesture started by scrolling (the slop was already used to scroll), nothing is added.
             val touchSlopPx = LocalViewConfiguration.current.touchSlop
             var gestureSawScroll = false
+            // ROUND 22 ITEM A1: true when a scrollable child of this sheet has taken the current
+            // gesture (its nested scroll connection was called). The sheet's own drag detector then
+            // yields, so one gesture can never move the sheet twice (parent absolute drag + nested
+            // delta drag = ~2x).
+            var nestedOwnsGesture = false
 
             // DURING THE CLOSE both values come from closeFraction: the sheet's top is
             // sheetCloseTopAt(closeStartTop, screenH, f) and the scrim is closeStartAlpha * f. At rest
@@ -602,6 +607,7 @@ internal fun GratisSheetHost(
                 val flickDown = velocityY >= SHEET_FLICK_DOWN_VY
                 val close = !movingUp && (flickDown || endTop > halfTop)
                 gestureSawScroll = false
+                nestedOwnsGesture = false
                 scope.launch {
                     top.snapTo(endTop)
                     dragging = false
@@ -623,6 +629,7 @@ internal fun GratisSheetHost(
             val nestedConnection = object : NestedScrollConnection {
                 override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                     if (closing || dismissed) return Offset.Zero
+                    nestedOwnsGesture = true
                     if (available.y < 0f) gestureSawScroll = true
                     // Dragging BACK UP while the sheet is pulled down lifts the sheet first.
                     if (available.y < 0f && dragging && dragTop > restDetent) {
@@ -635,6 +642,7 @@ internal fun GratisSheetHost(
 
                 override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                     if (closing || dismissed) return Offset.Zero
+                    nestedOwnsGesture = true
                     // The content is at its top (it could not consume) and the finger pulls DOWN: the
                     // WHOLE sheet follows the finger 1:1.
                     if (available.y > 0f) {
@@ -763,12 +771,16 @@ internal fun GratisSheetHost(
                         val tracker = VelocityTracker()
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
+                            nestedOwnsGesture = false
                             tracker.resetTracking()
                             tracker.addPosition(down.uptimeMillis, down.position)
                             val slop = awaitVerticalTouchSlopOrCancellation(down.id) { change, _ ->
                                 change.consume()
                             }
                             if (slop == null) return@awaitEachGesture
+                            // ROUND 22 ITEM A1: a scrollable child already took this gesture (its
+                            // nested scroll connection ran first); the sheet must not also drag.
+                            if (nestedOwnsGesture) return@awaitEachGesture
                             tracker.addPosition(slop.uptimeMillis, slop.position)
                             beginDragIfNeeded()
                             dragTo(dragStartTop + (slop.position.y - down.position.y))

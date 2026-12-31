@@ -1517,13 +1517,12 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
         pageKey = item.id,
         onBack = { false },
         onDismiss = onDismiss,
-        heightFollowsTop = true,
         // ROUND 17 ITEM 3: in the activity window (not a Dialog) so the sheet covers to the bottom of
         // the screen and the chat's bottom bar can never show under it.
         inWindow = true,
-        // ROUND 21 ITEM 4: the markdown is measured once at the FINAL sheet height before the slide
-        // starts, so the first visible frame is laid out and the rising sheet only reveals it.
-        layoutAtFullHeight = true,
+        // ROUND 22 ITEM A1: ONE rigid layer. The sheet is the fixed FILE_SHEET_H_PX tall box translated
+        // by ONE layout offset (no heightFollowsTop, no layoutAtFullHeight wrapper): the grey page, the
+        // header and the markdown are the same pixels on every frame of the drag and the spring back.
     ) { controller ->
         Box(Modifier.fillMaxSize()) {
             // ---- header: X left, name centred on 2 lines, toggle + copy at right ----
