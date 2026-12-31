@@ -129,6 +129,7 @@ import androidx.core.content.FileProvider
 import com.gratis.app.ui.theme.InterTight
 import java.io.File
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -807,6 +808,10 @@ private fun VideoSheetPreview(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val slide = remember { Animatable(1f) } // 1 = fully below the screen, 0 = at y=126
+    // ROUND 22 ITEM D2: the live drag distance in px. A pointer-input gesture runs in a RESTRICTED
+    // suspension scope, so it may not call Animatable.snapTo; it writes this plain state instead and the
+    // sheet offset is slide * height + dragPx. A release hands the distance to an Animatable animation.
+    var dragPx by remember(item.id) { mutableStateOf(0f) }
     var closing by remember { mutableStateOf(false) }
     var fullscreen by remember { mutableStateOf(false) }
     // ROUND 14 (owner's test of the cause): the header, the X and the rest of the sheet are composed and
@@ -953,15 +958,14 @@ private fun VideoSheetPreview(
     // close(reason) is called ONLY from the X click, Back and a drag-close. The reason is handed to the
     // host BEFORE the slide (the host refuses any other close), and onCloseStart() lets ChatScreen hold
     // the chat still while the sheet slides down. ROUND 22 ITEM D5: the slide down is ~150 ms.
-    fun close(reason: String) {
+    fun close(reason: String, fromPx: Float = 0f) {
         if (closing) return
         closing = true
         onCloseReason(reason)
         onCloseStart()
         scope.launch {
-            downloadAlpha.animateTo(0f, tween(120, easing = LinearEasing))
-        }
-        scope.launch {
+            if (fromPx > 0f) slide.snapTo((fromPx / sheetHeightPx).coerceIn(0f, 1f))
+            launch { downloadAlpha.animateTo(0f, tween(120, easing = LinearEasing)) }
             slide.animateTo(1f, tween(VIDEO_CLOSE_MS, easing = FastOutSlowInEasing))
             onDismiss()
         }
@@ -985,6 +989,10 @@ private fun VideoSheetPreview(
                 launch { FrameTiming.trace("sheet_open", 1500) }
             }
             slide.animateTo(0f, sheetSlideSpec())
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            // ROUND 22 ITEM D2: a drag that starts during the open slide cancels the open animation;
+            // the sheet is then owned by the drag, so the open effect still finishes its bookkeeping.
+            if (!isActive) throw ce
         } finally {
             // A cancelled open must land the sheet at its place instead of leaving it invisible.
             if (!closing && slide.value > 0.02f) slide.snapTo(0f)
@@ -1026,29 +1034,28 @@ private fun VideoSheetPreview(
                         change.consume()
                     }
                     if (slop == null) return@awaitEachGesture
-                    val startSlide = slide.value
+                    val startPx = slide.value * sheetHeightPx
                     val startY = down.position.y
                     tracker.addPosition(slop.uptimeMillis, slop.position)
                     // D3: the Download button fades out as soon as the drag starts.
                     scope.launch { downloadAlpha.animateTo(0f, tween(120, easing = LinearEasing)) }
-                    slide.snapTo(
-                        (startSlide + (slop.position.y - startY) / sheetHeightPx).coerceIn(0f, 1f)
-                    )
+                    dragPx = (startPx + (slop.position.y - startY)).coerceIn(0f, sheetHeightPx)
                     val endedWithUp = drag(slop.id) { change ->
                         change.consume()
                         tracker.addPosition(change.uptimeMillis, change.position)
-                        slide.snapTo(
-                            (startSlide + (change.position.y - startY) / sheetHeightPx).coerceIn(0f, 1f)
-                        )
+                        dragPx = (startPx + (change.position.y - startY)).coerceIn(0f, sheetHeightPx)
                     }
                     val velocity = if (endedWithUp) tracker.calculateVelocity() else Velocity.Zero
-                    val endPx = slide.value * sheetHeightPx
+                    val endPx = dragPx
                     val closeByDrag = endedWithUp &&
                         (velocity.y >= SHEET_FLICK_DOWN_VY || endPx > sheetHeightPx / 2f)
                     if (closeByDrag) {
-                        close("DRAG")
+                        dragPx = 0f
+                        close("DRAG", endPx)
                     } else {
                         scope.launch {
+                            dragPx = 0f
+                            if (endPx > 0f) slide.snapTo((endPx / sheetHeightPx).coerceIn(0f, 1f))
                             slide.animateTo(0f, tween(SHEET_SPRING_MS, easing = FastOutSlowInEasing))
                             downloadAlpha.animateTo(1f, tween(120, easing = LinearEasing))
                         }
@@ -1063,7 +1070,7 @@ private fun VideoSheetPreview(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .height(previewDp(sheetHeightPx))
-                .offset { IntOffset(0, (slide.value * sheetHeightPx).roundToInt()) }
+                .offset { IntOffset(0, (slide.value * sheetHeightPx + dragPx).roundToInt()) }
                 .clip(
                     if (fullscreen) RoundedCornerShape(0.dp)
                     else RoundedCornerShape(
