@@ -68,3 +68,12 @@ FIX: `ImageHeaderIconButton` takes an optional `glyphPadPx`; the image header's 
 of padding (54 / 50 px canvas) and the glyph is translated 2 px in, so the FULL 50 x 50 / 46 x 46
 visible ink with its 5 px stroke is drawn, centred at (832,165) / (976,165). The video header keeps
 its 0 px canvas (locked geometry).
+
+### B3 — image preview file name: weight 400, pure white
+
+CAUSE (logged before the fix):
+- The image header name used the `InterTight` family (two entries from the same variable font file,
+  no explicit `wght` variation), so the renderer could pick the font's default instance instead of
+  the real 400 instance, and the weight was only the `Normal` enum. The colour was already white.
+FIX: the name now uses `PreviewBodyFont` (the bundled Inter Tight with `FontVariation.weight(400)`,
+the same true-400 family as the file preview body), `FontWeight(400)` and `Color.White`.

@@ -489,5 +489,17 @@ class ImagePreviewRound8Test {
             nameNode.config[PreviewNameArgbKey] == Color.White.toArgb()
         )
         near("name size must be 17.92 x 0.9 = 16.128 sp", 16.128f, nameNode.config[PreviewNameSizeSpKey], 0.01f)
+        // ROUND 22 ITEM B3: the name is drawn with the true wght-400 preview family and pure white.
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        compose.onNodeWithTag("preview_name", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val nameLayout = layouts.single()
+        assertEquals(
+            "name must use the true weight-400 preview family",
+            com.gratis.app.ui.PreviewBodyFont,
+            nameLayout.layoutInput.style.fontFamily,
+        )
+        assertEquals("name style weight 400", 400, nameLayout.layoutInput.style.fontWeight?.weight)
+        assertEquals("name style colour pure white", Color.White, nameLayout.layoutInput.style.color)
     }
 }

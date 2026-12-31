@@ -606,9 +606,11 @@ private fun ImagePreview(
             ) {
                 Text(
                     item.name,
+                    // ROUND 22 ITEM B3 (owner, 2026-12-31): weight 400 and pure white. The preview body
+                    // family selects the bundled font's REAL wght 400 instance (no synthetic face).
                     color = Color.White,
-                    fontFamily = InterTight,
-                    fontWeight = FontWeight.Normal,
+                    fontFamily = PreviewBodyFont,
+                    fontWeight = FontWeight(400),
                     fontSize = IMAGE_PREVIEW_NAME_SIZE_SP.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
