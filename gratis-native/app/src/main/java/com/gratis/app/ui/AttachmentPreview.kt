@@ -94,6 +94,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
@@ -628,6 +629,9 @@ private fun ImagePreview(
                 centerX = 832f,
                 centerY = 165f,
                 glyphPx = 50f,
+                // ROUND 22 ITEM B2: 2 px canvas padding keeps the whole 5 px stroke of the 50 px
+                // visible pencil (no clipped antialias at the canvas edge).
+                glyphPadPx = 2f,
                 enabled = !hidden,
                 onClick = { showComingSoon = true },
                 drawGlyph = { tint, px -> drawPencilVector(tint, px) },
@@ -640,6 +644,9 @@ private fun ImagePreview(
                 centerX = 976f,
                 centerY = 165f,
                 glyphPx = 46f,
+                // ROUND 22 ITEM B2: 2 px canvas padding keeps the whole 5 px stroke of the 46 px
+                // visible X (no clipped antialias at the canvas edge).
+                glyphPadPx = 2f,
                 enabled = !hidden,
                 onClick = { close() },
                 drawGlyph = { tint, px -> drawXVector(tint, px) },
@@ -1894,6 +1901,12 @@ private fun ImageHeaderIconButton(
     onClick: () -> Unit,
     // ROUND 10 ITEM 3: hidden buttons take no taps (the chrome fade disables them as soon as it starts).
     enabled: Boolean = true,
+    // ROUND 22 ITEM B2 (owner, 2026-12-31): extra canvas padding (px) on every side. The glyph's 5 px
+    // stroke touches all four edges of its visible box, so the 50/46 px canvas clipped half of the
+    // antialiased edge and the visible ink measured slightly under 50/46. With 2 px of padding the
+    // full visible ink is 50 x 50 (pencil) / 46 x 46 (X) with its 5 px stroke intact, and the glyph
+    // node (the padded canvas) stays centred on the same point. 0 = the old edge-to-edge canvas.
+    glyphPadPx: Float = 0f,
     drawGlyph: DrawScope.(Color, Float) -> Unit,
 ) {
     Box(
@@ -1905,10 +1918,12 @@ private fun ImageHeaderIconButton(
             .testTag(tag),
         contentAlignment = Alignment.Center,
     ) {
-        // The vector ink is scaled to the glyph box edge to edge; clip so its antialias fringe cannot
-        // paint a 1 px haze outside the 50/46 px visible box (caught by the round-8 full-window scan).
-        Canvas(Modifier.size(previewDp(glyphPx)).clipToBounds().testTag(glyphTag)) {
-            drawGlyph(Color.White, glyphPx)
+        Canvas(Modifier.size(previewDp(glyphPx + glyphPadPx * 2f)).testTag(glyphTag)) {
+            if (glyphPadPx > 0f) {
+                translate(left = glyphPadPx, top = glyphPadPx) { drawGlyph(Color.White, glyphPx) }
+            } else {
+                drawGlyph(Color.White, glyphPx)
+            }
         }
     }
 }

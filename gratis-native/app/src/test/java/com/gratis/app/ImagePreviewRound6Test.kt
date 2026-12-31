@@ -159,8 +159,10 @@ class ImagePreviewRound6Test {
         near("pencil touch centre x", 832f, pencil.center.x, 1f)
         near("pencil touch centre y", 165f, pencil.center.y, 1f)
         val pencilGlyph = bounds("preview_edit_glyph")
-        near("pencil glyph width", 50f, pencilGlyph.width, 1f)
-        near("pencil glyph height", 50f, pencilGlyph.height, 1f)
+        // ROUND 22 ITEM B2: the glyph canvas carries 2 px of padding on each side (54 px) so the
+        // 50 px visible ink with its 5 px stroke is not clipped; the ink stays 50 x 50 centred here.
+        near("pencil glyph width (50 ink + 2 px pad each side)", 54f, pencilGlyph.width, 1f)
+        near("pencil glyph height (50 ink + 2 px pad each side)", 54f, pencilGlyph.height, 1f)
         near("pencil glyph centre x", 832f, pencilGlyph.center.x, 1f)
         near("pencil glyph centre y", 165f, pencilGlyph.center.y, 1f)
 
@@ -173,8 +175,9 @@ class ImagePreviewRound6Test {
         near("X touch centre x", 976f, close.center.x, 1f)
         near("X touch centre y", 165f, close.center.y, 1f)
         val xGlyph = bounds("preview_close_glyph")
-        near("X glyph width", 46f, xGlyph.width, 1f)
-        near("X glyph height", 46f, xGlyph.height, 1f)
+        // ROUND 22 ITEM B2: 46 px visible ink + 2 px pad each side = 50 px glyph canvas.
+        near("X glyph width (46 ink + 2 px pad each side)", 50f, xGlyph.width, 1f)
+        near("X glyph height (46 ink + 2 px pad each side)", 50f, xGlyph.height, 1f)
         near("X glyph centre x", 976f, xGlyph.center.x, 1f)
         near("X glyph centre y", 165f, xGlyph.center.y, 1f)
 

@@ -57,3 +57,14 @@ CAUSE (logged before the fix):
 FIX: while an image preview is open the navigation bar is painted opaque BLACK
 (`SystemBarStyle.dark(Color.BLACK)` + `window.navigationBarColor = Color.BLACK`); the normal colour
 is restored by the existing non-preview branch when the preview closes.
+
+### B2 — image header icons: pencil 50 px at (832,165), X 46 px at (976,165), 5 px stroke
+
+CAUSE (logged before the fix):
+- Both vectors were already scaled to 50 / 46 px of ink with a 5 px stroke, but the glyph Canvas was
+  exactly the ink box and had `clipToBounds()`: the 5 px stroke touches all four edges, so the outer
+  half of its antialiased edge was clipped and the visible ink measured slightly under 50 / 46 px.
+FIX: `ImageHeaderIconButton` takes an optional `glyphPadPx`; the image header's pencil and X use 2 px
+of padding (54 / 50 px canvas) and the glyph is translated 2 px in, so the FULL 50 x 50 / 46 x 46
+visible ink with its 5 px stroke is drawn, centred at (832,165) / (976,165). The video header keeps
+its 0 px canvas (locked geometry).
