@@ -218,15 +218,23 @@ class FilePreviewRound18Test {
         // The full name WITH its extension is the text of the header name node.
         compose.onNodeWithText("a-very-long-markdown-file-name-with-extension.md", useUnmergedTree = true).assertExists()
         val name = boundsPx("preview_name")
-        // Centred between the X (105) and the </> icon (843): the box is 180..800 -> centre 490.
-        assertEquals("name centre x", 490f, name.center.x, 3f)
-        // ROUND 19 ITEM 4: the title moved 25 px down: box 210..310 on the 1080x2400 screen -> centre 260.
-        assertEquals("name centre y 260 (the title is 25 px lower)", 260f, name.center.y, 4f)
-        // Pixels: the first line's ink top is ~219 (it was 194 before the move).
+        // ROUND 22 ITEM A2: the title box is 164..784 -> centre 474 (was 490).
+        assertEquals("name centre x 474", 474f, name.center.x, 3f)
+        // ROUND 22 ITEM A2: the two-line block is centred on the X icon (y=235): box 169..301 -> centre 235.
+        assertEquals("name centre y 235 (centred on the X icon)", 235f, name.center.y, 4f)
+        // Pixels: line height 24 sp = 66 px, so the first line's ink top is ~186 (it was ~219).
         val shot = capture()
         val inkTop = inkTopIn(shot, name)
-        println("ROUND19 title ink top = $inkTop (was ~194, want ~219)")
-        assertTrue("the title's ink top is ~25 px lower (~219; was $inkTop)", inkTop in 212..226)
+        println("ROUND22 title ink top = $inkTop (was ~219, want ~186)")
+        assertTrue("the title's ink top is ~28 px higher (~186; was $inkTop)", inkTop in 178..200)
+        // ROUND 22 ITEM A2: weight 400 and line height 24 sp (66 px pitch between the two lines).
+        assertEquals("title weight 400", 400, layoutOf("preview_name").layoutInput.style.fontWeight?.weight)
+        assertEquals("title line height 24 sp", 24f, layoutOf("preview_name").layoutInput.style.lineHeight.value, 0.01f)
+        val titleLayout = layoutOf("preview_name")
+        assertEquals(
+            "title line pitch 66 px (24 sp)",
+            66f, titleLayout.getLineTop(1) - titleLayout.getLineTop(0), 3f,
+        )
         val layout = layoutOf("preview_name")
         assertTrue("the long name takes two lines (was ${layout.lineCount})", layout.lineCount == 2)
         assertTrue("the name must NOT be ellipsized (no '...')", !layout.isLineEllipsized(layout.lineCount - 1))

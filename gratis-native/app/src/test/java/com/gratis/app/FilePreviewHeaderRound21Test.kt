@@ -101,15 +101,17 @@ class FilePreviewHeaderRound21Test {
         val step = layout.getLineTop(1) - layout.getLineTop(0)
 
         assertEquals("the long title takes 2 lines", 2, layout.lineCount)
-        assertTrue("line height is about 55 px (was $step)", step in 50f..60f)
+        // ROUND 22 ITEM A2: line height is 24 sp = 66 px per line (was 20 sp = 55 px).
+        assertTrue("line height is about 66 px (was $step)", step in 62f..70f)
         // The second line is COMPLETELY inside the measured text height (not cut): its bottom is at or
         // before size.height, and the text node is at least two full lines tall.
         assertTrue(
             "the second line must fit inside the title's measured height (line2Bottom=${layout.getLineBottom(1)}, height=${layout.size.height})",
             layout.getLineBottom(1) <= layout.size.height + 0.5f,
         )
-        assertTrue("the title node must be at least 2 x 55 px (was ${name.height})", name.height >= 2f * step - 3f)
-        assertTrue("the title node must fit without clipping (was ${name.height})", name.height <= 116f + 2f)
+        assertTrue("the title node must be at least 2 x 66 px (was ${name.height})", name.height >= 2f * step - 3f)
+        // ROUND 22 ITEM A2: the title block is 132 px tall (2 x 66 px lines).
+        assertTrue("the title node must fit without clipping (was ${name.height})", name.height <= 132f + 2f)
 
         // The header is 210 px tall (sheet top 132 -> header bottom 342); the markdown body starts below it.
         assertEquals("header bottom is sheet top 132 + 210", 342f, header.bottom, 2f)

@@ -22,3 +22,14 @@ FIX: the file sheet uses the fixed-height sheet box translated by ONE offset (no
 `heightFollowsTop`, no `layoutAtFullHeight` wrapper), and the sheet pointerInput yields the
 gesture whenever the nested scroll connection owns it (`nestedOwnsGesture`), so scrollable
 content scrolls first and the sheet moves only when the content is at its top.
+
+### A2 — header title: weight 400, line height 24 sp, centred on the X icon at x=474
+
+CAUSE (logged before the fix):
+- The title style used `lineHeight = 20.sp` (55 px per line) instead of the owner's 24 sp (66 px), the
+  title box was 116 px tall starting at sheet y=70 (screen 202..318, centre y=260) instead of a
+  132 px two-line block centred on the X icon's centre line (sheet y=103, screen 235), and the box
+  was 180..800 (centre 490) instead of 164..784 (centre 474). The weight was already `Normal`; it is
+  now written explicitly as `FontWeight(400)` with the real-wght-400 preview family.
+FIX: `FILE_TITLE_LEFT_PX = 164`, `FILE_TITLE_RIGHT_PX = 784`, block height 132 px, block top
+`FILE_HEADER_CENTRE_PX - 66`, `lineHeight = 24.sp`, `fontWeight = FontWeight(400)`.

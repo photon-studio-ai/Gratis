@@ -1466,8 +1466,16 @@ private const val FILE_HEADER_H_PX = 210f
 // that one centre line; the file name is centred between the X and the code icon.
 private const val FILE_HEADER_CENTRE_PX = 103f
 private const val FILE_X_INK_PX = 45f
-private const val FILE_TITLE_LEFT_PX = 180f
-private const val FILE_TITLE_RIGHT_PX = 800f
+// ROUND 22 ITEM A2 (owner, 2026-12-31): the two-line title block is centred horizontally on x=474
+// (was 490): the box is 164..784, 620 px wide.
+private const val FILE_TITLE_LEFT_PX = 164f
+private const val FILE_TITLE_RIGHT_PX = 784f
+// ROUND 22 ITEM A2: 24 sp line height = 66 px per line (was 20 sp = 55 px). Two lines are 132 px tall
+// and the block is vertically centred on the X icon's centre line (FILE_HEADER_CENTRE_PX), so its top
+// is 103 - 66 = 37 below the sheet top (was 70): the first line sits ~28 px higher than before.
+private const val FILE_TITLE_LINE_HEIGHT_SP = 24f
+private const val FILE_TITLE_BLOCK_H_PX = 132f
+private const val FILE_TITLE_BLOCK_TOP_PX = FILE_HEADER_CENTRE_PX - FILE_TITLE_BLOCK_H_PX / 2f
 private const val FILE_CODE_CENTRE_X_PX = 843f
 private const val FILE_CODE_INK_W_PX = 53f
 private const val FILE_CODE_INK_H_PX = 38f
@@ -1553,15 +1561,14 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
                     }
                 }
                 // File name centred in the space between the X and the right controls, on two lines.
-                // ROUND 19 ITEM 4 (owner, 2026-12-29): "Title top about 25px lower." The title box sat
-                // at screen y=185..285 (ink top 194); it now sits at 210..310 (ink top ~219). The X,
-                // </> and copy icons keep their centre line at y=235.
+                // ROUND 22 ITEM A2 (owner, 2026-12-31): the two-line block is vertically centred on the
+                // X icon (screen y=235, sheet y=103) and its line height is 24 sp (66 px), so the first
+                // line is ~28 px higher than before (ink top ~186) and the block is 132 px tall.
                 Box(
                     Modifier
-                        .offset(x = sheetDp(FILE_TITLE_LEFT_PX), y = sheetDp(FILE_HEADER_CENTRE_PX - 58f + 25f))
+                        .offset(x = sheetDp(FILE_TITLE_LEFT_PX), y = sheetDp(FILE_TITLE_BLOCK_TOP_PX))
                         .width(sheetDp(FILE_TITLE_RIGHT_PX - FILE_TITLE_LEFT_PX))
-                        // ROUND 21 ITEM 5: 116 px fits both 55 px lines of the title without clipping.
-                        .height(sheetDp(116f)),
+                        .height(sheetDp(FILE_TITLE_BLOCK_H_PX)),
                     contentAlignment = Alignment.Center,
                 ) {
                     // ROUND 18 ITEM 3: the FULL file name WITH its extension, centred, on two lines,
@@ -1572,12 +1579,13 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
                         // Copy bodyLarge so the tracking is explicit (the sheet is drawn in the activity
                         // window, where the app inherits the Scaffold's tracking). At 0.40 sp the probe
                         // "Gratis-handoff-context-s" renders 551.7 px (ink 546.3) - within 6 px of 548.
+                        // ROUND 22 ITEM A2: weight 400 and line height 24 sp (66 px per line).
                         style = MaterialTheme.typography.bodyLarge.copy(
                             color = PreviewInk,
                             fontFamily = PreviewBodyFont,
-                            fontWeight = FontWeight.Normal,
+                            fontWeight = FontWeight(400),
                             fontSize = 17.82.sp,
-                            lineHeight = 20.sp,
+                            lineHeight = FILE_TITLE_LINE_HEIGHT_SP.sp,
                             letterSpacing = 0.4.sp,
                         ),
                         maxLines = 2,
