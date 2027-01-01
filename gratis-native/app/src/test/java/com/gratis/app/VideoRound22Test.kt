@@ -175,7 +175,7 @@ class VideoRound22Test {
         println("D2 header drag: sheet top $draggedTop (rest $restTop)")
         assertTrue("the header drag moves the sheet down (top $draggedTop)", draggedTop in restTop + 200f..restTop + 280f)
         assertEquals("the header moves with the sheet", draggedTop, bounds("preview_video_header").top, 2f)
-        assertEquals("the video area moves with the sheet", draggedTop, bounds("preview_video_area").top, 2f)
+        assertEquals("the video area moves with the sheet", draggedTop + areaOffset, bounds("preview_video_area").top, 2f)
         assertEquals("the header keeps its offset from the sheet top", headerOffset, bounds("preview_video_header").top - draggedTop, 1f)
         assertEquals("the video area keeps its offset from the sheet top", areaOffset, bounds("preview_video_area").top - draggedTop, 1f)
         assertTrue("the video keeps playing during the drag", playing())
@@ -199,7 +199,7 @@ class VideoRound22Test {
         val videoDragTop = bounds("preview_video_page").top
         println("D2 video drag: sheet top $videoDragTop (rest $restTop)")
         assertTrue("the video drag moves the sheet down (top $videoDragTop)", videoDragTop in restTop + 200f..restTop + 280f)
-        assertEquals("the video area moves with the sheet (video drag)", videoDragTop, bounds("preview_video_area").top, 2f)
+        assertEquals("the video area moves with the sheet (video drag)", videoDragTop + areaOffset, bounds("preview_video_area").top, 2f)
         assertTrue("the video keeps playing during the video drag", playing())
         compose.onNodeWithTag("preview_video_frame", useUnmergedTree = true).performTouchInput { up() }
         compose.waitForIdle()

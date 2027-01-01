@@ -41,13 +41,13 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitDragOrCancellation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -103,6 +103,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -873,6 +874,11 @@ private fun VideoSheetPreview(
 
     // ---- ROUND 22 ITEM D3: the Download button stays at its screen place and fades ----
     val downloadAlpha = remember(item.id) { Animatable(1f) }
+    // ROUND 22 DRAG FIX (CI 52949333999): true from the moment a drag owns the sheet until its
+    // spring-back has finished. While dragOwned the button keeps its resting screen place (y=2159)
+    // exactly as the owner asked ("stays in place"); otherwise it travels with the sheet's open /
+    // close slide, so it never floats over the chat before the sheet arrives.
+    var dragOwned by remember(item.id) { mutableStateOf(false) }
 
     DisposableEffect(item.id) {
         onDispose {
@@ -1016,6 +1022,9 @@ private fun VideoSheetPreview(
     val timeCentreLocalPx = VIDEO_TIME_CENTRE_Y_PX - sheetTopPx
     val fullscreenCentreLocalPx = VIDEO_FULLSCREEN_CENTRE_Y_PX - sheetTopPx
 
+    // ROUND 22 ITEM D2: the drag detector lives on this root Box, which never moves; the sheet below
+    // is translated by the slide offset + dragPx, so `position.y - down.y` is always the finger's real
+    // travel (the header and the video area both report it to the same detector).
     Box(
         Modifier
             .fillMaxSize()
@@ -1029,20 +1038,30 @@ private fun VideoSheetPreview(
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     tracker.resetTracking()
-                    tracker.addPosition(down.uptimeMillis, down.position)
+                    tracker.addPointerInputChange(down)
                     val slop = awaitVerticalTouchSlopOrCancellation(down.id) { change, _ ->
                         change.consume()
                     }
                     if (slop == null) return@awaitEachGesture
                     val startPx = slide.value * sheetHeightPx
                     val startY = down.position.y
-                    tracker.addPosition(slop.uptimeMillis, slop.position)
+                    tracker.addPointerInputChange(slop)
                     // D3: the Download button fades out as soon as the drag starts.
+                    dragOwned = true
                     scope.launch { downloadAlpha.animateTo(0f, tween(120, easing = LinearEasing)) }
                     dragPx = (startPx + (slop.position.y - startY)).coerceIn(0f, sheetHeightPx)
-                    val endedWithUp = drag(slop.id) { change ->
+                    // ROUND 22 DRAG FIX (CI 52949333999): track the UP change too, so a finger that
+                    // drags and then HOLDS still before lifting is a spring-back, not a flick. The
+                    // per-move positions alone made every held drag look like a fast swipe.
+                    var endedWithUp = false
+                    while (true) {
+                        val change = awaitDragOrCancellation(slop.id) ?: break
+                        tracker.addPointerInputChange(change)
+                        if (!change.pressed) {
+                            endedWithUp = true
+                            break
+                        }
                         change.consume()
-                        tracker.addPosition(change.uptimeMillis, change.position)
                         dragPx = (startPx + (change.position.y - startY)).coerceIn(0f, sheetHeightPx)
                     }
                     val velocity = if (endedWithUp) tracker.calculateVelocity() else Velocity.Zero
@@ -1058,6 +1077,7 @@ private fun VideoSheetPreview(
                             if (endPx > 0f) slide.snapTo((endPx / sheetHeightPx).coerceIn(0f, 1f))
                             slide.animateTo(0f, tween(SHEET_SPRING_MS, easing = FastOutSlowInEasing))
                             downloadAlpha.animateTo(1f, tween(120, easing = LinearEasing))
+                            dragOwned = false
                         }
                     }
                 }
@@ -1314,52 +1334,66 @@ private fun VideoSheetPreview(
         }
 
         // ---- FOOTER Download: x 333..747, y 2159..2311 (NOT full width) ------------------------
-        // ROUND 22 ITEM D3: the button stays at its screen place (it does not move with the dragged
-        // sheet) and fades out when a drag starts; it fades back in when the sheet springs back.
+        // ROUND 22 ITEM D3: the button stays at its screen place during a DRAG (it does not move with
+        // the dragged sheet) and fades out when a drag starts; it fades back in when the sheet springs
+        // back. ROUND 22 DRAG FIX (CI 52949333999): during the OPEN and CLOSE slide it travels with
+        // the sheet (offset by the slide only, never by the drag) — otherwise it floated at its final
+        // screen place over the chat before the sheet had arrived and the moving sheet was no longer
+        // solid #181818 at (540, sheetTop + 50).
         val hasBytes = item.bytes != null || item.uri != null
         Box(
             Modifier
-                .offset(
-                    x = previewDp(VIDEO_DOWNLOAD_LEFT_PX),
-                    y = previewDp(VIDEO_DOWNLOAD_TOP_PX),
-                )
-                .size(
-                    width = previewDp(VIDEO_DOWNLOAD_WIDTH_PX),
-                    height = previewDp(VIDEO_DOWNLOAD_HEIGHT_PX),
-                )
-                .graphicsLayer { alpha = downloadAlpha.value }
-                .clip(RoundedCornerShape(50))
-                .background(if (hasBytes) Color(0xFF2A2A2A) else Color(0xFF222222))
-                .pointerInput(item.bytes, item.uri) {
-                    if (hasBytes) {
-                        detectTapGestures {
-                            if (downloadAlpha.value > 0.5f) download()
+                .fillMaxSize()
+                .offset {
+                    // Travel with the open/close slide; stay put while a drag (or its spring-back) owns
+                    // the sheet, so the button never jumps when the finger lifts.
+                    IntOffset(0, (if (dragOwned) 0f else slide.value * sheetHeightPx).roundToInt())
+                }
+        ) {
+            Box(
+                Modifier
+                    .offset(
+                        x = previewDp(VIDEO_DOWNLOAD_LEFT_PX),
+                        y = previewDp(VIDEO_DOWNLOAD_TOP_PX),
+                    )
+                    .size(
+                        width = previewDp(VIDEO_DOWNLOAD_WIDTH_PX),
+                        height = previewDp(VIDEO_DOWNLOAD_HEIGHT_PX),
+                    )
+                    .graphicsLayer { alpha = downloadAlpha.value }
+                    .clip(RoundedCornerShape(50))
+                    .background(if (hasBytes) Color(0xFF2A2A2A) else Color(0xFF222222))
+                    .pointerInput(item.bytes, item.uri) {
+                        if (hasBytes) {
+                            detectTapGestures {
+                                if (downloadAlpha.value > 0.5f) download()
+                            }
                         }
                     }
+                    .testTag("preview_download"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Canvas(
+                        Modifier
+                            .size(previewDp(VIDEO_DOWNLOAD_ICON_PX))
+                            .testTag("preview_download_icon")
+                    ) {
+                        drawDownloadVector(if (hasBytes) PreviewInk else PreviewMuted, VIDEO_DOWNLOAD_ICON_PX)
+                    }
+                    Spacer(Modifier.width(previewDp(16f)))
+                    Text(
+                        "Download",
+                        color = if (hasBytes) PreviewInk else PreviewMuted,
+                        fontFamily = InterTight,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = VIDEO_DOWNLOAD_TEXT_SP.sp,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .semantics { this[PreviewTextSizeSpKey] = VIDEO_DOWNLOAD_TEXT_SP }
+                            .testTag("preview_download_text"),
+                    )
                 }
-                .testTag("preview_download"),
-            contentAlignment = Alignment.Center,
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Canvas(
-                    Modifier
-                        .size(previewDp(VIDEO_DOWNLOAD_ICON_PX))
-                        .testTag("preview_download_icon")
-                ) {
-                    drawDownloadVector(if (hasBytes) PreviewInk else PreviewMuted, VIDEO_DOWNLOAD_ICON_PX)
-                }
-                Spacer(Modifier.width(previewDp(16f)))
-                Text(
-                    "Download",
-                    color = if (hasBytes) PreviewInk else PreviewMuted,
-                    fontFamily = InterTight,
-                    fontWeight = FontWeight.Normal,
-                    fontSize = VIDEO_DOWNLOAD_TEXT_SP.sp,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .semantics { this[PreviewTextSizeSpKey] = VIDEO_DOWNLOAD_TEXT_SP }
-                        .testTag("preview_download_text"),
-                )
             }
         }
     }
