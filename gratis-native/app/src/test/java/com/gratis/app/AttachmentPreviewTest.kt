@@ -287,9 +287,10 @@ class AttachmentPreviewTest {
         compose.waitForIdle()
         compose.onNodeWithTag("preview_file_content", useUnmergedTree = true).assertExists()
         compose.onNodeWithText("hello from notes", useUnmergedTree = true).assertExists()
-        // ROUND 18 ITEM 3: the name is centred in the space between the X and the </> icon.
+        // ROUND 22 ITEM A2 (owner, 2026-12-31): the two-line title block is centred on x=474 (was
+        // 490): box 164..784, 620 px wide.
         val name = boundsPx("preview_name")
-        assertNear("file name centre x", (180f + 800f) / 2f, name.center.x, 3f)
+        assertNear("file name centre x", 474f, name.center.x, 3f)
         // The code toggle is the </> icon with its centre at (843, 235) and the copy at (980, 235).
         assertNear("</> icon centre x", 843f, boundsPx("preview_code_toggle").center.x, 2f)
         assertNear("</> icon centre y", 235f, boundsPx("preview_code_toggle").center.y, 2f)

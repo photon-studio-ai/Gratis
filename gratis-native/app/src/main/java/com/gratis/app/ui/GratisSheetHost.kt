@@ -47,10 +47,10 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.gestures.awaitDragOrCancellation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
-import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -93,6 +93,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
@@ -744,52 +745,21 @@ internal fun GratisSheetHost(
                 onDismissNow = { dismissNow() }
             )
 
-            // Scrim first (behind), full-screen, tapping it closes. It is a sibling behind the sheet, so
-            // a tap inside the sheet never reaches it.
+            // ROUND 22 DRAG FIX (CI 52949333999): THE DRAG DETECTOR SITS ON A STATIONARY WRAPPER.
+            //
+            // A pointerInput receives positions LOCAL to its own node. The sheet box moves down with
+            // the finger while it is dragged, so a detector mounted on the sheet box saw a local delta
+            // that shrank by the distance the sheet had already moved (and became 0 as soon as one
+            // frame ran mid-gesture — the row press animation runs frames). The sheet then stopped
+            // following the finger after its first move (the add-sheet drag moved 120 px of 240).
+            // The wrapper fills the screen and never moves, so `position.y - down.position.y` is always
+            // the finger's real travel from touch-down, touch slop included: 1:1 with the sheet.
+            // Children still receive the event first in the Main pass: a scrollable body consumes the
+            // slop and the wrapper yields to it (the nested scroll connection moves the sheet), and a
+            // clickable row is cancelled when the wrapper consumes the drag.
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = currentAlpha))
-                    .semantics { this[SheetScrimAlphaKey] = currentAlpha }
-                    .clickable(
-                        interactionSource = scrimInteraction,
-                        indication = null,
-                        onClick = { requestClose() }
-                    )
-                    .testTag(scrimTag)
-            )
-
-            // The sheet: bottom-anchored, translated by a layout offset (round-trip visible to
-            // boundsInRoot), clipped to its 100 px top corners and painted #181818.
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .then(
-                        if (heightFollowsTop) {
-                            // 1 px minimum: a zero-size node has no bounds, so the last close frame must
-                            // still report its top at the screen bottom (not 0).
-                            Modifier.height(sheetDp((screenH - currentTop).coerceAtLeast(1f)))
-                        } else {
-                            Modifier
-                                .offset { IntOffset(0, (currentTop - baseTop).roundToInt()) }
-                                .height(sheetDp(sheetHeightPx))
-                        }
-                    )
-                    .fillMaxWidth()
-                    .clip(
-                        RoundedCornerShape(
-                            topStart = sheetDp(SHEET_TOP_RADIUS_PX),
-                            topEnd = sheetDp(SHEET_TOP_RADIUS_PX)
-                        )
-                    )
-                    .background(SheetFill)
-                    .semantics { this[SheetFillColorKey] = SHEET_FILL_ARGB }
-                    // ROUND 18 ITEM 1: scrollable content hands its leftover drag to the sheet.
-                    .nestedScroll(nestedConnection)
-                    // ROUND 18 ITEM 1: the sheet's own drag (header, gaps, non-scrollable content):
-                    // follows the finger 1:1 from the touch-down point (touch slop included), tracks the
-                    // velocity and applies the release rules (moving up springs back, flick down or a
-                    // slow release below half closes).
                     .pointerInput(dragEnabled, closing, dismissed, pageKey, screenH, sheetHeightPx) {
                         if (!dragEnabled || closing || dismissed) return@pointerInput
                         val tracker = VelocityTracker()
@@ -800,7 +770,7 @@ internal fun GratisSheetHost(
                             // this gesture becomes a drag.
                             if (!dragging) rowDragState.dragHappened = false
                             tracker.resetTracking()
-                            tracker.addPosition(down.uptimeMillis, down.position)
+                            tracker.addPointerInputChange(down)
                             val slop = awaitVerticalTouchSlopOrCancellation(down.id) { change, _ ->
                                 change.consume()
                             }
@@ -808,40 +778,104 @@ internal fun GratisSheetHost(
                             // ROUND 22 ITEM A1: a scrollable child already took this gesture (its
                             // nested scroll connection ran first); the sheet must not also drag.
                             if (nestedOwnsGesture) return@awaitEachGesture
-                            tracker.addPosition(slop.uptimeMillis, slop.position)
+                            tracker.addPointerInputChange(slop)
                             beginDragIfNeeded()
                             dragTo(dragStartTop + (slop.position.y - down.position.y))
-                            val endedWithUp = drag(slop.id) { change ->
+                            // ROUND 22 DRAG FIX (CI 52949333999): track the UP change as well. A finger
+                            // that drags and then HOLDS still before lifting is not a flick; without
+                            // the up sample the tracker only saw the fast moves and closed the sheet on
+                            // a short held drag (the file sheet "sprang back" to y=2400). The up sample
+                            // resets the tracker when it arrives more than 40 ms after the last move.
+                            var endedWithUp = false
+                            while (true) {
+                                val change = awaitDragOrCancellation(slop.id) ?: break
+                                tracker.addPointerInputChange(change)
+                                if (!change.pressed) {
+                                    endedWithUp = true
+                                    break
+                                }
                                 change.consume()
-                                tracker.addPosition(change.uptimeMillis, change.position)
                                 dragTo(dragStartTop + (change.position.y - down.position.y))
                             }
                             if (endedWithUp) {
-                                val v = tracker.calculateVelocity()
-                                finishDrag(v.y)
+                                finishDrag(tracker.calculateVelocity().y)
                             } else {
                                 finishDrag(0f)
                             }
                         }
                     }
-                    .testTag(sheetTag)
             ) {
-                // ROUND 18 ITEM 1: NO Android stretch effect on the content - overscroll is disabled for
-                // every scrollable inside a sheet (the sheet itself is what moves when pulled at the top).
-                CompositionLocalProvider(
-                    LocalOverscrollConfiguration provides null,
-                    LocalSheetRowDragState provides rowDragState,
+                // Scrim first (behind), full-screen, tapping it closes. It is a sibling behind the sheet,
+                // so a tap inside the sheet never reaches it.
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = currentAlpha))
+                        .semantics { this[SheetScrimAlphaKey] = currentAlpha }
+                        .clickable(
+                            interactionSource = scrimInteraction,
+                            indication = null,
+                            onClick = { requestClose() }
+                        )
+                        .testTag(scrimTag)
+                )
+
+                // The sheet: bottom-anchored, translated by a layout offset (round-trip visible to
+                // boundsInRoot), clipped to its 100 px top corners and painted #181818.
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .then(
+                            if (heightFollowsTop) {
+                                // 1 px minimum: a zero-size node has no bounds, so the last close frame
+                                // must still report its top at the screen bottom (not 0).
+                                Modifier.height(sheetDp((screenH - currentTop).coerceAtLeast(1f)))
+                            } else {
+                                Modifier
+                                    .offset { IntOffset(0, (currentTop - baseTop).roundToInt()) }
+                                    .height(sheetDp(sheetHeightPx))
+                            }
+                        )
+                        .fillMaxWidth()
+                        .clip(
+                            RoundedCornerShape(
+                                topStart = sheetDp(SHEET_TOP_RADIUS_PX),
+                                topEnd = sheetDp(SHEET_TOP_RADIUS_PX)
+                            )
+                        )
+                        .background(SheetFill)
+                        .semantics { this[SheetFillColorKey] = SHEET_FILL_ARGB }
+                        // ROUND 18 ITEM 1: scrollable content hands its leftover drag to the sheet.
+                        .nestedScroll(nestedConnection)
+                        // ROUND 22 DRAG FIX: keep a pointer input on the sheet itself so a tap on a
+                        // non-interactive part of the sheet (title, file name, footer) is captured by
+                        // the sheet and never falls through to the scrim behind (which would close
+                        // it). It neither consumes nor drags; the drag lives on the stationary wrapper.
+                        .pointerInput(Unit) {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false)
+                            }
+                        }
+                        .testTag(sheetTag)
                 ) {
-                    if (layoutAtFullHeight) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .requiredHeight(sheetDp(screenH - restTop))
-                        ) {
+                    // ROUND 18 ITEM 1: NO Android stretch effect on the content - overscroll is disabled
+                    // for every scrollable inside a sheet (the sheet itself is what moves when pulled at
+                    // the top).
+                    CompositionLocalProvider(
+                        LocalOverscrollConfiguration provides null,
+                        LocalSheetRowDragState provides rowDragState,
+                    ) {
+                        if (layoutAtFullHeight) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .requiredHeight(sheetDp(screenH - restTop))
+                            ) {
+                                content(controller)
+                            }
+                        } else {
                             content(controller)
                         }
-                    } else {
-                        content(controller)
                     }
                 }
             }

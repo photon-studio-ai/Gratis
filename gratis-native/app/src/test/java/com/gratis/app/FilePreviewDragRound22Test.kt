@@ -22,7 +22,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import com.gratis.app.ui.AttachmentPreviewOverlay
 import com.gratis.app.ui.ComposerAttachmentKind
 import com.gratis.app.ui.PreviewAttachment
@@ -71,6 +72,10 @@ class FilePreviewDragRound22Test {
     private fun exists(tag: String): Boolean =
         compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
+    /** The scrollable body's current scroll offset in px, read from its own scroll semantics. */
+    private fun scrollY(node: SemanticsNodeInteraction): Float =
+        node.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+
     @Test
     fun theFileSheetDragMovesTheBackgroundHeaderAndTextAsOneLayer() {
         render(textFile())
@@ -108,7 +113,10 @@ class FilePreviewDragRound22Test {
             bodyOffset, bounds("preview_file_content_markdown").top - draggedSheet, 1.5f,
         )
 
-        // Release: a short drag springs back to y=132.
+        // Release: a short drag springs back to y=132. The finger HOLDs still before lifting (the
+        // sheet's release rules: a fast swipe down closes, a held short drag springs back).
+        compose.mainClock.advanceTimeBy(200)
+        compose.waitForIdle()
         compose.onNodeWithTag("preview_file_header", useUnmergedTree = true).performTouchInput { up() }
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(500)
@@ -123,32 +131,54 @@ class FilePreviewDragRound22Test {
     @Test
     fun aDragOnScrolledTextScrollsTheTextFirstAndTheSheetDoesNotMove() {
         render(textFile())
+        val page = compose.onNodeWithTag("preview_file_page", useUnmergedTree = true)
         val body = compose.onNodeWithTag("preview_file_content_markdown", useUnmergedTree = true)
-        body.performTouchInput { swipeUp() }
-        compose.waitForIdle()
-        compose.mainClock.advanceTimeBy(600)
-        compose.waitForIdle()
-        assertEquals("the sheet stayed at y=132 while the text scrolled", 132f, bounds("preview_file_page").top, 2f)
-        val blockTopAfterScroll = bounds("preview_md_block_0").top
 
-        // Drag DOWN on the scrolled text: the text scrolls back first; the sheet must not move.
+        // Scroll the text down a little with a slow upward drag on the body; the sheet stays at y=132.
         body.performTouchInput {
             down(Offset(centerX, centerY))
-            moveBy(Offset(0f, 120f))
-            moveBy(Offset(0f, 120f))
+            moveBy(Offset(0f, -150f), delayMillis = 200)
+            moveBy(Offset(0f, -150f), delayMillis = 200)
+            advanceEventTime(400)
         }
         compose.waitForIdle()
+        assertEquals("the sheet stayed at y=132 while the text scrolled", 132f, page.fetchSemanticsNode().boundsInRoot.top, 2f)
+        val scrolled = scrollY(body)
+        assertTrue("the text must be scrolled down before the drag (scroll $scrolled)", scrolled > 50f)
+
+        // Drag DOWN on the scrolled text: the text scrolls back first; the sheet must not move.
+        body.performTouchInput { moveBy(Offset(0f, 100f), delayMillis = 150) }
+        compose.waitForIdle()
+        val afterFirst = scrollY(body)
+        assertTrue(
+            "the text scrolled back down first (scroll $scrolled -> $afterFirst)",
+            afterFirst < scrolled - 20f,
+        )
         assertEquals(
             "the sheet must NOT move while the text can still scroll back",
-            132f, bounds("preview_file_page").top, 2f,
+            132f, page.fetchSemanticsNode().boundsInRoot.top, 2f,
         )
+
+        // Keep dragging down in the SAME gesture: the text reaches its top, and only then does the
+        // sheet start to follow the finger.
+        body.performTouchInput {
+            repeat(7) { moveBy(Offset(0f, 120f), delayMillis = 120) }
+            advanceEventTime(400)
+        }
+        compose.waitForIdle()
+        assertEquals("the text is back at its top", 0f, scrollY(body), 1f)
+        val movedTop = page.fetchSemanticsNode().boundsInRoot.top
         assertTrue(
-            "the text scrolled back down (block top ${bounds("preview_md_block_0").top} vs $blockTopAfterScroll)",
-            bounds("preview_md_block_0").top > blockTopAfterScroll + 20f,
+            "the sheet moves only after the text is at its top (sheet top $movedTop)",
+            movedTop > 132f + 200f,
         )
+        // The finger HOLDS still before lifting (a slow release, not a flick): the sheet springs back.
+        compose.mainClock.advanceTimeBy(200)
+        compose.waitForIdle()
         body.performTouchInput { up() }
         compose.waitForIdle()
-        compose.mainClock.advanceTimeBy(400)
+        compose.mainClock.advanceTimeBy(500)
         compose.waitForIdle()
+        assertEquals("after the short pull the sheet springs back to y=132", 132f, page.fetchSemanticsNode().boundsInRoot.top, 2f)
     }
 }

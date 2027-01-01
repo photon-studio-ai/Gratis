@@ -145,3 +145,74 @@ FIX: `VIDEO_CLOSE_MS = 150` is used for the X, Back and drag-close slides.
 NOTE: D1-D5 are one rewrite of `VideoSheetPreview` (one function) and therefore share one commit;
 every item has its own cause above and its own test in `VideoRound22Test` (D1/D2/D3/D4) and
 `VideoPreviewRound11Test` (D5 close timing, updated to ~150 ms).
+
+---
+
+## CI 52949333999 — THE SEVEN FAILING TESTS AFTER THE ROUND-22 COMMITS: CAUSES AND FIXES
+
+The round-22 commits built and ran; 7 of 526 tests failed. Every failure was traced to a cause before
+touching code, and each test change leads with why the CODE (or the old expectation) was wrong.
+
+1. **`AttachmentPreviewTest#aTextFilePreviewIsASheetAt132WithRenderedMarkdownACodeToggleAndCopy`**
+   — expected file-name centre x 490, measured 474.5.
+   CAUSE: round 22 A2 moved the owner's two-line title block to x 164..784 (centre 474; owner's order
+   "horizontal centre about x=474"), but this older round-18 assertion still read the round-18 box
+   centre 490. CODE is right; the stale expectation is updated to 474 (tolerance 3 px kept).
+
+2. **`FilePreviewDragRound22Test#theFileSheetDragMovesTheBackgroundHeaderAndTextAsOneLayer`**
+   — after a 300 px drag and release the sheet closed (top 2400) instead of springing back to 132.
+   CAUSE: the sheet's release velocity came from a VelocityTracker that only received the MOVE
+   samples (the `drag()` helper never hands the UP change to the callback). A drag that stops and
+   HOLDS before lifting therefore still reported the fast move velocity and tripped the "flick down
+   closes" rule (>= 600 px/s). FIX: the sheet drag loop now uses `awaitDragOrCancellation`, feeds
+   every change (down, slop, moves AND up) to `VelocityTracker.addPointerInputChange`, which resets
+   the tracker when the up arrives more than 40 ms after the last move (the platform's own
+   held-finger rule). A held short drag springs back; a real fast swipe still closes. The same fix
+   is applied to the video sheet's drag (D2).
+   TEST: the drag now HOLDS 200 ms before `up()` (a slow release), matching "a short drag springs
+   back"; the fast-swipe close stays covered by the long/fast drag assertions.
+
+3. **`FilePreviewDragRound22Test#aDragOnScrolledTextScrollsTheTextFirstAndTheSheetDoesNotMove`**
+   — "the text scrolled back down (block top 0.0 vs 0.0)".
+   CAUSE: the test measured `preview_md_block_0`, which `swipeUp()` had scrolled out of view; a
+   clipped-off block reports a zero rect at top 0.0 both before and after, so the assertion could
+   never see the scroll. CODE was already scrolling the text first and holding the sheet at 132.
+   TEST: now reads the scrollable's own scroll offset (`VerticalScrollAxisRange`) and checks the
+   owner's full rule in one gesture: the text must first be scrolled (offset > 50), the next downward
+   drag must reduce the offset while the sheet stays at 132, and only after the text reaches its top
+   (offset 0) may the sheet move with the finger; the short pull then springs back.
+
+4. **`SheetRowDragRound22Test#draggingFromTheCameraTile…` and `#draggingFromTheRecordVideoRow…`**
+   — the sheet followed only 120 px of a 240 px finger drag.
+   CAUSE: the sheet's drag detector sat ON the sheet box. Pointer positions are local to the
+   detector's own node, and the sheet box moves down with the finger; once a frame runs mid-gesture
+   (the row press animation runs frames), the next move's local delta shrinks by the distance the
+   sheet has already moved. CI's file-sheet drag (300/300) only passed because no frame happened to
+   run between its two moves. FIX: the drag detector moved to a stationary full-screen wrapper
+   around the scrim and the sheet; its coordinates never move, so `position.y - down.y` is always
+   the finger's real travel (touch slop included) and the sheet follows 1:1. Children still receive
+   events first in the Main pass (a scrollable body consumes the slop and the sheet yields to the
+   nested scroll; a clickable row is cancelled when the drag consumes the moves), and the sheet
+   keeps a no-op pointer input so a tap on a non-interactive part of the sheet cannot fall through
+   to the scrim and close it.
+
+5. **`VideoPreviewRound11Test#theChatStaysVisibleAboveTheMovingSheetAndTheSheetItselfIsOpaque`**
+   — the moving sheet's fill read (42, 42, 42) instead of #181818.
+   CAUSE: 0x2A2A2A is the Download button's grey. D3 drew the button at its FINAL screen place
+   (y 2159..2311) with alpha 1 from the first frame, so during the slide-up it floated over the
+   still-rising sheet and (540, mid + 50) sampled the button instead of the sheet header. FIX: the
+   button now travels with the sheet's open/close slide (offset by the slide only) and keeps its
+   resting screen place ONLY while a drag (and its spring-back) owns the sheet, fading out as the
+   owner ordered. At rest and during a drag it stays at y=2159; while the sheet slides it is inside
+   the sheet, never over the chat.
+
+6. **`VideoRound22Test#draggingTheHeaderOrTheVideoMovesTheWholeSheetWhileItKeepsPlaying`**
+   — "the video area moves with the sheet expected 366, measured 542".
+   CAUSE: the old assertion compared the VIDEO AREA's top with the sheet's top, but the area starts
+   176 px below the sheet top (header 0..176). After the 240 px drag the sheet top is 366 and the
+   area top is 366 + 176 = 542 — the sheet and the area both moved exactly 240 px. CODE was right;
+   the expectation was wrong. TEST: expects `draggedTop + areaOffset` (and the same for the video
+   drag), keeping the "area keeps its offset from the sheet top" check that already passed.
+
+All changes are in `GratisSheetHost.kt` (drag wrapper + held-release velocity), `AttachmentPreview.kt`
+(video drag velocity + Download with the slide), and the three test files above.
