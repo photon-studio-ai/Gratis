@@ -387,6 +387,16 @@ internal val LocalImagePreviewHost = staticCompositionLocalOf<ImagePreviewHostSt
  */
 internal val LocalPreviewVideoPrepared = staticCompositionLocalOf<Boolean?> { null }
 
+/**
+ * ROUND 23 ITEM 3.3: a test-only override for the player's current position in ms. Null everywhere
+ * in the app (the real VideoView decides); a test provides a lambda so the per-frame interpolation
+ * can be driven on the JVM without a decoder.
+ */
+internal val LocalPreviewVideoPosition = staticCompositionLocalOf<(() -> Long)?> { null }
+
+/** ROUND 23 ITEM 3.3: the displayed video position in ms (published on the seek strip for tests). */
+internal val PreviewPositionMsKey = SemanticsPropertyKey<Long>("PreviewPositionMs")
+
 @Composable
 internal fun ImagePreviewHostOverlay(host: ImagePreviewHostState) {
     host.item?.let { item ->
@@ -923,11 +933,37 @@ private fun VideoSheetPreview(
             if (videoFile != null) runCatching { videoFile.delete() }
         }
     }
-    // Poll the real player's position while it plays (the only source of the time label / seek bar).
-    LaunchedEffect(playing) {
-        while (playing) {
-            runCatching { player?.currentPosition?.toLong()?.let { if (it >= 0) positionMs = it } }
-            delay(100)
+    // ROUND 23 ITEM 3.3 (owner, 2026-01-02): the seek bar used to step every 100 ms because the
+    // displayed position was only written by a 100 ms poll. Now the player position is SAMPLED every
+    // 100 ms and the DISPLAYED position is interpolated on EVERY display frame from the last sample
+    // plus the time elapsed since it (playback speed), re-synced at each poll and clamped to the
+    // duration. A seek increments seekEpoch so the interpolation restarts from the new position.
+    val positionProbe = LocalPreviewVideoPosition.current
+    var seekEpoch by remember(item.id) { mutableStateOf(0) }
+    fun readPlayerPosition(): Long? {
+        val probe = positionProbe
+        val p = if (probe != null) probe() else runCatching { player?.currentPosition?.toLong() }.getOrNull()
+        return p?.takeIf { it >= 0L }
+    }
+    LaunchedEffect(playing, seekEpoch, item.id) {
+        if (!playing) return@LaunchedEffect
+        val maxMs = if (durationMs > 0) durationMs else Long.MAX_VALUE
+        var baseMs = positionMs.coerceIn(0L, maxMs)
+        var baseNanos = withFrameNanos { it }
+        var lastPollNanos = baseNanos
+        while (true) {
+            val now = withFrameNanos { it }
+            if (now - lastPollNanos >= 100_000_000L) {
+                lastPollNanos = now
+                val p = readPlayerPosition()
+                if (p != null) {
+                    baseMs = p.coerceIn(0L, maxMs)
+                    baseNanos = now
+                }
+            }
+            val elapsedMs = ((now - baseNanos).coerceAtLeast(0L)) / 1_000_000L
+            val shown = (baseMs + elapsedMs).coerceIn(0L, maxMs)
+            if (shown != positionMs) positionMs = shown
         }
     }
     fun togglePlay() {
@@ -943,6 +979,8 @@ private fun VideoSheetPreview(
     fun seekTo(ms: Long) {
         positionMs = ms.coerceIn(0L, if (durationMs > 0) durationMs else Long.MAX_VALUE)
         runCatching { player?.seekTo(positionMs.toInt()) }
+        // ROUND 23 ITEM 3.3: restart the per-frame interpolation from the sought position.
+        seekEpoch++
     }
 
     // Download: the system "save a copy" picker (no storage permission). ROUND 12 ITEM 1: a referenced
@@ -1562,6 +1600,7 @@ private fun VideoSheetSeek(
             .pointerInput(durationMs) {
                 detectTapGestures { offset -> onSeek(toMs(offset.x)) }
             }
+            .semantics { this[PreviewPositionMsKey] = positionMs }
             .testTag("preview_seek")
     ) {
         Canvas(

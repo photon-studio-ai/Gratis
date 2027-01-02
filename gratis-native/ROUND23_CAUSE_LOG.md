@@ -145,3 +145,23 @@ CAUSE (logged before the fix):
 
 FIX: `VIDEO_SEEK_THUMB_PX = 41f`, `VIDEO_SEEK_THUMB_START_PX = 37f`; the thumb keeps its orange fill
 and gets `Modifier.border(2 px, Color(0x99000000), CircleShape)`.
+
+### 3.3 — the seek bar/hand moves every display frame from the player position, interpolating between player updates
+
+CAUSE (logged before the fix):
+- `VideoSheetPreview` polled the player every 100 ms with
+  `LaunchedEffect(playing) { while (playing) { positionMs = player.currentPosition; delay(100) } }` and
+  the displayed position WAS that polled value. The seek bar and the thumb therefore jumped in 100 ms
+  steps (about 6-10 px per step on a 25 s clip), while the screen refreshes every ~16 ms.
+- The displayed reading is a plain state no test could drive without a decoder (Robolectric has no
+  player), so there was no seam to prove a per-frame update.
+
+FIX: keep the 100 ms player sampling, but the DISPLAYED position is now computed on every display
+frame: `LaunchedEffect(playing, seekEpoch)` runs a `withFrameNanos` loop that holds the last sampled
+player position + the frame clock time at which it was sampled and writes
+`baseMs + (now - baseNanos) / 1_000_000` (clamped to the duration) into `positionMs` on every
+frame — i.e. linear interpolation at playback speed between player updates, re-synced at each poll.
+`seekTo` increments `seekEpoch` so a seek restarts the interpolation from the new position.
+Test seam: `LocalPreviewVideoPosition` (a position probe) and `PreviewPositionMsKey` on the seek
+strip; `VideoSeekRound23Test` drives the clock frame by frame with a player probe that only changes
+every 100 ms and asserts the displayed position moves on every 16 ms frame.
