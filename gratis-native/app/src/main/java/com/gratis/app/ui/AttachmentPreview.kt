@@ -794,7 +794,9 @@ private const val VIDEO_TIME_PILL_LEFT_PX = 54f
 private const val VIDEO_TIME_PILL_HEIGHT_PX = 84f
 private const val VIDEO_TIME_CENTRE_Y_PX = 1916f
 private const val VIDEO_TIME_SIZE_SP = 16.9f
-private const val VIDEO_FULLSCREEN_CENTRE_X_PX = 980f
+// ROUND 23 ITEM 3.4 (owner, 2026-01-02): fullscreen centre x=981 with a 108 px dark see-through disc.
+private const val VIDEO_FULLSCREEN_CENTRE_X_PX = 981f
+private const val VIDEO_FULLSCREEN_DISC_PX = 108f
 private const val VIDEO_FULLSCREEN_CENTRE_Y_PX = 1916f
 private const val VIDEO_FULLSCREEN_GLYPH_PX = 50f
 // ROUND 23 ITEM 3.1 (owner, 2026-01-02): the track runs x 37..1043 at centre y 2044, 15 px tall, with
@@ -1405,6 +1407,9 @@ private fun VideoSheetPreview(
                         centerX = VIDEO_FULLSCREEN_CENTRE_X_PX,
                         centerY = fullscreenCentreLocalPx,
                         glyphPx = VIDEO_FULLSCREEN_GLYPH_PX,
+                        // ROUND 23 ITEM 3.4: the 108 px dark see-through circle behind the glyph.
+                        discPx = VIDEO_FULLSCREEN_DISC_PX,
+                        discColor = Color(0x80000000),
                         onClick = { fullscreen = !fullscreen },
                         drawGlyph = { tint, px -> drawFullscreenVector(tint, px) },
                     )
@@ -2309,6 +2314,10 @@ private fun ImageHeaderIconButton(
     // full visible ink is 50 x 50 (pencil) / 46 x 46 (X) with its 5 px stroke intact, and the glyph
     // node (the padded canvas) stays centred on the same point. 0 = the old edge-to-edge canvas.
     glyphPadPx: Float = 0f,
+    // ROUND 23 ITEM 3.4: an optional dark see-through disc behind the glyph (the fullscreen button's
+    // 108 px circle). 0 = no disc (the header X / share keep their no-disc look).
+    discPx: Float = 0f,
+    discColor: Color = Color(0x80000000),
     drawGlyph: DrawScope.(Color, Float) -> Unit,
 ) {
     Box(
@@ -2320,6 +2329,14 @@ private fun ImageHeaderIconButton(
             .testTag(tag),
         contentAlignment = Alignment.Center,
     ) {
+        if (discPx > 0f) {
+            Box(
+                Modifier
+                    .size(previewDp(discPx))
+                    .background(discColor, CircleShape)
+                    .testTag(tag + "_disc")
+            )
+        }
         Canvas(Modifier.size(previewDp(glyphPx + glyphPadPx * 2f)).testTag(glyphTag)) {
             if (glyphPadPx > 0f) {
                 translate(left = glyphPadPx, top = glyphPadPx) { drawGlyph(Color.White, glyphPx) }

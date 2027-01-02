@@ -165,3 +165,16 @@ frame — i.e. linear interpolation at playback speed between player updates, re
 Test seam: `LocalPreviewVideoPosition` (a position probe) and `PreviewPositionMsKey` on the seek
 strip; `VideoSeekRound23Test` drives the clock frame by frame with a player probe that only changes
 every 100 ms and asserts the displayed position moves on every 16 ms frame.
+
+### 3.4 — fullscreen button: dark see-through circle 108 px behind the rounded-corner icon, centre x=981
+
+CAUSE (logged before the fix):
+- The fullscreen button was the round-22 `ImageHeaderIconButton`: a bare 50 px corner-bracket glyph
+  at centre (980, 1916) with NO surface behind it, so on bright video frames the white corner marks
+  sat directly on the picture. The owner measured a dark see-through 108 px circle behind the
+  rounded corner icon with the centre at x=981.
+
+FIX: `ImageHeaderIconButton` gets an optional `discPx`/`discColor` pair; the fullscreen call passes
+`discPx = 108f` and a black-50 % colour (`Color(0x80000000)`, see-through) drawn as a circle behind
+the same 50 px glyph; `VIDEO_FULLSCREEN_CENTRE_X_PX = 981f` (y stays 1916). The disc node is tagged
+`preview_fullscreen_disc` for the test.

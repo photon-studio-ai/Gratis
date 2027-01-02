@@ -219,14 +219,20 @@ class VideoPreviewRound11Test {
         assertNear("time text is 1.3x the old 13 sp", 16.9f, fontSize("preview_time_text"), 0.05f)
         compose.onNodeWithText("00:00 / 00:25", useUnmergedTree = true).assertExists()
 
-        // ---- fullscreen: centre (980,1916), 50 px ----
+        // ---- fullscreen (ROUND 23 ITEM 3.4): 108 px dark see-through disc behind the 50 px corner icon,
+        // centre x=981, y=1916 ----
         val fsTarget = boundsPx("preview_fullscreen")
-        assertNear("fullscreen target centre x", 980f, fsTarget.center.x, 2f)
+        assertNear("fullscreen target centre x", 981f, fsTarget.center.x, 2f)
         assertNear("fullscreen target centre y", 1916f, fsTarget.center.y, 2f)
+        val fsDisc = boundsPx("preview_fullscreen_disc")
+        assertNear("fullscreen disc is 108 px wide", 108f, fsDisc.width, 2f)
+        assertNear("fullscreen disc is 108 px tall", 108f, fsDisc.height, 2f)
+        assertNear("fullscreen disc centre x", 981f, fsDisc.center.x, 2f)
+        assertNear("fullscreen disc centre y", 1916f, fsDisc.center.y, 2f)
         val fsGlyph = boundsPx("video_fullscreen_glyph")
         assertNear("fullscreen glyph is 50 px wide", 50f, fsGlyph.width, 2f)
         assertNear("fullscreen glyph is 50 px tall", 50f, fsGlyph.height, 2f)
-        assertNear("fullscreen glyph centre x", 980f, fsGlyph.center.x, 2f)
+        assertNear("fullscreen glyph centre x", 981f, fsGlyph.center.x, 2f)
         assertNear("fullscreen glyph centre y", 1916f, fsGlyph.center.y, 2f)
 
         // ---- seek (ROUND 23 ITEM 3.1/3.2): track x 37..1043 at centre y 2044, 15 px tall; thumb is a
@@ -300,7 +306,7 @@ class VideoPreviewRound11Test {
         val fsInk = inkBox(bmp, 940, 1880, 1020, 1956) ?: error("the fullscreen glyph must be drawn as white ink")
         assertNear("fullscreen visible ink width (50 px)", 50f, fsInk.width, 3f)
         assertNear("fullscreen visible ink height (50 px)", 50f, fsInk.height, 3f)
-        assertNear("fullscreen ink centre x", 980f, fsInk.center.x, 2f)
+        assertNear("fullscreen ink centre x", 981f, fsInk.center.x, 2f)
         assertNear("fullscreen ink centre y", 1916f, fsInk.center.y, 2f)
 
         val dlInk = inkBox(bmp, dlIcon.left.toInt() - 2, dlIcon.top.toInt() - 2, dlIcon.right.toInt() + 2, dlIcon.bottom.toInt() + 2)
