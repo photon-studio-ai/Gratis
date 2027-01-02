@@ -26,7 +26,6 @@ package com.gratis.app.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -265,7 +264,11 @@ internal fun ChatBottomDock(
                     modifier = Modifier
                         .width(cellWidthDp)
                         .height(heightDp)
-                        .clickable { onSelect(key) }
+                        // ROUND 23 self-check (owner, 2026-01-02): the dock cell is a big transparent box:
+                        // a plain .clickable paints Material's bounded RECTANGLE ripple over the whole
+                        // 216 x 232 px cell on a tap. The shared gratisTap gives the same 4 % press
+                        // shrink + fade as every other button in the app, with NO ripple rectangle.
+                        .gratisTap(onClick = { onSelect(key) })
                         .semantics {
                             contentDescription = "$label dock"
                             this.selected = active

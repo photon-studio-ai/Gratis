@@ -244,6 +244,8 @@ NORMALISED = {
     "ic_preview_pause": ("pause", True, False),
     "ic_preview_check": ("check", False, False),
     "ic_code_glyph": ("code-xml", False, True),
+    "ic_send_arrow": ("arrow-up", False, True),
+    "ic_stop_square": ("square", False, False),
 }
 
 

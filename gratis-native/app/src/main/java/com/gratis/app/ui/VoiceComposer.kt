@@ -2784,38 +2784,27 @@ private fun CircleButton(
         val tint = if (primary) Bg else Fg
         val box = if (primary) 20.dp else iconBoxDp
         if (sendArrow) {
-            // Our own arrow in a 24 dp (66 px) box centred in the 99 px disc. The owner's reference
-            // (typed row, 1080x2400): stem from y 10.5 to 57.5 px, arms from (±17.5, 28.5) to the tip,
-            // stroke 4 px, round caps - a long thin stem with rounded ends.
-            Canvas(Modifier.size(24.dp)) {
-                // Ink = path extent + the round caps: tip 11.5 to bottom 55.5 = 44 px + 4 px stroke =
-                // 48 px tall; arms at +-16 px = 32 px + 4 px stroke = 36 px wide (the owner's reference:
-                // 48 x 36 px of ink, arms 18 px below the tip, stem stroke 4 px).
-                val cx = size.width / 2f
-                val tipY = composerDpFromPx(11.5f).dp.toPx()
-                val bottomY = composerDpFromPx(55.5f).dp.toPx()
-                val armY = composerDpFromPx(29.5f).dp.toPx()
-                val armHalf = composerDpFromPx(16f).dp.toPx()
-                val stroke = composerDpFromPx(4f).dp.toPx()
-                drawLine(tint, Offset(cx, bottomY), Offset(cx, tipY), strokeWidth = stroke, cap = StrokeCap.Round)
-                drawLine(tint, Offset(cx - armHalf, armY), Offset(cx, tipY), strokeWidth = stroke, cap = StrokeCap.Round)
-                drawLine(tint, Offset(cx + armHalf, armY), Offset(cx, tipY), strokeWidth = stroke, cap = StrokeCap.Round)
-            }
+            // ROUND 23 PART 5 (owner, 2026-01-02): the send arrow is the Lucide `arrow-up` vector
+            // drawable, normalised to the owner's visible ink box — 36 px wide (the arms) × 48 px tall
+            // (the long stem) — centred in the 99 px disc, round caps and joins.
+            Icon(
+                painter = painterResource(com.gratis.app.R.drawable.ic_send_arrow),
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(
+                    width = composerDpFromPx(36f).dp,
+                    height = composerDpFromPx(48f).dp,
+                ),
+            )
         } else if (outlineStop) {
-            // The owner's reference: a 33 px square of 4 px white stroke (path square 29 px, so the ink
-            // spans 33), corners rounded by 4 px, centred in the dark 99 px circle.
-            Canvas(Modifier.size(24.dp)) {
-                val half = composerDpFromPx(14.5f).dp.toPx()
-                val stroke = composerDpFromPx(4f).dp.toPx()
-                val radius = CornerRadius(composerDpFromPx(4f).dp.toPx())
-                drawRoundRect(
-                    color = tint,
-                    topLeft = Offset(size.width / 2f - half, size.height / 2f - half),
-                    size = Size(half * 2f, half * 2f),
-                    cornerRadius = radius,
-                    style = Stroke(width = stroke),
-                )
-            }
+            // ROUND 23 PART 5: the stop square is the Lucide `square` vector drawable (outline, round
+            // corners), its ink normalised to the owner's 33 x 33 px box, centred in the dark disc.
+            Icon(
+                painter = painterResource(com.gratis.app.R.drawable.ic_stop_square),
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(composerDpFromPx(33f).dp),
+            )
         } else if (painter != null) {
             Icon(painter, description, tint = tint, modifier = Modifier.size(box))
         } else if (icon != null) {

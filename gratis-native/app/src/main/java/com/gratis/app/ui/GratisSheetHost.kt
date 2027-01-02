@@ -245,6 +245,25 @@ internal object SheetGestureTrace {
 }
 
 /**
+ * ROUND 23 PART 2 fix (CI 53321807194): THE PER-GESTURE FLAGS MUST BE ONE SHARED HOLDER, NOT LOCAL VARS.
+ *
+ * [sawScroll], [nestedOwns], [onHeader], [startedAtTop] and [allowedDrag] used to be plain `var`s in the
+ * composable body. The touch-down block (inside the PointerInput modifier's coroutine) sets them and the
+ * nested-scroll callbacks / finishDrag (closures re-created on every recomposition) read them — so after a
+ * recomposition the reader saw a DIFFERENT copy: the flick's finishDrag read the default `onHeader = true`
+ * and closed the preview on a text flick. One remembered holder is shared by every closure.
+ */
+internal class SheetGestureFlags {
+    var sawScroll: Boolean = false
+    var nestedOwns: Boolean = false
+    var onHeader: Boolean = true
+    var startedAtTop: Boolean = true
+    var allowedDrag: Boolean = true
+    var downY: Float = -1f
+    var sheetTop: Float = -1f
+}
+
+/**
  * ROUND 22 ITEM C (owner, 2026-12-31): shared drag state for the rows inside a sheet.
  *
  * [dragging] is true from the moment the sheet starts to follow the finger until the release; a row
@@ -510,16 +529,9 @@ internal fun GratisSheetHost(
             // first delta, keeping the sheet 1:1 with the finger from the touch-down point. When the
             // gesture started by scrolling (the slop was already used to scroll), nothing is added.
             val touchSlopPx = LocalViewConfiguration.current.touchSlop
-            var gestureSawScroll = false
-            // ROUND 22 ITEM A1: true when a scrollable child of this sheet has taken the current
-            // gesture (its nested scroll connection was called). The sheet's own drag detector then
-            // yields, so one gesture can never move the sheet twice (parent absolute drag + nested
-            // delta drag = ~2x).
-            var nestedOwnsGesture = false
-            // ROUND 23 PART 2: per-gesture drag permission, decided at touch-down.
-            var gestureOnHeader = true
-            var gestureStartedAtContentTop = true
-            var gestureAllowedDrag = true
+            // ROUND 23: ONE remembered holder for the per-gesture flags (shared by the pointer-input
+            // coroutine, the nested-scroll callbacks and finishDrag across recompositions).
+            val gesture = remember { SheetGestureFlags() }
 
             // DURING THE CLOSE both values come from closeFraction: the sheet's top is
             // sheetCloseTopAt(closeStartTop, screenH, f) and the scrim is closeStartAlpha * f. At rest
@@ -653,17 +665,18 @@ internal fun GratisSheetHost(
                 // ROUND 23 PART 2: in restricted mode (file preview) a flick down closes ONLY when the
                 // drag started on the header; past 50 % of the sheet height still closes.
                 val close = if (restrictDragToHeaderOrTop) {
-                    !movingUp && ((flickDown && gestureOnHeader) || endTop > halfTop)
+                    !movingUp && ((flickDown && gesture.onHeader) || endTop > halfTop)
                 } else {
                     !movingUp && (flickDown || endTop > halfTop)
                 }
                 SheetGestureTrace.last =
-                    "drag v=${velocityY.toInt()} endTop=$endTop half=$halfTop header=$gestureOnHeader " +
-                        "startedAtTop=$gestureStartedAtContentTop sawScroll=$gestureSawScroll " +
+                    "drag v=${velocityY.toInt()} endTop=$endTop half=$halfTop header=${gesture.onHeader} " +
+                        "startedAtTop=${gesture.startedAtTop} sawScroll=${gesture.sawScroll} " +
+                        "downY=${gesture.downY} sheetTop=${gesture.sheetTop} " +
                         "movingUp=$movingUp flickDown=$flickDown close=$close"
-                gestureSawScroll = false
-                nestedOwnsGesture = false
-                gestureAllowedDrag = true
+                gesture.sawScroll = false
+                gesture.nestedOwns = false
+                gesture.allowedDrag = true
                 rowDragState.dragging = false
                 scope.launch {
                     top.snapTo(endTop)
@@ -686,8 +699,8 @@ internal fun GratisSheetHost(
             val nestedConnection = object : NestedScrollConnection {
                 override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                     if (closing || dismissed) return Offset.Zero
-                    nestedOwnsGesture = true
-                    if (available.y < 0f) gestureSawScroll = true
+                    gesture.nestedOwns = true
+                    if (available.y < 0f) gesture.sawScroll = true
                     // Dragging BACK UP while the sheet is pulled down lifts the sheet first.
                     if (available.y < 0f && dragging && dragTop > restDetent) {
                         val lift = minOf(-available.y, dragTop - restDetent)
@@ -699,10 +712,10 @@ internal fun GratisSheetHost(
 
                 override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                     if (closing || dismissed) return Offset.Zero
-                    nestedOwnsGesture = true
+                    gesture.nestedOwns = true
                     // ROUND 23 PART 2: the content actually scrolled in this gesture (the scrollable
                     // consumed part of the drag): from now on this gesture may only scroll.
-                    if (consumed.y != 0f) gestureSawScroll = true
+                    if (consumed.y != 0f) gesture.sawScroll = true
                     // ROUND 23 PART 2: in restricted mode only a live FINGER DRAG that started with the
                     // content at its top AND HAS NOT SCROLLED YET may move the sheet. Scroll momentum
                     // (fling, SideEffect) stops at the top and never moves the sheet; a gesture that
@@ -710,7 +723,7 @@ internal fun GratisSheetHost(
                     // moves it either, even if its drag reaches the top in the same gesture.
                     if (restrictDragToHeaderOrTop) {
                         val liveDrag = source == NestedScrollSource.Drag
-                        if (!liveDrag || !gestureAllowedDrag || !gestureStartedAtContentTop || gestureSawScroll) {
+                        if (!liveDrag || !gesture.allowedDrag || !gesture.startedAtTop || gesture.sawScroll) {
                             return Offset.Zero
                         }
                     }
@@ -721,7 +734,7 @@ internal fun GratisSheetHost(
                         val base = if (dragging) dragTop else top.value
                         // a pull-down that STARTS at the content's top lost the touch slop in the
                         // scrollable: add it back. After a scroll (sawScroll) nothing is added.
-                        val slopBack = if (starting && !gestureSawScroll) touchSlopPx else 0f
+                        val slopBack = if (starting && !gesture.sawScroll) touchSlopPx else 0f
                         val applied = dragTo(base + available.y + slopBack)
                         return Offset(0f, applied)
                     }
@@ -811,7 +824,7 @@ internal fun GratisSheetHost(
                         val tracker = VelocityTracker()
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
-                            nestedOwnsGesture = false
+                            gesture.nestedOwns = false
                             // ROUND 22 ITEM C: a new gesture starts; a click is allowed again until
                             // this gesture becomes a drag.
                             if (!dragging) rowDragState.dragHappened = false
@@ -820,17 +833,19 @@ internal fun GratisSheetHost(
                             // ROUND 23 PART 2 fix (CI 53311273791): a NEW gesture starts clean: the
                             // "saw a scroll" flag is per gesture, reset at touch-down (it used to be
                             // reset only in finishDrag, so a gesture that only scrolled left it set).
-                            gestureSawScroll = false
+                            gesture.sawScroll = false
                             if (restrictDragToHeaderOrTop) {
                                 val sheetTopNow = top.value
-                                gestureOnHeader = down.position.y >= sheetTopNow &&
+                                gesture.downY = down.position.y
+                                gesture.sheetTop = sheetTopNow
+                                gesture.onHeader = down.position.y >= sheetTopNow &&
                                     down.position.y < sheetTopNow + dragHeaderPx
-                                gestureStartedAtContentTop = contentAtTop()
-                                gestureAllowedDrag = gestureOnHeader || gestureStartedAtContentTop
+                                gesture.startedAtTop = contentAtTop()
+                                gesture.allowedDrag = gesture.onHeader || gesture.startedAtTop
                             } else {
-                                gestureOnHeader = true
-                                gestureStartedAtContentTop = true
-                                gestureAllowedDrag = true
+                                gesture.onHeader = true
+                                gesture.startedAtTop = true
+                                gesture.allowedDrag = true
                             }
                             tracker.resetTracking()
                             tracker.addPointerInputChange(down)
@@ -842,10 +857,10 @@ internal fun GratisSheetHost(
                             }
                             if (slop == null) return@awaitEachGesture
                             if (childOwnsSlop) return@awaitEachGesture
-                            if (restrictDragToHeaderOrTop && !gestureAllowedDrag) return@awaitEachGesture
+                            if (restrictDragToHeaderOrTop && !gesture.allowedDrag) return@awaitEachGesture
                             // ROUND 22 ITEM A1: a scrollable child already took this gesture (its
                             // nested scroll connection ran first); the sheet must not also drag.
-                            if (nestedOwnsGesture) return@awaitEachGesture
+                            if (gesture.nestedOwns) return@awaitEachGesture
                             tracker.addPointerInputChange(slop)
                             beginDragIfNeeded()
                             dragTo(dragStartTop + (slop.position.y - down.position.y))

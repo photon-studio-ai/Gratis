@@ -168,10 +168,12 @@ class ImagePreviewRound9SmallVisualsTest {
             luma(header, 832, 165) <= 20
         )
 
-        // The eraser band runs from (15.5, 5.0) to (19.0, 8.5) in the 24-unit vector, which maps on
-        // screen to about (841,146) .. (851,156) in this 50 px glyph at (807,140). Before round 9 these
-        // interior points were black; now the white 5 px band crosses them.
-        val bandPoints = listOf(843 to 148, 846 to 151, 849 to 154)
+        // ROUND 23 PART 5 (owner, 2026-01-02): the pencil is the Lucide `pencil` vector drawable (24 unit
+        // grid, stroke 2, round caps), normalised so its ink fills the owner's 50 x 50 px box at
+        // (807,140). Lucide's own "eraser band" stroke `m15 5 4 4` runs from (15,5) to (19,9) in the
+        // 24-unit grid -> after the normalising group (scale 1.0909, translate -1.091) and the 50/24 px
+        // scale it lies on screen from (838.8, 149.1) to (847.9, 158.2). These points sit on that band.
+        val bandPoints = listOf(841 to 151, 844 to 154, 847 to 157)
         for ((x, y) in bandPoints) {
             val m = maxLuma3(header, x, y)
             assertTrue(

@@ -30,6 +30,7 @@ ICONS = [
     "ic_preview_x", "ic_preview_pencil", "ic_preview_share", "ic_preview_fullscreen",
     "ic_preview_play", "ic_preview_pause", "ic_download_48", "ic_thumb_up", "ic_thumb_down",
     "ic_private", "ic_copy", "ic_check", "ic_code_glyph", "ic_preview_check",
+    "ic_send_arrow", "ic_stop_square",
 ]
 
 NUM = r"-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?"
