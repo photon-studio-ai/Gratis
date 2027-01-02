@@ -200,21 +200,23 @@ def path_bbox(d):
     return min(xs), min(ys), max(xs), max(ys)
 
 
-def normalised_xml(parts, stroke=2.0, filled=False, stretch=False):
+def normalised_xml(parts, stroke=2.0, filled=False, stretch=False, aspect=(24.0, 24.0)):
     boxes = [path_bbox(d) for d in parts]
     x0 = min(b[0] for b in boxes); y0 = min(b[1] for b in boxes)
     x1 = max(b[2] for b in boxes); y1 = max(b[3] for b in boxes)
     pad = 0.0 if filled else stroke / 2.0
     x0 -= pad; y0 -= pad; x1 += pad; y1 += pad
     w = x1 - x0; h = y1 - y0
+    vw, vh = aspect
     if stretch:
-        # fill BOTH axes exactly (used for the file preview's </> in its 52 x 48 px box)
-        scx = 24.0 / w
-        scy = 24.0 / h
+        # fill BOTH axes exactly (used for the file preview's </> in its 52 x 48 px box, the composer
+        # send arrow in its 36 x 48 px ink box, ...)
+        scx = vw / w
+        scy = vh / h
     else:
-        scx = scy = 24.0 / max(w, h)
-    tx = (24.0 - w * scx) / 2.0 - x0 * scx
-    ty = (24.0 - h * scy) / 2.0 - y0 * scy
+        scx = scy = min(vw / w, vh / h)
+    tx = (vw - w * scx) / 2.0 - x0 * scx
+    ty = (vh - h * scy) / 2.0 - y0 * scy
     body = '    <group android:translateX="%s" android:translateY="%s" android:scaleX="%s" android:scaleY="%s">\n' % (
         fmt(tx), fmt(ty), fmt(scx), fmt(scy))
     for d in parts:
@@ -228,10 +230,12 @@ def normalised_xml(parts, stroke=2.0, filled=False, stretch=False):
     return ('<?xml version="1.0" encoding="utf-8"?>\n'
             '<!-- Generated from Lucide (lucide-static 1.79.0, ISC licence - app/src/main/assets/licenses/\n'
             '     lucide-ISC.txt) by scripts/make-lucide-drawables.py. Normalised: the visible ink fills the\n'
-            '     24 unit viewport, so a box of N px shows an N px icon. Stroke 2 (round caps/joins). -->\n'
+            '     %s x %s unit viewport, so a box of that aspect shows the icon edge to edge. Stroke 2 (round\n'
+            '     caps/joins). -->\n'
             '<vector xmlns:android="http://schemas.android.com/apk/res/android"\n'
-            '    android:width="24dp"\n    android:height="24dp"\n'
-            '    android:viewportWidth="24"\n    android:viewportHeight="24">\n' + body + '</vector>\n')
+            '    android:width="%sdp"\n    android:height="%sdp"\n'
+            '    android:viewportWidth="%s"\n    android:viewportHeight="%s">\n' % (
+                fmt(vw), fmt(vh), fmt(vw), fmt(vh), fmt(vw), fmt(vh))) + body + '</vector>\n'
 
 
 # ours -> (lucide source, filled?, stretch both axes?)
@@ -244,7 +248,9 @@ NORMALISED = {
     "ic_preview_pause": ("pause", True, False),
     "ic_preview_check": ("check", False, False),
     "ic_code_glyph": ("code-xml", False, True),
-    "ic_send_arrow": ("arrow-up", False, True),
+    # the composer send arrow: the owner's ink box is 36 wide x 48 tall, so the drawable's own aspect is
+    # 24 x 32 units and the ink fills it (a 24 x 24 icon would be fitted to 36 x 36 and centred)
+    "ic_send_arrow": ("arrow-up", False, True, (24.0, 32.0)),
     "ic_stop_square": ("square", False, False),
 }
 
@@ -353,7 +359,9 @@ def main():
             continue
         open(os.path.join(OUT, ours + ".xml"), "w", encoding="utf-8").write(drawable_xml(ours, data))
         count += 1
-    for ours, (lucide, filled, stretch) in NORMALISED.items():
+    for ours, spec in NORMALISED.items():
+        lucide, filled, stretch = spec[0], spec[1], spec[2]
+        aspect = spec[3] if len(spec) > 3 else (24.0, 24.0)
         src = os.path.join(SRC, lucide + ".svg")
         if not os.path.exists(src):
             missing.append((ours, lucide))
@@ -363,7 +371,7 @@ def main():
             missing.append((ours, lucide + " (no shapes)"))
             continue
         open(os.path.join(OUT, ours + ".xml"), "w", encoding="utf-8").write(
-            normalised_xml(data, filled=filled, stretch=stretch))
+            normalised_xml(data, filled=filled, stretch=stretch, aspect=aspect))
         count += 1
     print("wrote %d Lucide drawables" % count)
     if missing:

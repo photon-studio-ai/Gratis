@@ -308,3 +308,11 @@ header line. (The same defect also made `sawScroll` unreliable between the two c
 FIX: one `remember { SheetGestureFlags() }` holder per sheet, shared by the pointer-input coroutine, the
 nested-scroll callbacks and `finishDrag`; the trace now also records `downY` / `sheetTop` so a failure
 names the touch-down position.
+
+### PART 5 — the composer send arrow's aspect (CI 53323684650)
+
+The Lucide `arrow-up` drawable was 24 x 24 dp with its ink normalised to fill the viewport, and the composer
+icon was put in a 36 x 48 px box: Compose's `Icon` fits a painter uniformly, so a square drawable came out
+36 x 36 px centred (the test read "arrow ink height px expected 48, was 36"). The generator now takes an
+aspect for a normalised drawable: the send arrow's viewport is 24 x 32 units (= the owner's 36 x 48 box),
+so a 36 x 48 px `Icon` shows the full 36 x 48 ink.
