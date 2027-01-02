@@ -280,8 +280,8 @@ class FilePreviewRound18Test {
         // Block order: 0 H1, 1 body paragraph, 2 H2, 3 H3, 4 bullet, 5 bullet, 6 inline-code paragraph, 7 code.
         val h1 = layoutOf("preview_md_block_0")
         assertEquals("H1 weight 400", 400, h1.layoutInput.style.fontWeight?.weight)
-        assertEquals("H1 26.55 sp", 26.55f, h1.layoutInput.style.fontSize.value, 0.01f)
-        assertEquals("H1 is white", Color.White, h1.layoutInput.style.color)
+        assertEquals("H1 23.895 sp (round 23: x0.90)", 23.895f, h1.layoutInput.style.fontSize.value, 0.01f)
+        assertEquals("H1 ink #ECECEC (round 23: not pure white)", Color(0xFFECECEC), h1.layoutInput.style.color)
         assertEquals("H1 line height 86 px", 86f, h1.getLineBottom(0) - h1.getLineTop(0), 4f)
 
         val body = layoutOf("preview_md_block_1")
@@ -293,18 +293,18 @@ class FilePreviewRound18Test {
         assertEquals("preview body family is declared weight 400", 400, bodyEntry.weight.weight)
         val bodyWght = bodyEntry.variationSettings.settings.single { it.axisName == "wght" }.toVariationValue(null)
         assertEquals("preview body glyphs render at wght 400", 400f, bodyWght, 0.01f)
-        assertEquals("body 18.19 sp", 18.19f, body.layoutInput.style.fontSize.value, 0.01f)
+        assertEquals("body 16.371 sp (round 23: x0.90)", 16.371f, body.layoutInput.style.fontSize.value, 0.01f)
         assertTrue("body wraps to at least 2 lines (was ${body.lineCount})", body.lineCount >= 2)
         assertEquals("body line height 66 px", 66f, body.getLineTop(1) - body.getLineTop(0), 3f)
 
         val h2 = layoutOf("preview_md_block_2")
         assertEquals("H2 weight 400", 400, h2.layoutInput.style.fontWeight?.weight)
-        assertTrue("H2 clearly bigger than body (was ${h2.layoutInput.style.fontSize.value} sp)", h2.layoutInput.style.fontSize.value >= 21f)
-        assertEquals("H2 is white", Color.White, h2.layoutInput.style.color)
+        assertTrue("H2 clearly bigger than body (was ${h2.layoutInput.style.fontSize.value} sp)", h2.layoutInput.style.fontSize.value >= 19f)
+        assertEquals("H2 ink #ECECEC (round 23: not pure white)", Color(0xFFECECEC), h2.layoutInput.style.color)
 
         val h3 = layoutOf("preview_md_block_3")
-        assertTrue("H3 clearly bigger than body (was ${h3.layoutInput.style.fontSize.value} sp)", h3.layoutInput.style.fontSize.value >= 21f)
-        assertEquals("H3 is white", Color.White, h3.layoutInput.style.color)
+        assertTrue("H3 clearly bigger than body (was ${h3.layoutInput.style.fontSize.value} sp)", h3.layoutInput.style.fontSize.value >= 19f)
+        assertEquals("H3 ink #ECECEC (round 23: not pure white)", Color(0xFFECECEC), h3.layoutInput.style.color)
 
         // ROUND 19 ITEM 3: the layout gap is 87 px; the VISIBLE gap (last body line's ink bottom to
         // the heading's ink top, which is what the owner measures) is ~110 px.

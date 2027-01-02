@@ -315,15 +315,28 @@ fun MarkdownContent(text: String, onCopyCode: (String) -> Unit = {}) {
 // tracking, and 0.20 sp lands it at 734.8 px (ink 728.9), inside 6 px of 733. The header probe is
 // 546.4 px at the inherited 0.32 sp tracking and 551.7 px at 0.40 sp, inside 6 px of 548.
 // Everything else (line heights, bullet geometry, gaps, colours) is unchanged.
-private const val PREVIEW_BODY_SIZE_SP = 18.19f
-private const val PREVIEW_BODY_LETTER_SPACING_SP = 0.2f
+//
+// ROUND 23 ITEM 1.1 (owner, 2026-01-02): "Text is too big and heavy. Multiply every font size (header
+// name, headings, body, bullets) by 0.90. Keep line heights (body 66 px)." The owner's phone probes
+// measured 812 / 802 / 516 px for the three probe strings; every size below is therefore x0.90 of
+// the round-20 value (body 18.19 -> 16.371, H1 26.55 -> 23.895, H2 21.82 -> 19.638, header 17.82 ->
+// 16.038) and the tracking keeps its ratio (body 0.20 -> 0.18, header 0.40 -> 0.36). The line
+// heights are UNCHANGED: body 24 sp = 66 px, H1 31.3 sp = 86 px, H2 28 sp.
+private const val PREVIEW_FONT_SCALE = 0.90f
+private const val PREVIEW_BODY_SIZE_SP = 18.19f * PREVIEW_FONT_SCALE
+private const val PREVIEW_BODY_LETTER_SPACING_SP = 0.2f * PREVIEW_FONT_SCALE
 private const val PREVIEW_BODY_LINE_HEIGHT_SP = 24f // 66 px
 // H1 line height stays 86 px (31.3 sp) and H2 stays 28 sp: the owner changed size and weight, not
-// the vertical rhythm. The 26.55 sp H1 still fits inside the 86 px line.
-private const val PREVIEW_H1_SIZE_SP = 26.55f
+// the vertical rhythm. The 23.895 sp H1 still fits inside the 86 px line.
+private const val PREVIEW_H1_SIZE_SP = 26.55f * PREVIEW_FONT_SCALE
 private const val PREVIEW_H1_LINE_HEIGHT_SP = 31.3f // 86 px
-private const val PREVIEW_H2_SIZE_SP = 21.82f
+private const val PREVIEW_H2_SIZE_SP = 21.82f * PREVIEW_FONT_SCALE
 private const val PREVIEW_H2_LINE_HEIGHT_SP = 28f
+// ROUND 23 ITEM 1.1: the file header name is part of the same x0.90 scale (17.82 -> 16.038 sp); it
+// lives here so the markdown and the header name are ONE size table (the header's own tracking 0.40
+// -> 0.36 keeps its ratio to the font size). Its line height stays 24 sp (66 px), as in round 22.
+internal const val PREVIEW_HEADER_SIZE_SP = 17.82f * PREVIEW_FONT_SCALE
+internal const val PREVIEW_HEADER_LETTER_SPACING_SP = 0.4f * PREVIEW_FONT_SCALE
 // ROUND 19 ITEM 3 (owner, 2026-12-29): "Space above a section heading: about 110px between the last
 // text line's centre and the heading's centre (now about 137px)." Measured on the owner's 1080x2400
 // frame (density 2.75): with the round-18 layout gap of 110 px the visible gap from the last body
@@ -358,7 +371,11 @@ internal val PreviewBodyFont = FontFamily(
 )
 private val PreviewInlineCodeInk = Color(0xFF6CA9EE)
 private val PreviewInlineCodeChip = Color(0xFF2E2E2E)
-private val PreviewHeadingInk = Color(0xFFFFFFFF)
+// ROUND 23 ITEM 1.1 (owner, 2026-01-02): "Colour #ECECEC, not pure white." One ink for the whole
+// preview text (body, bullets, numbers, headings); the code view in AttachmentPreview uses the same
+// value through PreviewTextInk.
+internal val PreviewTextInk = Color(0xFFECECEC)
+private val PreviewHeadingInk = PreviewTextInk
 
 /** An inline-parsed preview line plus the [start..end] ranges of its inline code spans. */
 internal data class PreviewInline(val annotated: AnnotatedString, val codeRanges: List<IntRange>)
@@ -423,6 +440,7 @@ internal fun FilePreviewMarkdown(
                             lineHeight = PREVIEW_BODY_LINE_HEIGHT_SP.sp,
                             fontWeight = FontWeight.Normal, // weight 400, not light
                             letterSpacing = PREVIEW_BODY_LETTER_SPACING_SP.sp,
+                            color = PreviewTextInk,
                         )
                         1 -> MaterialTheme.typography.titleLarge.copy(
                             fontFamily = PreviewBodyFont,
@@ -456,6 +474,7 @@ internal fun FilePreviewMarkdown(
                         lineHeight = PREVIEW_BODY_LINE_HEIGHT_SP.sp,
                         fontWeight = FontWeight.Normal,
                         letterSpacing = PREVIEW_BODY_LETTER_SPACING_SP.sp,
+                        color = PreviewTextInk,
                     )
                     Box(Modifier.fillMaxWidth().testTag("preview_md_block_$index")) {
                         if (block.marker == "•") {
@@ -472,7 +491,7 @@ internal fun FilePreviewMarkdown(
                             Text(
                                 block.marker,
                                 style = bodyStyle,
-                                color = MaterialTheme.colorScheme.onBackground,
+                                color = PreviewTextInk,
                                 modifier = Modifier.offset(x = dpFromPx(PREVIEW_BULLET_DOT_LEFT_PX)).testTag("preview_md_number_$index"),
                             )
                         }

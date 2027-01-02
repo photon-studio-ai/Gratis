@@ -1,0 +1,28 @@
+# ROUND 23 — CAUSES (logged BEFORE each fix)
+
+Owner's order, 2026-01-02: polish pass from two screen recordings. Screen 1080x2400, dp = px/2.7.
+"Change ONLY what is listed; everything else is LOCKED. An empty diff means FAILED. Log the cause
+before fixing each bug. Do the parts in order, one commit per item."
+
+## PART 1 — MD FILE PREVIEW
+
+### 1.1 — every preview font size x0.90, weight 400 body/header (500 max headings), colour #ECECEC
+
+CAUSE (logged before the fix):
+- `MarkdownContent.kt` still carried the round-20 size table (`PREVIEW_BODY_SIZE_SP = 18.19f`,
+  `PREVIEW_H1_SIZE_SP = 26.55f`, `PREVIEW_H2_SIZE_SP = 21.82f`, body tracking 0.20 sp) and the file
+  header name in `AttachmentPreview.kt` was 17.82 sp with tracking 0.40 sp. On the owner's phone the
+  rendered probes measured 812 / 802 / 516 px — about 10 % bigger than the JVM probes (733 / 714 /
+  466), consistent with a 1.1 system font scale on the owner's device. That is why the owner asks for
+  x0.90 on every size; the JVM probe widths are therefore expected to be 0.90 of the round-20 ones
+  (733/714/466/548 -> 660/643/419/493 px), and the owner's phone probes 812/802/516 -> 730/714/468 as
+  the owner wrote.
+- The body and the list numbers inherited `LocalContentColor = onBackground` (#FAF8F7), the headings
+  and bullet dots used #FFFFFF, and the file header name used PreviewInk (#F0F0EE) — the owner wants
+  one ink, #ECECEC, not pure white.
+
+FIX: multiply the four listed sizes by 0.90 (body/bullets 18.19 -> 16.371 sp, H1 26.55 -> 23.895 sp,
+H2 21.82 -> 19.638 sp, header name 17.82 -> 16.038 sp), keep the line heights (body 24 sp = 66 px,
+H1 31.3 sp, H2 28 sp) and the tracking ratio (body 0.20 -> 0.18 sp; header 0.40 -> 0.36 sp); weight
+stays 400 everywhere; add `PreviewTextInk = #ECECEC` and use it for body, bullets, numbers, headings,
+header name and code view text.

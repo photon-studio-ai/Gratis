@@ -44,7 +44,8 @@ private const val BODY_PROBE = "Read all of this first. Last updated"
 private const val H1_PROBE = "Gratis: handoff context"
 private const val H2_PROBE = "1. Who, what, how"
 private const val HEADER_PROBE = "Gratis-handoff-context-s"
-private const val FIVE_PX = 6f
+// ROUND 23 ITEM 1.1: 8 px (glyph advances quantise ~2x more finely at 0.90 of the old size).
+private const val FIVE_PX = 8f
 
 @OptIn(ExperimentalTextApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -130,18 +131,24 @@ class FilePreviewRound20Test {
             realWeight400(layout.layoutInput.style.fontFamily!!)
         }
 
-        assertEquals("body 18.19 sp", 18.19f, body.layoutInput.style.fontSize.value, 0.01f)
-        assertEquals("bullet 18.19 sp", 18.19f, bullet.layoutInput.style.fontSize.value, 0.01f)
-        assertEquals("H1 26.55 sp", 26.55f, h1.layoutInput.style.fontSize.value, 0.01f)
-        assertEquals("H2 21.82 sp", 21.82f, h2.layoutInput.style.fontSize.value, 0.01f)
-        assertEquals("header 17.82 sp", 17.82f, header.layoutInput.style.fontSize.value, 0.01f)
+        // ROUND 23 ITEM 1.1: every listed size is x0.90 of the round-20 value (owner's order), so
+        // body/bullets 18.19 -> 16.371 sp, H1 26.55 -> 23.895 sp, H2 21.82 -> 19.638 sp, header
+        // 17.82 -> 16.038 sp; the tracking keeps its ratio (0.20 -> 0.18 sp, 0.40 -> 0.36 sp).
+        assertEquals("body 16.371 sp", 16.371f, body.layoutInput.style.fontSize.value, 0.01f)
+        assertEquals("bullet 16.371 sp", 16.371f, bullet.layoutInput.style.fontSize.value, 0.01f)
+        assertEquals("H1 23.895 sp", 23.895f, h1.layoutInput.style.fontSize.value, 0.01f)
+        assertEquals("H2 19.638 sp", 19.638f, h2.layoutInput.style.fontSize.value, 0.01f)
+        assertEquals("header 16.038 sp", 16.038f, header.layoutInput.style.fontSize.value, 0.01f)
         // The tiny explicit tracking that Compose's glyph plateaus require for the exact widths.
-        assertEquals("body tracking 0.20 sp", 0.2f, body.layoutInput.style.letterSpacing.value, 0.001f)
-        assertEquals("bullet tracking 0.20 sp", 0.2f, bullet.layoutInput.style.letterSpacing.value, 0.001f)
+        assertEquals("body tracking 0.18 sp", 0.18f, body.layoutInput.style.letterSpacing.value, 0.001f)
+        assertEquals("bullet tracking 0.18 sp", 0.18f, bullet.layoutInput.style.letterSpacing.value, 0.001f)
         assertEquals("H1 tracking 0", 0f, h1.layoutInput.style.letterSpacing.value, 0.001f)
         assertEquals("H2 tracking 0", 0f, h2.layoutInput.style.letterSpacing.value, 0.001f)
-        assertEquals("header tracking 0.40 sp", 0.4f, header.layoutInput.style.letterSpacing.value, 0.001f)
+        assertEquals("header tracking 0.36 sp", 0.36f, header.layoutInput.style.letterSpacing.value, 0.001f)
         assertEquals("body line height stays 66 px", 66f, body.getLineBottom(0) - body.getLineTop(0), 3f)
+        // ROUND 23 ITEM 1.1: one ink, #ECECEC, not pure white.
+        assertEquals("body ink #ECECEC", Color(0xFFECECEC), body.layoutInput.style.color)
+        assertEquals("header ink #ECECEC", Color(0xFFECECEC), header.layoutInput.style.color)
 
         // The rendered widths of the owner's own probe strings (advance width of the whole range; the
         // body/H1/H2/bullet blocks are single-line, and the header probe is the first 24 characters of
@@ -163,11 +170,13 @@ class FilePreviewRound20Test {
                 "bodyLetterSpacing=${body.layoutInput.style.letterSpacing} h1Lines=${h1.lineCount} " +
                 "h1SizeWidth=${h1.size.width} h2Lines=${h2.lineCount} headerLines=${header.lineCount}"
         )
-        assertEquals("body width 733 px", 733f, bodyWidth, FIVE_PX)
-        assertEquals("bullet width 733 px", 733f, bulletWidth, FIVE_PX)
-        assertEquals("H1 width 714 px", 714f, h1Width, FIVE_PX)
-        assertEquals("H2 width 466 px", 466f, h2Width, FIVE_PX)
-        assertEquals("header width 548 px", 548f, headerWidth, FIVE_PX)
+        // ROUND 23 ITEM 1.1: the same probes at x0.90 (round-20 widths 733 / 733 / 714 / 466 / 548
+        // scale by 0.90 -> 660 / 660 / 643 / 419 / 493).
+        assertEquals("body width 660 px", 660f, bodyWidth, FIVE_PX)
+        assertEquals("bullet width 660 px", 660f, bulletWidth, FIVE_PX)
+        assertEquals("H1 width 643 px", 643f, h1Width, FIVE_PX)
+        assertEquals("H2 width 419 px", 419f, h2Width, FIVE_PX)
+        assertEquals("header width 493 px", 493f, headerWidth, FIVE_PX)
         assertTrue("the header title still takes two lines", header.lineCount == 2)
     }
 }

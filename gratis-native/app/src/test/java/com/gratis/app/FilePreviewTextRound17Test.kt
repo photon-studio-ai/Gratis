@@ -185,8 +185,8 @@ class FilePreviewRound17Test {
         assertTrue("the markdown body must have light ink (found $ink light pixels)", ink > 1500)
         val dominant = mostCommonBright(shot, 0, 1080, y0, y1)
         assertEquals(
-            "the markdown ink must be the chat reply colour #FAF8F7",
-            0xFAF8F7, dominant
+            "the markdown ink is #ECECEC (round 23: the one preview ink)",
+            0xECECEC, dominant
         )
         // Left and right insets, measured on the pixels: the bullet hangs 13 dp left of the 67 px text
         // column (about 31 px, like the chat's reply bullets) but NO ink touches either screen edge; the

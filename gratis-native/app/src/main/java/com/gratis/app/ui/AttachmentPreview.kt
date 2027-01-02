@@ -127,6 +127,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
+import com.gratis.app.ui.PREVIEW_HEADER_LETTER_SPACING_SP
+import com.gratis.app.ui.PREVIEW_HEADER_SIZE_SP
 import com.gratis.app.ui.theme.InterTight
 import java.io.File
 import kotlinx.coroutines.delay
@@ -1751,13 +1753,16 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
                         // window, where the app inherits the Scaffold's tracking). At 0.40 sp the probe
                         // "Gratis-handoff-context-s" renders 551.7 px (ink 546.3) - within 6 px of 548.
                         // ROUND 22 ITEM A2: weight 400 and line height 24 sp (66 px per line).
+                        // ROUND 23 ITEM 1.1 (owner, 2026-01-02): the header name is part of the x0.90
+                        // type scale (17.82 -> 16.038 sp, tracking 0.40 -> 0.36 sp) and the one preview
+                        // ink #ECECEC; weight stays 400 and the line height stays 24 sp (66 px).
                         style = MaterialTheme.typography.bodyLarge.copy(
-                            color = PreviewInk,
+                            color = PreviewTextInk,
                             fontFamily = PreviewBodyFont,
                             fontWeight = FontWeight(400),
-                            fontSize = 17.82.sp,
+                            fontSize = PREVIEW_HEADER_SIZE_SP.sp,
                             lineHeight = FILE_TITLE_LINE_HEIGHT_SP.sp,
-                            letterSpacing = 0.4.sp,
+                            letterSpacing = PREVIEW_HEADER_LETTER_SPACING_SP.sp,
                         ),
                         maxLines = 2,
                         overflow = TextOverflow.Clip,
@@ -1877,7 +1882,7 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
             // sheet. The body now provides the same colour here.
             // ROUND 17 ITEM 3: the Download button and its footer are gone (the reference has none);
             // the text area runs all the way down and fades out at the bottom.
-            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+            CompositionLocalProvider(LocalContentColor provides PreviewTextInk) {
                 Column(Modifier.fillMaxSize().padding(top = sheetDp(FILE_HEADER_H_PX))) {
                 Box(
                     Modifier
