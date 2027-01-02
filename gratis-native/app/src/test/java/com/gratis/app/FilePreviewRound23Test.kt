@@ -26,6 +26,8 @@ import androidx.compose.ui.test.performTouchInput
 import com.gratis.app.ui.AttachmentPreviewOverlay
 import com.gratis.app.ui.ComposerAttachmentKind
 import com.gratis.app.ui.PreviewAttachment
+import com.gratis.app.ui.PreviewCodeModeKey
+import com.gratis.app.ui.PreviewCodeTextGlyphKey
 import com.gratis.app.ui.PreviewCopyPressKey
 import com.gratis.app.ui.PreviewCopyShownKey
 import com.gratis.app.ui.PreviewSelectableKey
@@ -160,5 +162,35 @@ class FilePreviewRound23Test {
         compose.mainClock.advanceTimeBy(300)
         compose.waitForIdle()
         assertEquals("after 2 s: back to the copy icon", 0f, copy.fetchSemanticsNode().config[PreviewCopyShownKey], 0.05f)
+    }
+
+    @Test
+    fun theCodeToggleShowsTheTtTextIconInCodeViewAndHasTheGreyCirclePress() {
+        render(textFile())
+        val toggle = compose.onNodeWithTag("preview_code_toggle", useUnmergedTree = true)
+        fun config() = toggle.fetchSemanticsNode().config
+        assertEquals("normal view: code mode false", false, config()[PreviewCodeModeKey])
+        assertEquals("normal view: </> glyph, not tT", false, config()[PreviewCodeTextGlyphKey])
+
+        // Grey circle press on the code button (same as the copy button).
+        toggle.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(150)
+        compose.waitForIdle()
+        val pressAlpha = toggle.fetchSemanticsNode().config[PreviewCopyPressKey]
+        assertTrue("a grey circle press is visible while held (alpha $pressAlpha)", pressAlpha > 0.5f)
+        toggle.performTouchInput { up() }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(300)
+        compose.waitForIdle()
+
+        // After the tap: code view + the tT text glyph.
+        assertEquals("code view: code mode true", true, config()[PreviewCodeModeKey])
+        assertEquals("code view: the icon is the tT text glyph", true, config()[PreviewCodeTextGlyphKey])
+
+        // Tap again -> back to the rendered view and the </> glyph.
+        toggle.performClick()
+        compose.waitForIdle()
+        assertEquals("back to rendered: code mode false", false, config()[PreviewCodeModeKey])
+        assertEquals("back to rendered: </> glyph again", false, config()[PreviewCodeTextGlyphKey])
     }
 }

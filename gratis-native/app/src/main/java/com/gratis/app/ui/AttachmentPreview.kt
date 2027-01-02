@@ -262,6 +262,8 @@ internal val PreviewCodeModeKey = SemanticsPropertyKey<Boolean>("PreviewCodeMode
 internal val PreviewSelectableKey = SemanticsPropertyKey<Boolean>("PreviewSelectable")
 /** ROUND 23 ITEM 1.2: the selection highlight colour in use (the owner asked for blue). */
 internal val PreviewSelectionArgbKey = SemanticsPropertyKey<Int>("PreviewSelectionArgb")
+/** ROUND 23 ITEM 1.4: true when the code toggle shows the "tT" text glyph (in code view). */
+internal val PreviewCodeTextGlyphKey = SemanticsPropertyKey<Boolean>("PreviewCodeTextGlyph")
 /** ROUND 23 ITEM 1.3: 0 = copy icon shown, 1 = the green check shown (180 ms progress). */
 internal val PreviewCopyShownKey = SemanticsPropertyKey<Float>("PreviewCopyShown")
 /** ROUND 23 ITEM 1.3: the grey press circle's alpha (1 while the finger is down). */
@@ -1734,6 +1736,14 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
         animationSpec = tween(durationMillis = 90, easing = LinearEasing),
         label = "copy press circle",
     )
+    // ROUND 23 ITEM 1.4: the code toggle shares the same grey circle press as the copy button.
+    val codeInteraction = remember { MutableInteractionSource() }
+    val codePressed by codeInteraction.collectIsPressedAsState()
+    val codePressAlpha by animateFloatAsState(
+        targetValue = if (codePressed) 1f else 0f,
+        animationSpec = tween(durationMillis = 90, easing = LinearEasing),
+        label = "code press circle",
+    )
     GratisSheetHost(
         sheetTag = "preview_file_page",
         scrimTag = "preview_file_scrim",
@@ -1821,9 +1831,10 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
                     )
                 }
                 if (isText) {
-                    // ROUND 18 ITEM 3: the "Code Render" pill is replaced by ONE </> icon: 53 x 38 px ink,
-                    // centre (843, 235); it toggles Rendered <-> Code (PreviewCodeModeKey publishes the
-                    // state for the tests).
+                    // ROUND 18 ITEM 3: the "Code Render" pill is replaced by ONE icon, centre (843, 235);
+                    // it toggles Rendered <-> Code (PreviewCodeModeKey publishes the state for the tests).
+                    // ROUND 23 ITEM 1.4 (owner, 2026-01-02): in the CODE view its icon becomes a "tT"
+                    // (text) icon — never the blue </> — and it shares the copy button's grey circle press.
                     Box(
                         Modifier
                             .offset(
@@ -1832,40 +1843,65 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
                             )
                             .size(sheetDp(FILE_ICON_TOUCH_PX))
                             .clip(CircleShape)
-                            .gratisTap(onClick = { rendered = !rendered })
+                            .clickable(
+                                interactionSource = codeInteraction,
+                                indication = null,
+                            ) { rendered = !rendered }
                             .semantics {
-                                contentDescription = "Code"
+                                contentDescription = if (rendered) "Code" else "Text"
                                 this[PreviewCodeModeKey] = !rendered
+                                this[PreviewCodeTextGlyphKey] = !rendered
+                                this[PreviewCopyPressKey] = codePressAlpha
                             }
                             .testTag("preview_code_toggle"),
                         contentAlignment = Alignment.Center,
                     ) {
+                        Box(
+                            Modifier
+                                .matchParentSize()
+                                .background(PreviewPressCircle.copy(alpha = codePressAlpha), CircleShape)
+                                .testTag("preview_code_press")
+                        )
                         androidx.compose.foundation.Canvas(
-                            Modifier.size(width = sheetDp(FILE_CODE_INK_W_PX), height = sheetDp(FILE_CODE_INK_H_PX))
+                            Modifier
+                                .size(width = sheetDp(FILE_CODE_INK_W_PX), height = sheetDp(FILE_CODE_INK_H_PX))
+                                .testTag("preview_code_glyph")
                         ) {
-                            // Our own </> glyph in a 53 x 38 px box: "<", "/", ">", 4 px stroke, round caps.
                             val w = size.width
                             val h = size.height
-                            val stroke = h * 0.105f
+                            val stroke = h * 0.115f
                             val pen = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                            val ink = if (rendered) PreviewInk else Color(0xFF6CA9EE)
-                            val pad = stroke / 2f
-                            // "<"
-                            val p1 = Path().apply {
-                                moveTo(w * 0.26f, h * 0.12f)
-                                lineTo(pad + w * 0.02f, h * 0.5f)
-                                lineTo(w * 0.26f, h * 0.88f)
+                            val ink = PreviewInk
+                            if (rendered) {
+                                // Rendered view: our </> glyph in the box: "<", "/", ">", round caps.
+                                val pad = stroke / 2f
+                                val p1 = Path().apply {
+                                    moveTo(w * 0.26f, h * 0.12f)
+                                    lineTo(pad + w * 0.02f, h * 0.5f)
+                                    lineTo(w * 0.26f, h * 0.88f)
+                                }
+                                drawPath(p1, ink, style = pen)
+                                drawLine(ink, Offset(w * 0.56f, h * 0.06f), Offset(w * 0.44f, h * 0.94f), strokeWidth = stroke, cap = StrokeCap.Round)
+                                val p2 = Path().apply {
+                                    moveTo(w * 0.74f, h * 0.12f)
+                                    lineTo(w - pad - w * 0.02f, h * 0.5f)
+                                    lineTo(w * 0.74f, h * 0.88f)
+                                }
+                                drawPath(p2, ink, style = pen)
+                            } else {
+                                // Code view: the "tT" text icon (big T + small t), same header ink.
+                                // Big T: top bar and centred stem.
+                                drawLine(ink, Offset(w * 0.30f, h * 0.16f), Offset(w * 0.62f, h * 0.16f), strokeWidth = stroke, cap = StrokeCap.Round)
+                                drawLine(ink, Offset(w * 0.46f, h * 0.16f), Offset(w * 0.46f, h * 0.86f), strokeWidth = stroke, cap = StrokeCap.Round)
+                                // Small t: curved stem with a right foot, and a crossbar.
+                                val tStem = Path().apply {
+                                    moveTo(w * 0.80f, h * 0.28f)
+                                    lineTo(w * 0.80f, h * 0.66f)
+                                    quadraticBezierTo(w * 0.80f, h * 0.80f, w * 0.93f, h * 0.80f)
+                                }
+                                drawPath(tStem, ink, style = pen)
+                                drawLine(ink, Offset(w * 0.70f, h * 0.42f), Offset(w * 0.90f, h * 0.42f), strokeWidth = stroke, cap = StrokeCap.Round)
                             }
-                            drawPath(p1, ink, style = pen)
-                            // "/"
-                            drawLine(ink, Offset(w * 0.56f, h * 0.06f), Offset(w * 0.44f, h * 0.94f), strokeWidth = stroke, cap = StrokeCap.Round)
-                            // ">"
-                            val p2 = Path().apply {
-                                moveTo(w * 0.74f, h * 0.12f)
-                                lineTo(w - pad - w * 0.02f, h * 0.5f)
-                                lineTo(w * 0.74f, h * 0.88f)
-                            }
-                            drawPath(p2, ink, style = pen)
                         }
                     }
                     // Copy: ROUND 23 ITEM 1.3 (owner, 2026-01-02). The SAME copy glyph shape as round 22

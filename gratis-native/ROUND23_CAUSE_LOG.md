@@ -57,3 +57,18 @@ the icon while pressed (~90 ms, `PreviewCopyPressKey`); on tap the file text goe
 and a `copied` flag drives ONE 180 ms progress (`PreviewCopyShownKey`): the copy glyph fades to 0 and
 scales 1 -> 0.65 while a #34C759 check fades 0 -> 1 and scales 0.55 -> 1 over the same 180 ms; a
 `LaunchedEffect(copied)` resets the flag after 2 s so the copy icon returns.
+
+### 1.4 — code button: its icon becomes a "tT" (text) icon in code view, not a blue </>, same grey circle press
+
+CAUSE (logged before the fix):
+- The file-header code toggle always drew the `</>` glyph; in code mode its ink switched to the
+  link blue #6CA9EE (`val ink = if (rendered) PreviewInk else Color(0xFF6CA9EE)`). The owner wants
+  the code view's button to show a "tT" text icon instead (to go back to the rendered text), in the
+  normal header ink, not blue.
+- Its press feedback was only the shared `.gratisTap` scale/alpha; the copy button now uses a grey
+  circle press (item 1.3), and this button must share it.
+
+FIX: while `rendered` is true the button draws the `</>` glyph; in code view (`rendered` false) it
+draws a "tT" text glyph (big T + small t) in PreviewInk — no blue any more. The button gets the same
+90 ms grey circle (#3A3A3A) press as the copy button, behind the icon (tag `preview_code_press`),
+and publishes the glyph state with `PreviewCodeTextGlyphKey`.
