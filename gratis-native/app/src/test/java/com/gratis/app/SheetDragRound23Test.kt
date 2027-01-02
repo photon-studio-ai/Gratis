@@ -220,8 +220,17 @@ class SheetDragRound23Test {
             moveBy(Offset(0f, 140f), delayMillis = 8)
             up()
         }
+        compose.waitForIdle()
+        val flickTop = if (exists("preview_file_page")) bounds("preview_file_page").top else -1f
+        val flickOpened = opened.value
+        val flickScroll = if (exists("preview_file_content_markdown")) scrollY(body()) else -1f
         settle(700)
-        assertTrue("a flick down on the text at the top must NOT close the preview", exists("preview_file_page"))
+        println("FLICK23 mid top=$flickTop opened=$flickOpened scroll=$flickScroll after exists=${exists("preview_file_page")}")
+        assertTrue(
+            "a flick down on the text at the top must NOT close the preview " +
+                "(mid top=$flickTop, opened mid=$flickOpened, scroll=$flickScroll, opened now=${opened.value})",
+            exists("preview_file_page"),
+        )
         assertEquals("it springs back to y=132", 132f, bounds("preview_file_page").top, 2f)
     }
 }
