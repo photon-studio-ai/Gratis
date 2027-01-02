@@ -1,38 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  ic_mic: the dictation glyph on the composer's grey disc.
-
-  ITEM 8 (owner, newest numbers): the glyph ink is 50 x 56 px on his 1080 px screen, in #C8C8C8.
-  The ink box of this drawing is 20.05 x 22.45 units - the U-arc was widened by one unit
-  (radius 9.4, sweep 18.8) so the ink's own shape is 50 / 56 = 0.893 like the reference, instead of
-  the 0.864 it was. At the caller's 21.76 dp box that paints:
-      width  = 20.05 x (21.76 / 24) x 2.75 = 50.0 px
-      height = 22.45 x (21.76 / 24) x 2.75 = 56.0 px
-  The old 23 dp box painted 51 x 59 px, which is the pair the owner corrected.
-  Shape: capsule body with rounded ends, a U-shaped arc, a short stem; 1.25 unit stroke, round caps.
--->
+<!-- Generated from Lucide (lucide-static 1.79.0, ISC licence - see app/src/main/assets/licenses/
+     lucide-ISC.txt) by scripts/make-lucide-drawables.py. 24 unit grid, stroke 2, round caps and
+     joins: one stroke and one style everywhere; tinted at the call site. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- capsule body: 8 wide, 12 tall, fully rounded ends -->
     <path
-        android:pathData="M12,1.4 a4.8,4.8 0 0 1 4.8,4.8 v3.4 a4.8,4.8 0 0 1 -9.6,0 v-3.4 a4.8,4.8 0 0 1 4.8,-4.8 z"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="1.25"
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2"
         android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    <!-- U-shaped arc under the capsule: radius 9.4, sweep 18.8, so the ink is 0.893 as wide as it is tall -->
+        android:strokeLineJoin="round"
+        android:pathData="M12 19v3" />
     <path
-        android:pathData="M2.6,10.4 v1.2 a9.4,7.6 0 0 0 18.8,0 v-1.2"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="1.25"
-        android:strokeLineCap="round" />
-    <!-- stem -->
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M19 10v2a7 7 0 0 1-14 0v-2" />
     <path
-        android:pathData="M12,19.4 v3.2"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="1.25"
-        android:strokeLineCap="round" />
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M12,2 h0 a3,3 0 0,1 3,3 v7 a3,3 0 0,1 -3,3 h0 a3,3 0 0,1 -3,-3 v-7 a3,3 0 0,1 3,-3 Z" />
 </vector>

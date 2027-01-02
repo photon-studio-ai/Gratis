@@ -1,0 +1,20 @@
+<!-- @license our own drawing, on the same 24 px grid and stroke as Lucide (ISC) -->
+<!-- 05-reply-done-dark / 04-reply-streaming-dark draw the menu as THREE LEFT-ALIGNED LINES OF
+     DIFFERENT LENGTHS: two full lines and a half line (ink 50 / 50 / 25 px wide, 19.5 px apart).
+     Lucide's `menu` has three equal lines, so this one is drawn to match the reference. -->
+<svg
+  class="lucide lucide-menu-left"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M3.3 5.2h17.4" />
+  <path d="M3.3 12h17.4" />
+  <path d="M3.3 18.8h8.7" />
+</svg>

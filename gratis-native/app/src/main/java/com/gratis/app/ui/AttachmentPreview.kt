@@ -74,6 +74,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.TextSelectionColors
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -115,6 +116,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.contentDescription
@@ -686,7 +688,8 @@ private fun ImagePreview(
                 glyphPadPx = 2f,
                 enabled = !hidden,
                 onClick = { showComingSoon = true },
-                drawGlyph = { tint, px -> drawPencilVector(tint, px) },
+                // ROUND 23 PART 5: Lucide `pencil` vector drawable (normalised to the visible 50 px).
+                iconRes = com.gratis.app.R.drawable.ic_preview_pencil,
             )
             // X: exact 24 x 24 vector, 46 px box, stroke 2 (scaled), round caps.
             ImageHeaderIconButton(
@@ -701,7 +704,8 @@ private fun ImagePreview(
                 glyphPadPx = 2f,
                 enabled = !hidden,
                 onClick = { close() },
-                drawGlyph = { tint, px -> drawXVector(tint, px) },
+                // ROUND 23 PART 5: Lucide `x` vector drawable (normalised to the visible 46 px).
+                iconRes = com.gratis.app.R.drawable.ic_preview_x,
             )
         }
         if (showComingSoon) {
@@ -1340,33 +1344,17 @@ private fun VideoSheetPreview(
                             .testTag("preview_play"),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Canvas(Modifier.size(previewDp(VIDEO_PLAY_GLYPH_PX))) {
-                            val w = size.width
-                            if (playing) {
-                                val barW = w * 0.26f
-                                val barH = w * 0.86f
-                                drawRoundRect(
-                                    color = PreviewInk,
-                                    topLeft = Offset(w * 0.14f, w * 0.07f),
-                                    size = Size(barW, barH),
-                                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(barW * 0.25f),
-                                )
-                                drawRoundRect(
-                                    color = PreviewInk,
-                                    topLeft = Offset(w * 0.60f, w * 0.07f),
-                                    size = Size(barW, barH),
-                                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(barW * 0.25f),
-                                )
-                            } else {
-                                val path = Path().apply {
-                                    moveTo(w * 0.22f, w * 0.08f)
-                                    lineTo(w * 0.86f, w * 0.50f)
-                                    lineTo(w * 0.22f, w * 0.92f)
-                                    close()
-                                }
-                                drawPath(path, PreviewInk)
-                            }
-                        }
+                        // ROUND 23 PART 5: Lucide `play` / `pause` vector drawables (filled), visible
+                        // 70 px, normalised to the viewport.
+                        Icon(
+                            painter = painterResource(
+                                if (playing) com.gratis.app.R.drawable.ic_preview_pause
+                                else com.gratis.app.R.drawable.ic_preview_play
+                            ),
+                            contentDescription = null,
+                            tint = PreviewInk,
+                            modifier = Modifier.size(previewDp(VIDEO_PLAY_GLYPH_PX)),
+                        )
                     }
                 }
             }
@@ -1413,7 +1401,8 @@ private fun VideoSheetPreview(
                         discPx = VIDEO_FULLSCREEN_DISC_PX,
                         discColor = Color(0x80000000),
                         onClick = { fullscreen = !fullscreen },
-                        drawGlyph = { tint, px -> drawFullscreenVector(tint, px) },
+                        // ROUND 23 PART 5: Lucide `maximize-2` (four rounded corners) vector drawable.
+                        iconRes = com.gratis.app.R.drawable.ic_preview_fullscreen,
                     )
 
                     // ---- SEEK: track x 30..1041, centre y=2048; thumb 39 px, starts at x=44 --------
@@ -1468,13 +1457,16 @@ private fun VideoSheetPreview(
                 contentAlignment = Alignment.Center,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Canvas(
-                        Modifier
+                    // ROUND 23 PART 5: the Download icon is the Lucide-style arrow-down-to-line vector
+                    // drawable (ink normalised: a 48 px box shows the 48 px icon), 5 px round stroke.
+                    Icon(
+                        painter = painterResource(com.gratis.app.R.drawable.ic_download_48),
+                        contentDescription = null,
+                        tint = if (hasBytes) PreviewInk else PreviewMuted,
+                        modifier = Modifier
                             .size(previewDp(VIDEO_DOWNLOAD_ICON_PX))
-                            .testTag("preview_download_icon")
-                    ) {
-                        drawDownloadVector(if (hasBytes) PreviewInk else PreviewMuted, VIDEO_DOWNLOAD_ICON_PX)
-                    }
+                            .testTag("preview_download_icon"),
+                    )
                     Spacer(Modifier.width(previewDp(VIDEO_DOWNLOAD_ICON_GAP_PX)))
                     Text(
                         "Download",
@@ -1542,7 +1534,8 @@ private fun VideoSheetHeader(
             centerY = centreY,
             glyphPx = VIDEO_X_GLYPH_PX,
             onClick = onClose,
-            drawGlyph = { tint, px -> drawXVector(tint, px) },
+            // ROUND 23 PART 5: Lucide `x` vector drawable.
+            iconRes = com.gratis.app.R.drawable.ic_preview_x,
         )
         ImageHeaderIconButton(
             tag = "preview_share",
@@ -1552,7 +1545,8 @@ private fun VideoSheetHeader(
             centerY = centreY,
             glyphPx = VIDEO_SHARE_GLYPH_PX,
             onClick = onShare,
-            drawGlyph = { tint, px -> drawShareVector(tint, px) },
+            // ROUND 23 PART 5: Lucide `upload` (tray + up arrow) vector drawable.
+            iconRes = com.gratis.app.R.drawable.ic_preview_share,
         )
     }
 }
@@ -1865,14 +1859,16 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
                         .testTag("preview_close"),
                     contentAlignment = Alignment.Center,
                 ) {
-                    androidx.compose.foundation.Canvas(Modifier.size(sheetDp(FILE_X_INK_PX))) {
-                        val s = size.minDimension
-                        val stroke = s * 0.11f
-                        val a = stroke / 2f
-                        val b = s - stroke / 2f
-                        drawLine(PreviewInk, Offset(a, a), Offset(b, b), strokeWidth = stroke, cap = StrokeCap.Round)
-                        drawLine(PreviewInk, Offset(b, a), Offset(a, b), strokeWidth = stroke, cap = StrokeCap.Round)
-                    }
+                    // ROUND 23 PART 5: the file preview's X is the Lucide `x` vector drawable
+                    // (ic_preview_x, normalised: a 45 px box shows the 45 px icon), same centre (105, 236).
+                    Icon(
+                        painter = painterResource(com.gratis.app.R.drawable.ic_preview_x),
+                        contentDescription = null,
+                        tint = PreviewInk,
+                        modifier = Modifier
+                            .size(sheetDp(FILE_X_INK_PX))
+                            .testTag("preview_close_glyph"),
+                    )
                 }
                 // File name centred in the space between the X and the right controls, on two lines.
                 // ROUND 22 ITEM A2 (owner, 2026-12-31): the two-line block is vertically centred on the
@@ -2318,7 +2314,10 @@ private fun ImageHeaderIconButton(
     // 108 px circle). 0 = no disc (the header X / share keep their no-disc look).
     discPx: Float = 0f,
     discColor: Color = Color(0x80000000),
-    drawGlyph: DrawScope.(Color, Float) -> Unit,
+    // ROUND 23 PART 5 (owner, 2026-01-02): a Lucide vector drawable in place of the hand-drawn glyph.
+    // Its ink is normalised to the viewport, so a box of glyphPx shows a glyphPx visible icon.
+    iconRes: Int? = null,
+    drawGlyph: DrawScope.(Color, Float) -> Unit = { _, _ -> },
 ) {
     Box(
         Modifier
@@ -2337,11 +2336,20 @@ private fun ImageHeaderIconButton(
                     .testTag(tag + "_disc")
             )
         }
-        Canvas(Modifier.size(previewDp(glyphPx + glyphPadPx * 2f)).testTag(glyphTag)) {
-            if (glyphPadPx > 0f) {
-                translate(left = glyphPadPx, top = glyphPadPx) { drawGlyph(Color.White, glyphPx) }
-            } else {
-                drawGlyph(Color.White, glyphPx)
+        if (iconRes != null) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(previewDp(glyphPx)).testTag(glyphTag),
+            )
+        } else {
+            Canvas(Modifier.size(previewDp(glyphPx + glyphPadPx * 2f)).testTag(glyphTag)) {
+                if (glyphPadPx > 0f) {
+                    translate(left = glyphPadPx, top = glyphPadPx) { drawGlyph(Color.White, glyphPx) }
+                } else {
+                    drawGlyph(Color.White, glyphPx)
+                }
             }
         }
     }

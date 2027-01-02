@@ -126,6 +126,15 @@ internal fun DrawScope.drawDockIcon(key: String, tint: Color, cut: Color) {
                 size = Size(26f * s, 26f * s),
                 cornerRadius = CornerRadius(12f * s, 12f * s),
             )
+            // ROUND 23 PART 5 (owner, 2026-01-02): "two filled rounded bubbles, clean gap between
+            // them, both with small tails" — the small bubble gets its own small tail too.
+            val smallTail = Path().apply {
+                moveTo(47f * s, 45f * s)
+                lineTo(55f * s, 53f * s)
+                lineTo(39f * s, 50f * s)
+                close()
+            }
+            drawPath(smallTail, tint)
         }
         "projects" -> {
             // TWO SHORT STACKED LINES above an OPEN BOX: the top line is the shorter (26 px), the second
@@ -143,11 +152,16 @@ internal fun DrawScope.drawDockIcon(key: String, tint: Color, cut: Color) {
                 size = Size(40f * s, 4f * s),
                 cornerRadius = CornerRadius(2f * s, 2f * s),
             )
+            // ROUND 23 PART 5 (owner, 2026-01-02): "Projects: rounded bottom corners, about 7 px
+            // radius." The tray's two bottom corners are quadratic arcs of ~7 px (with the 4 px round
+            // stroke the visible rounding is ~9 px).
             val box = Path().apply {
                 moveTo(7f * s, 21f * s)
                 lineTo(50f * s, 21f * s)
-                lineTo(46f * s, 52f * s)
-                lineTo(11f * s, 52f * s)
+                lineTo(46.5f * s, 45f * s)
+                quadraticBezierTo(45.8f * s, 52f * s, 39f * s, 52f * s)
+                lineTo(18f * s, 52f * s)
+                quadraticBezierTo(11.2f * s, 52f * s, 10.5f * s, 45f * s)
                 close()
             }
             drawPath(
@@ -157,13 +171,14 @@ internal fun DrawScope.drawDockIcon(key: String, tint: Color, cut: Color) {
             )
         }
         "code" -> {
-            // A ROUNDED SQUARE OUTLINE WITH < > INSIDE: 49 px square, corner radius 11 px, 4 px stroke;
-            // two chevrons, each 9 px wide and 16 px tall, 4 px stroke with rounded ends.
+            // ROUND 23 PART 5 (owner, 2026-01-02): "Code: 48x48 box (now 51), slightly tighter
+            // corners." The visible (outer) box is 48 px: centre-line 44 px + the 4 px stroke; the
+            // outer corner radius is 11 px (was ~13 px): centre-line radius 9 px.
             drawRoundRect(
                 color = tint,
-                topLeft = Offset(4f * s, 4f * s),
-                size = Size(49f * s, 49f * s),
-                cornerRadius = CornerRadius(11f * s, 11f * s),
+                topLeft = Offset(6.5f * s, 6.5f * s),
+                size = Size(44f * s, 44f * s),
+                cornerRadius = CornerRadius(9f * s, 9f * s),
                 style = Stroke(width = stroke),
             )
             val left = Path().apply {
@@ -194,6 +209,16 @@ internal fun DrawScope.drawDockIcon(key: String, tint: Color, cut: Color) {
                 )
             }
             rotate(degrees = -8f, pivot = Offset(17f * s, 36f * s)) {
+                // ROUND 23 PART 5 (owner, 2026-01-02): "two rounded cards; front card HIDES the lines of
+                // the back card (now lines cross)". Fill the front card's outer shape with the colour
+                // behind the icon (the pill when selected, the page otherwise) BEFORE stroking it, so
+                // the back card's lines never show through the front card.
+                drawRoundRect(
+                    color = cut,
+                    topLeft = Offset(4f * s, 19f * s),
+                    size = Size(26f * s, 34f * s),
+                    cornerRadius = CornerRadius(6f * s, 6f * s),
+                )
                 drawRoundRect(
                     color = tint,
                     topLeft = Offset(4f * s, 19f * s),

@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Magnifier for the Chats list search field, reference 18. 24 dp viewport. -->
+<!-- Generated from Lucide (lucide-static 1.79.0, ISC licence - see app/src/main/assets/licenses/
+     lucide-ISC.txt) by scripts/make-lucide-drawables.py. 24 unit grid, stroke 2, round caps and
+     joins: one stroke and one style everywhere; tinted at the call site. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
@@ -8,7 +10,15 @@
     <path
         android:fillColor="@android:color/transparent"
         android:strokeColor="#FF000000"
-        android:strokeWidth="1.6"
+        android:strokeWidth="2"
         android:strokeLineCap="round"
-        android:pathData="M10.6,3.6a7,7 0 1,0 0,14a7,7 0 1,0 0,-14Z M15.8,15.8L21,21" />
+        android:strokeLineJoin="round"
+        android:pathData="m21 21-4.34-4.34" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M3,11 a8,8 0 1,0 16,0 a8,8 0 1,0 -16,0 Z" />
 </vector>

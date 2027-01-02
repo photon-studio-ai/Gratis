@@ -233,3 +233,40 @@ opacity at rest, during the press and during a drag. The sweep highlight band is
 restore at full strength. A pixel test (SheetRowRound23Test) captures the Record video row and the
 Camera tile before, during and after a press-drag and asserts the #1F1F1F card is present in all
 three frames.
+
+## PART 5 — ICONS (Lucide, ISC)
+
+CAUSE (logged before the fix):
+- The icon set was a mix of hand-drawn Canvas glyphs and hand-written vector XMLs with different
+  stroke widths (1.25, 1.5, 1.6, 1.7, 1.8, 2.6, 4 and 5 px), different grids and several jagged
+  shapes: the top-bar search was a small lens with a long handle; the ghost was 45 px wide with
+  jagged teeth; the dock's chats icon had a tail on only one bubble; projects had sharp bottom
+  corners; the code box was 51 px with wide corners; the artifacts cards' back card lines crossed the
+  front card; previews drew their own X / pencil / share / fullscreen / play / download glyphs;
+  the Add-to-chat sheet used eleven hand-drawn Canvas glyphs. There was no Lucide licence note in
+  the app assets.
+
+FIX (lucide-static 1.79.0, ISC — lucide-src/, app/src/main/assets/licenses/lucide-ISC.txt):
+- `scripts/make-lucide-drawables.py` generates Android vector drawables from the Lucide SVGs: one
+  24-unit grid, stroke 2, round caps and round joins, tinted at the call site (37 app drawables
+  replaced/added: camera, photos, file, archive, web, close, back, chevron, check, plus, mic, send,
+  stop, voice (audio-lines), edit, more, expand, read, share (upload), arrow-down, thumbs, retry,
+  filter, video, connectors (plug), private (eye-off), text …). Six preview drawables are normalised
+  so the visible ink fills the 24-unit viewport (a box of N px shows an N px icon): x, pencil,
+  share, fullscreen (maximize-2), filled play, filled pause.
+- Top bar: search → Lucide `search` at visible 50 x 50 px with a 44 px lens and a SHORT handle
+  (`ic_search_50.xml`); ghost → Lucide `ghost` idea at visible 50 x 50 px with a round dome, 2 dot
+  eyes and 3 soft waves at the bottom (`ic_ghost_50.xml`); menu KEPT as is.
+- Bottom dock (Canvas, because the bubble gap needs the dynamic pill/page cut colour): chats = two
+  filled rounded bubbles, clean gap, small tails on BOTH; projects = tray with rounded bottom
+  corners (~7 px); code = 48 px visible box (was 51) with tighter corners (centre-line radius 9 px);
+  artifacts = two rounded cards, the front card filled with the cut colour so the back card's lines
+  are hidden.
+- Add-to-chat sheet: `SheetGlyphIcon` now draws the Lucide drawables (camera, image, file, video,
+  archive, globe, plug, chevron-right, check, x, chevron-left) at the same glyphSize/tint.
+- Previews: X (file, video, image), pencil (image), share, fullscreen, play/pause and the download
+  arrow-down-to-line are Lucide vector drawables at their existing positions/sizes; the copy icon
+  keeps its current shape (owner's order) and the Gratis logo is untouched.
+- Licence: `app/src/main/assets/licenses/lucide-ISC.txt` added; Settings' licence line already
+  names "Lucide icons: ISC license".
+- Icon sheet: `scripts/render-icon-sheet.py` rasterised the drawables to `final-apk/icons-round23.png`.

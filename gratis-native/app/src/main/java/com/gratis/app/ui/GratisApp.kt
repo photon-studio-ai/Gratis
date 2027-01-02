@@ -1283,27 +1283,15 @@ internal fun ChatHeader(
                                 .testTag("chat_top_search"),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Canvas(Modifier.size(glyphDp).testTag("chat_top_search_glyph")) {
-                                // D (2026-12-23): drawn by us, in the owner's 50 px box, with a 5 px
-                                // rounded white stroke: a circle and a handle.
-                                val s = size.width / GratisShellSpec.TopBarGlyphPx
-                                val stroke = GratisShellSpec.TopBarGlyphStrokePx * s
-                                val c = Offset(19f * s, 19f * s)
-                                val r = 15.5f * s
-                                drawCircle(
-                                    ChatTopBarInk,
-                                    radius = r,
-                                    center = c,
-                                    style = Stroke(width = stroke, cap = StrokeCap.Round),
-                                )
-                                drawLine(
-                                    ChatTopBarInk,
-                                    start = Offset(c.x + r * 0.7071f, c.y + r * 0.7071f),
-                                    end = Offset(46.5f * s, 46.5f * s),
-                                    strokeWidth = stroke,
-                                    cap = StrokeCap.Round,
-                                )
-                            }
+                            // ROUND 23 PART 5 (owner, 2026-01-02): the Lucide `search` icon as a vector
+                            // drawable, visible 50 x 50 px — a 44 px lens and a SHORT handle, 5 px round
+                            // stroke (the old one was a small lens with a long handle).
+                            Icon(
+                                painterResource(com.gratis.app.R.drawable.ic_search_50),
+                                contentDescription = null,
+                                tint = ChatTopBarInk,
+                                modifier = Modifier.size(glyphDp).testTag("chat_top_search_glyph"),
+                            )
                         }
                         Spacer(Modifier.width(gapDp))
                         Box(
@@ -1316,41 +1304,18 @@ internal fun ChatHeader(
                             // ITEM 4: on send the GHOST GLYPH dims to 40 % (the pill behind it stays
                             // #2E2E2E, as the owner's reference shows); the ghost has no click action in
                             // this app, so it also cannot be tapped while sending.
-                            Canvas(
-                                Modifier
+                            // ROUND 23 PART 5 (owner, 2026-01-02): the Lucide `ghost` icon as a vector
+                            // drawable, visible 50 x 50 px: a round dome, 2 dot eyes and 3 soft waves at
+                            // the bottom (the old one was 45 px wide with jagged teeth).
+                            Icon(
+                                painterResource(com.gratis.app.R.drawable.ic_ghost_50),
+                                contentDescription = null,
+                                tint = ChatTopBarInk,
+                                modifier = Modifier
                                     .size(glyphDp)
                                     .graphicsLayer { alpha = ghostAlpha }
-                                    .testTag("chat_top_ghost_glyph")
-                            ) {
-                                // D (2026-12-23): our own ghost in the owner's 50 px box: a 5 px rounded
-                                // white stroke, a domed head, two small eyes, and a WAVY bottom.
-                                val s = size.width / GratisShellSpec.TopBarGlyphPx
-                                val stroke = GratisShellSpec.TopBarGlyphStrokePx * s
-                                val w = 40f * s
-                                val h = 34f * s
-                                val left = (size.width - w) / 2f
-                                val top = 3f * s
-                                val bottom = top + h
-                                val path = Path().apply {
-                                    moveTo(left, bottom)
-                                    lineTo(left, top + h * 0.42f)
-                                    cubicTo(left, top + h * 0.14f, left + w * 0.22f, top, left + w * 0.5f, top)
-                                    cubicTo(left + w * 0.78f, top, left + w, top + h * 0.14f, left + w, top + h * 0.42f)
-                                    lineTo(left + w, bottom)
-                                    quadraticBezierTo(left + w * 0.875f, bottom + 16f * s, left + w * 0.75f, bottom)
-                                    quadraticBezierTo(left + w * 0.625f, bottom + 16f * s, left + w * 0.5f, bottom)
-                                    quadraticBezierTo(left + w * 0.375f, bottom + 16f * s, left + w * 0.25f, bottom)
-                                    quadraticBezierTo(left + w * 0.125f, bottom + 16f * s, left, bottom)
-                                    close()
-                                }
-                                drawPath(
-                                    path,
-                                    ChatTopBarInk,
-                                    style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
-                                )
-                                drawCircle(ChatTopBarInk, radius = 2.5f * s, center = Offset(left + w * 0.32f, top + h * 0.38f))
-                                drawCircle(ChatTopBarInk, radius = 2.5f * s, center = Offset(left + w * 0.68f, top + h * 0.38f))
-                            }
+                                    .testTag("chat_top_ghost_glyph"),
+                            )
                         }
                     }
                 } else {

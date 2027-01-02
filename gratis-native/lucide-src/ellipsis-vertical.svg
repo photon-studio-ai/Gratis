@@ -1,0 +1,20 @@
+<!-- @license lucide-static v1.79.0 - ISC (shape rotated: Lucide has no vertical
+     ellipsis file at this release under that name, so the same three dots are drawn in a column,
+     which is what 04-reply-streaming-dark shows in the chat header: ink 10 px wide, three 10 px
+     dots stacked 17 px apart) -->
+<svg
+  class="lucide lucide-ellipsis-vertical"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <circle cx="12" cy="5" r="1" />
+  <circle cx="12" cy="12" r="1" />
+  <circle cx="12" cy="19" r="1" />
+</svg>

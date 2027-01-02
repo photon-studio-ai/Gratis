@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ROUND 23 PART 5 (owner, 2026-01-02): the top-bar Search glyph, from Lucide's `search` (lucide-static
+     1.79.0, ISC - app/src/main/assets/licenses/lucide-ISC.txt). Visible size 50 x 50 px: the ink is
+     normalised to the 24 unit viewport, the lens is 44 px in diameter and the handle is SHORT: in the
+     original 24 grid the Lucide circle (r 8 at 11,11, stroke 2) has ink 2..22, scaled by 24/20 = 1.2
+     and shifted by -2.4. Stroke 2.4 units = 5 px on screen, round caps. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M10.8,1.2 a9.6,9.6 0 1,0 0,19.2 a9.6,9.6 0 1,0 0,-19.2 Z M17.592,17.592 L22.8,22.8" />
+</vector>
