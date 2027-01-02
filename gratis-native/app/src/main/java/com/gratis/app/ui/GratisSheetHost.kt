@@ -447,6 +447,13 @@ internal fun GratisSheetHost(
     // therefore parsed and fully laid out BEFORE the slide starts, and it is never re-measured while the
     // sheet rises (no first-frame lag/jump). `requiredHeight` ignores the (still small) parent height.
     layoutAtFullHeight: Boolean = false,
+    // ROUND 23 PART 2 (owner, 2026-01-02): the FILE preview's drag rules. When true, a new finger drag
+    // moves the sheet ONLY if it starts on the header ([dragHeaderPx] from the sheet top) or on the
+    // content while `contentAtTop()` is true. Scroll momentum never moves the sheet; a flick down
+    // closes only from the header. The model/add sheets keep the old anywhere-drag (false).
+    restrictDragToHeaderOrTop: Boolean = false,
+    dragHeaderPx: Float = 0f,
+    contentAtTop: () -> Boolean = { true },
     content: @Composable (GratisSheetController) -> Unit
 ) {
     val currentOnDismiss by rememberUpdatedState(onDismiss)
@@ -500,6 +507,10 @@ internal fun GratisSheetHost(
             // yields, so one gesture can never move the sheet twice (parent absolute drag + nested
             // delta drag = ~2x).
             var nestedOwnsGesture = false
+            // ROUND 23 PART 2: per-gesture drag permission, decided at touch-down.
+            var gestureOnHeader = true
+            var gestureStartedAtContentTop = true
+            var gestureAllowedDrag = true
 
             // DURING THE CLOSE both values come from closeFraction: the sheet's top is
             // sheetCloseTopAt(closeStartTop, screenH, f) and the scrim is closeStartAlpha * f. At rest
@@ -629,9 +640,16 @@ internal fun GratisSheetHost(
                 val halfTop = restDetent + (screenH - restDetent) / 2f
                 val movingUp = velocityY <= -SHEET_MOVING_UP_VY
                 val flickDown = velocityY >= SHEET_FLICK_DOWN_VY
-                val close = !movingUp && (flickDown || endTop > halfTop)
+                // ROUND 23 PART 2: in restricted mode (file preview) a flick down closes ONLY when the
+                // drag started on the header; past 50 % of the sheet height still closes.
+                val close = if (restrictDragToHeaderOrTop) {
+                    !movingUp && ((flickDown && gestureOnHeader) || endTop > halfTop)
+                } else {
+                    !movingUp && (flickDown || endTop > halfTop)
+                }
                 gestureSawScroll = false
                 nestedOwnsGesture = false
+                gestureAllowedDrag = true
                 rowDragState.dragging = false
                 scope.launch {
                     top.snapTo(endTop)
@@ -668,6 +686,16 @@ internal fun GratisSheetHost(
                 override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                     if (closing || dismissed) return Offset.Zero
                     nestedOwnsGesture = true
+                    // ROUND 23 PART 2: in restricted mode only a live FINGER DRAG that started with the
+                    // content at its top may move the sheet. Scroll momentum (fling, SideEffect) stops at
+                    // the top and never moves the sheet, and a gesture that started scrolled never
+                    // moves it either, even if its drag reaches the top.
+                    if (restrictDragToHeaderOrTop) {
+                        val liveDrag = source == NestedScrollSource.Drag
+                        if (!liveDrag || !gestureAllowedDrag || !gestureStartedAtContentTop) {
+                            return Offset.Zero
+                        }
+                    }
                     // The content is at its top (it could not consume) and the finger pulls DOWN: the
                     // WHOLE sheet follows the finger 1:1.
                     if (available.y > 0f) {
@@ -769,6 +797,19 @@ internal fun GratisSheetHost(
                             // ROUND 22 ITEM C: a new gesture starts; a click is allowed again until
                             // this gesture becomes a drag.
                             if (!dragging) rowDragState.dragHappened = false
+                            // ROUND 23 PART 2: decide AT TOUCH-DOWN whether this new gesture may move
+                            // the sheet: on the header, or on the content while it is at its top.
+                            if (restrictDragToHeaderOrTop) {
+                                val sheetTopNow = top.value
+                                gestureOnHeader = down.position.y >= sheetTopNow &&
+                                    down.position.y < sheetTopNow + dragHeaderPx
+                                gestureStartedAtContentTop = contentAtTop()
+                                gestureAllowedDrag = gestureOnHeader || gestureStartedAtContentTop
+                            } else {
+                                gestureOnHeader = true
+                                gestureStartedAtContentTop = true
+                                gestureAllowedDrag = true
+                            }
                             tracker.resetTracking()
                             tracker.addPointerInputChange(down)
                             // ROUND 23 ITEM 1.2: a child (a text-selection drag) that consumed the
@@ -779,6 +820,7 @@ internal fun GratisSheetHost(
                             }
                             if (slop == null) return@awaitEachGesture
                             if (childOwnsSlop) return@awaitEachGesture
+                            if (restrictDragToHeaderOrTop && !gestureAllowedDrag) return@awaitEachGesture
                             // ROUND 22 ITEM A1: a scrollable child already took this gesture (its
                             // nested scroll connection ran first); the sheet must not also drag.
                             if (nestedOwnsGesture) return@awaitEachGesture

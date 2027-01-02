@@ -1065,6 +1065,15 @@ private fun VideoSheetPreview(
                 val tracker = VelocityTracker()
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    // ROUND 23 PART 2 (owner, 2026-01-02): "The sheet moves only for a new finger drag
+                    // that starts at the text top, or on the header." The video sheet has no text; only
+                    // a new finger drag that starts ON THE HEADER moves it. A drag on the video area
+                    // never moves the sheet and a fling/momentum never starts one.
+                    val sheetTopNow = sheetTopPx + slide.value * sheetHeightPx + dragPx
+                    val headerBottomNow = sheetTopNow + (VIDEO_HEADER_BOTTOM_PX - sheetTopPx)
+                    val onHeader = !fullscreen &&
+                        down.position.y >= sheetTopNow && down.position.y < headerBottomNow
+                    if (!onHeader) return@awaitEachGesture
                     tracker.resetTracking()
                     tracker.addPointerInputChange(down)
                     // ROUND 23 ITEM 1.2: yield to a child that consumed the slop (e.g. a selection drag).
@@ -1716,6 +1725,10 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
     // ROUND 21 ITEM 4: parse the markdown before the sheet is composed / its slide starts.
     val previewBlocks = remember(item.id, text) { parseMarkdownBlocks(text ?: "") }
     var rendered by remember(item.id) { mutableStateOf(true) }
+    // ROUND 23 PART 2: the two scroll states live here so GratisSheetHost can ask whether the text
+    // is at its top at touch-down (the sheet may move only for a new drag that starts at the top).
+    val mdScroll = rememberScrollState()
+    val codeScroll = rememberScrollState()
     // ROUND 23 ITEM 1.3: the copy button's grey circle press + green check state. `copied` drives the
     // 180 ms copy-to-check progress and is reset after 2 s, when the copy icon comes back.
     var copied by remember(item.id) { mutableStateOf(false) }
@@ -1755,7 +1768,12 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
         snapFullTopPx = FILE_SHEET_TOP_PX,
         // ROUND 18 ITEM 1: the file preview is draggable like every other sheet (drag down at the top of
         // the markdown moves the whole sheet 1:1; X/Back close with the owner's curve).
+        // ROUND 23 PART 2 (owner, 2026-01-02): a new finger drag moves the sheet ONLY from the header
+        // or from the text at its top; scrolled text, momentum and flicks on the text never move it.
         dragEnabled = true,
+        restrictDragToHeaderOrTop = true,
+        dragHeaderPx = FILE_HEADER_H_PX,
+        contentAtTop = { if (rendered) mdScroll.value == 0 else codeScroll.value == 0 },
         pageKey = item.id,
         onBack = { false },
         onDismiss = onDismiss,
@@ -2050,7 +2068,7 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
                             Column(
                                 Modifier
                                     .fillMaxSize()
-                                    .verticalScroll(rememberScrollState())
+                                    .verticalScroll(mdScroll)
                                     .padding(start = sheetDp(FILE_TEXT_PAD_PX), end = sheetDp(FILE_TEXT_PAD_PX), top = sheetDp(16f), bottom = sheetDp(FILE_FADE_H_PX))
                                     .testTag("preview_file_content_markdown")
                             ) {
@@ -2081,7 +2099,7 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
                                 lineHeight = 19.sp,
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .verticalScroll(rememberScrollState())
+                                    .verticalScroll(codeScroll)
                                     .padding(start = sheetDp(FILE_TEXT_PAD_PX), end = sheetDp(FILE_TEXT_PAD_PX), top = sheetDp(16f), bottom = sheetDp(FILE_FADE_H_PX))
                                     .testTag("preview_file_content"),
                             )

@@ -128,8 +128,11 @@ class FilePreviewDragRound22Test {
         )
     }
 
+    // ROUND 23 PART 2 (owner, 2026-01-02): a drag that starts on SCROLLED text only scrolls. Even
+    // when the scroll reaches the top in the SAME gesture, the sheet must NOT start moving — the
+    // sheet moves only for a NEW finger drag that starts at the top (or on the header).
     @Test
-    fun aDragOnScrolledTextScrollsTheTextFirstAndTheSheetDoesNotMove() {
+    fun aDragOnScrolledTextOnlyScrollsAndTheSheetNeverMoves() {
         render(textFile())
         val page = compose.onNodeWithTag("preview_file_page", useUnmergedTree = true)
         val body = compose.onNodeWithTag("preview_file_content_markdown", useUnmergedTree = true)
@@ -159,8 +162,8 @@ class FilePreviewDragRound22Test {
             132f, page.fetchSemanticsNode().boundsInRoot.top, 2f,
         )
 
-        // Keep dragging down in the SAME gesture: the text reaches its top, and only then does the
-        // sheet start to follow the finger.
+        // Keep dragging down in the SAME gesture: the text reaches its top and the scroll STOPS
+        // there; the sheet must not move in this gesture (it needs a NEW drag that starts at the top).
         body.performTouchInput {
             repeat(7) { moveBy(Offset(0f, 120f), delayMillis = 120) }
             advanceEventTime(400)
@@ -168,17 +171,17 @@ class FilePreviewDragRound22Test {
         compose.waitForIdle()
         assertEquals("the text is back at its top", 0f, scrollY(body), 1f)
         val movedTop = page.fetchSemanticsNode().boundsInRoot.top
-        assertTrue(
-            "the sheet moves only after the text is at its top (sheet top $movedTop)",
-            movedTop > 132f + 200f,
+        assertEquals(
+            "the sheet must NOT move when scrolled text reaches the top in the same gesture (sheet top $movedTop)",
+            132f, movedTop, 2f,
         )
-        // The finger HOLDS still before lifting (a slow release, not a flick): the sheet springs back.
+        // Release: the sheet is still open and at y=132 (nothing closed it).
         compose.mainClock.advanceTimeBy(200)
         compose.waitForIdle()
         body.performTouchInput { up() }
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(500)
         compose.waitForIdle()
-        assertEquals("after the short pull the sheet springs back to y=132", 132f, page.fetchSemanticsNode().boundsInRoot.top, 2f)
+        assertEquals("the sheet stays open at y=132 after the scrolled drag", 132f, page.fetchSemanticsNode().boundsInRoot.top, 2f)
     }
 }

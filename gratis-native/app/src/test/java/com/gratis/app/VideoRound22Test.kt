@@ -157,8 +157,11 @@ class VideoRound22Test {
         compose.mainClock.autoAdvance = true
     }
 
+    // ROUND 23 PART 2 (owner, 2026-01-02): "The sheet moves only for a new finger drag that starts at
+    // the text top, or on the header." The video sheet has no text, so ONLY a header drag moves it;
+    // a drag on the video area must not move the sheet at all.
     @Test
-    fun draggingTheHeaderOrTheVideoMovesTheWholeSheetWhileItKeepsPlaying() {
+    fun draggingTheHeaderMovesTheWholeSheetWhileItKeepsPlayingAndTheVideoAreaDragDoesNot() {
         compose.mainClock.autoAdvance = false
         render()
         advance(400)
@@ -198,7 +201,7 @@ class VideoRound22Test {
         assertEquals("a short drag springs back to y=126", 126f, bounds("preview_video_page").top, 2f)
         assertTrue("the video is still playing after the spring back", playing())
 
-        // Drag DOWN on the VIDEO (above the play button) and hold.
+        // ROUND 23 PART 2: a drag on the VIDEO AREA (not the header) must NOT move the sheet.
         compose.onNodeWithTag("preview_video_frame", useUnmergedTree = true).performTouchInput {
             down(Offset(centerX, 300f))
             moveBy(Offset(0f, 120f), delayMillis = 50)
@@ -209,13 +212,13 @@ class VideoRound22Test {
         advance(100)
         val videoDragTop = bounds("preview_video_page").top
         println("D2 video drag: sheet top $videoDragTop (rest $restTop)")
-        assertTrue("the video drag moves the sheet down (top $videoDragTop)", videoDragTop in restTop + 200f..restTop + 280f)
-        assertEquals("the video area moves with the sheet (video drag)", videoDragTop + areaOffset, bounds("preview_video_area").top, 2f)
-        assertTrue("the video keeps playing during the video drag", playing())
+        assertEquals("a drag on the video area does NOT move the sheet", restTop, videoDragTop, 2f)
+        assertEquals("the video area stays where it is", restTop + areaOffset, bounds("preview_video_area").top, 2f)
+        assertTrue("the video keeps playing during the video-area drag", playing())
         compose.onNodeWithTag("preview_video_frame", useUnmergedTree = true).performTouchInput { up() }
         compose.waitForIdle()
         advance(500)
-        assertEquals("the short video drag springs back to y=126", 126f, bounds("preview_video_page").top, 2f)
+        assertEquals("the sheet is still at y=126 after the video-area drag", 126f, bounds("preview_video_page").top, 2f)
 
         // A long drag down (or a fast swipe) closes the preview.
         compose.onNodeWithTag("preview_video_header", useUnmergedTree = true).performTouchInput {
@@ -322,6 +325,53 @@ class VideoRound22Test {
             "the controls stay visible while paused",
             exists("preview_play") && exists("preview_time") && exists("preview_seek") && exists("preview_fullscreen"),
         )
+        compose.mainClock.autoAdvance = true
+    }
+
+    // ROUND 23 PART 2.2 (owner, 2026-01-02): "Test: fast fling up and down 20 times. The sheet must
+    // never move or close." On the video preview there is no text to scroll, so the flings land on
+    // the video area, which must never move the sheet; the preview stays open.
+    @Test
+    fun fastFlingsUpAndDownTwentyTimesNeverMoveOrCloseTheVideoSheet() {
+        compose.mainClock.autoAdvance = false
+        render()
+        advance(400)
+        val restTop = bounds("preview_video_page").top
+        assertEquals("resting sheet top y=126", 126f, restTop, 2f)
+        var flings = 0
+        repeat(20) { i ->
+            val up = i % 2 == 0
+            compose.onNodeWithTag("preview_video_frame", useUnmergedTree = true).performTouchInput {
+                down(Offset(centerX, 500f))
+                repeat(5) { moveBy(Offset(0f, if (up) -90f else 90f), delayMillis = 8) }
+                up()
+            }
+            flings++
+            compose.waitForIdle()
+            advance(120)
+            assertEquals("after fling #$flings the sheet must not move", restTop, bounds("preview_video_page").top, 2f)
+            assertTrue("after fling #$flings the preview must still be open", exists("preview_overlay"))
+        }
+        assertEquals("20 flings were performed", 20, flings)
+        compose.mainClock.autoAdvance = true
+    }
+
+    // ROUND 23 PART 2.1 (owner, 2026-01-02): release rules — a quick flick down ON THE HEADER closes.
+    @Test
+    fun aQuickFlickDownOnTheVideoHeaderClosesThePreview() {
+        compose.mainClock.autoAdvance = false
+        render()
+        advance(400)
+        compose.onNodeWithTag("preview_video_header", useUnmergedTree = true).performTouchInput {
+            down(Offset(centerX, centerY))
+            moveBy(Offset(0f, 120f), delayMillis = 8)
+            moveBy(Offset(0f, 120f), delayMillis = 8)
+            up()
+        }
+        compose.waitForIdle()
+        advance(400)
+        assertTrue("a quick flick down on the video header closes the preview", !exists("preview_overlay"))
+        assertEquals("the drag-close reports the DRAG reason", "DRAG", closeReason.value)
         compose.mainClock.autoAdvance = true
     }
 }

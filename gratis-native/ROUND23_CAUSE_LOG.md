@@ -84,3 +84,31 @@ CAUSE (logged before the fix):
 FIX: `FILE_CODE_INK_W_PX = 52f`, `FILE_CODE_INK_H_PX = 48f`; the icon stays centred at (843, 235).
 Tests updated: the ink box is measured over a window wide enough for the 52 px glyph and asserts
 52 x 48.
+
+## PART 2 — SHEET DRAG (file and video previews)
+
+### 2.1 — scrolling and releasing closes the preview; drags on scrolled text move the sheet; momentum moves it
+
+CAUSE (logged before the fix):
+- `GratisSheetHost`'s nested scroll connection (`onPostScroll`) moved the sheet for ANY leftover
+  pull-down at the content's top, including the leftover of a FLING (`NestedScrollSource.SideEffect`),
+  and the wrapper's drag detector would also start a drag at the slop for any gesture the scrollable
+  did not claim. So a scroll that reached the top with momentum moved the sheet; `onPreFling` then
+  called `finishDrag(available.y)` with that momentum, which read as a fast flick and CLOSED the
+  preview. A drag that started on scrolled text could also take the sheet once the text hit the top
+  in the same gesture.
+- On the video sheet the root drag detector accepted a drag anywhere (header OR video) and the
+  release rule closed on a flick anywhere.
+
+FIX (file sheet, `GratisSheetHost` restricted mode; video sheet, `VideoSheetPreview`):
+- The drag permission is decided at TOUCH-DOWN: file sheet — only on the header (sheet y < 210 px) or
+  on the content while the scroll position is 0 (`contentAtTop()`); video sheet — only on the header
+  (screen y within the sheet's 176 px header band). Any other new drag (scrolled text, video area)
+  does not move the sheet.
+- Momentum never moves the sheet: `onPostScroll` in restricted mode ignores every source that is
+  not a finger drag (`source != NestedScrollSource.Drag`) and every gesture that did not start at
+  the content top. A fling that reaches the top therefore stops there.
+- The sheet follows the finger 1:1 while held (unchanged geometry: dragTop = startTop + finger
+  travel from touch-down, slop added back for a pull-down that starts at the top).
+- Release: a short drag SPRINGS BACK; a drag past 50 % of the sheet's height closes; a flick down
+  closes ONLY when it started on the header. A flick down on the text at its top springs back.
