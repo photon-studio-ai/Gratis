@@ -761,7 +761,8 @@ private fun PreviewImageShading(modifier: Modifier = Modifier) {
 //   play/pause circle 175 px, centre (540, 1208) = the centre of the video area;
 //   OVER the video: time pill text left x=78, centre y=1916, 1.3x the old 13 sp (16.9 sp);
 //   fullscreen centre (980, 1916), 50 px; seek thumb 39 px, centre y=2048, track x 30..1041, thumb
-//   starts at x=44; footer y 2114..2400: Download button x 333..747, y 2159..2311 (NOT full width),
+//   starts at x=44 (ROUND 23: track 37..1043 at y 2044, 15 px tall, thumb 41 px at x=37, see 3.1/3.2);
+//   footer y 2114..2400: Download button x 333..747, y 2159..2311 (NOT full width),
 //   download arrow icon + "Download", 1.08x the old 16 sp (17.28 sp).
 // Opens PAUSED (no autoplay); slides up and down in 200 ms; the sheet is fully opaque (no alpha scrim).
 // Every glyph is our own drawing; the full-screen button keeps its four rounded corner brackets.
@@ -793,8 +794,8 @@ private const val VIDEO_SEEK_TRACK_RIGHT_PX = 1043f
 private const val VIDEO_SEEK_CENTRE_Y_PX = 2044f
 private const val VIDEO_SEEK_TRACK_H_PX = 15f
 private const val VIDEO_SEEK_OUTLINE_PX = 2f
-private const val VIDEO_SEEK_THUMB_PX = 39f
-private const val VIDEO_SEEK_THUMB_START_PX = 44f
+private const val VIDEO_SEEK_THUMB_PX = 41f
+private const val VIDEO_SEEK_THUMB_START_PX = 37f
 // ROUND 23 ITEM 3.1: 140 px tall keeps the strip's bottom on the footer top (2044 + 70 = 2114).
 private const val VIDEO_SEEK_TOUCH_HEIGHT_PX = 140f
 private const val VIDEO_DOWNLOAD_LEFT_PX = 333f
@@ -1512,10 +1513,12 @@ private fun VideoSheetHeader(
 }
 
 /**
- * ROUND 11 ITEM 4: the seek bar drawn OVER the video. Track x 30..1041 at screen y=2048; thumb 39 px,
- * centre y=2048, its LEFT edge starting at x=44 at 0 % and ending symmetrically (right edge 14 px inside
- * the track's right end, x=1027) at 100 %.
- * Tap or drag anywhere in the 132 px tall touch strip (its bottom is the footer top, y=2114).
+ * ROUND 11 ITEM 4: the seek bar drawn OVER the video. ROUND 23 ITEM 3.1/3.2 (owner, 2026-01-02):
+ * the track runs x 37..1043 at centre y 2044, 15 px tall, 2 px black-60 % outline, played part
+ * orange and the rest see-through; the thumb is a 41 px orange circle with a 2 px dark outline, its
+ * LEFT edge at the track's left end (37) at 0 % and its RIGHT edge at the track's right end (1043)
+ * at 100 %.
+ * Tap or drag anywhere in the 140 px tall touch strip (its bottom is the footer top, y=2114).
  */
 @Composable
 private fun VideoSheetSeek(
@@ -1602,6 +1605,8 @@ private fun VideoSheetSeek(
                 .size(previewDp(VIDEO_SEEK_THUMB_PX))
                 .clip(CircleShape)
                 .background(PreviewOrange)
+                // ROUND 23 ITEM 3.2: 41 px orange circle with a 2 px dark outline around it.
+                .border(previewDp(VIDEO_SEEK_OUTLINE_PX), PreviewSeekOutline, CircleShape)
                 .testTag("preview_seek_thumb")
         )
     }

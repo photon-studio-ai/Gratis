@@ -229,8 +229,8 @@ class VideoPreviewRound11Test {
         assertNear("fullscreen glyph centre x", 980f, fsGlyph.center.x, 2f)
         assertNear("fullscreen glyph centre y", 1916f, fsGlyph.center.y, 2f)
 
-        // ---- seek (ROUND 23 ITEM 3.1): track x 37..1043 at centre y 2044, 15 px tall; thumb 39 px
-        // (round 23 item 3.2 makes it 41) with its LEFT edge starting at x=37 ----
+        // ---- seek (ROUND 23 ITEM 3.1/3.2): track x 37..1043 at centre y 2044, 15 px tall; thumb is a
+        // 41 px orange circle with a 2 px dark outline, its LEFT edge at x=37 at 0 % ----
         val seek = boundsPx("preview_seek")
         assertNear("seek touch strip left", 0f, seek.left, 2f)
         assertNear("seek touch strip right", 1080f, seek.right, 2f)
@@ -242,11 +242,11 @@ class VideoPreviewRound11Test {
         assertNear("track centre y", 2044f, track.center.y, 2f)
         assertNear("track is 15 px tall", 15f, track.height, 2f)
         val thumb = boundsPx("preview_seek_thumb")
-        assertNear("seek thumb is 39 px wide", 39f, thumb.width, 2f)
-        assertNear("seek thumb is 39 px tall", 39f, thumb.height, 2f)
+        assertNear("seek thumb is 41 px wide", 41f, thumb.width, 2f)
+        assertNear("seek thumb is 41 px tall", 41f, thumb.height, 2f)
         assertNear("seek thumb centre y", 2044f, thumb.center.y, 2f)
-        assertNear("seek thumb starts at x=44 (its left edge)", 44f, thumb.left, 2f)
-        assertNear("seek thumb centre x at the start (44 + 19.5)", 63.5f, thumb.center.x, 2f)
+        assertNear("seek thumb starts at x=37 (its left edge, the track's left end)", 37f, thumb.left, 2f)
+        assertNear("seek thumb centre x at the start (37 + 20.5)", 57.5f, thumb.center.x, 2f)
 
         // ---- Download: x 333..747, y 2159..2311 (414 x 152, NOT full width), 1.08x = 17.28 sp ----
         val download = boundsPx("preview_download")
@@ -491,7 +491,7 @@ class VideoPreviewRound11Test {
         compose.onNodeWithText("00:12 / 00:25", useUnmergedTree = true).assertExists()
         val midThumb = boundsPx("preview_seek_thumb")
         assertNear("the thumb must follow the seek (centre x 535)", 535f, midThumb.center.x, 6f)
-        assertNear("the thumb height stays 39 px", 39f, midThumb.height, 2f)
+        assertNear("the thumb height stays 41 px", 41f, midThumb.height, 2f)
         assertNear("the thumb centre y stays 2044", 2044f, midThumb.center.y, 2f)
 
         // Tap the left end of the track -> back to the start; thumb at x=44.
@@ -500,7 +500,7 @@ class VideoPreviewRound11Test {
         compose.mainClock.advanceTimeBy(32)
         compose.waitForIdle()
         compose.onNodeWithText("00:00 / 00:25", useUnmergedTree = true).assertExists()
-        assertNear("the thumb must be back at its start (left edge x=44)", 44f, boundsPx("preview_seek_thumb").left, 2f)
+        assertNear("the thumb must be back at its start (left edge x=37)", 37f, boundsPx("preview_seek_thumb").left, 2f)
 
         // Fullscreen still works: the sheet fills the screen, the header goes, and it comes back.
         compose.onNodeWithTag("preview_fullscreen", useUnmergedTree = true).performClick()

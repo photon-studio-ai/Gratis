@@ -131,3 +131,17 @@ FIX: `VIDEO_SEEK_TRACK_LEFT_PX = 37f`, `VIDEO_SEEK_TRACK_RIGHT_PX = 1043f`,
 played part as an orange rounded fill and the outline around the whole rounded track; the rest has
 no fill. Thumb travel: left edge at the track's left end (37) at 0 % and right edge at the track's
 right end (1043) at 100 %.
+
+### 3.2 — thumb: 41 px circle, orange, 2 px dark outline
+
+CAUSE (logged before the fix):
+- `VIDEO_SEEK_THUMB_PX = 39f` and the thumb was a plain orange Box with no outline; its left edge
+  started 14 px inside the track's old start (44). The owner measured a 41 px circle with a 2 px
+  dark outline.
+- With the new track (x 37..1043, item 3.1) the thumb travel is re-derived from the owner's two
+  numbers: its LEFT edge sits at the track's left end (x=37) at 0 % and its RIGHT edge sits at the
+  track's right end (x=1043) at 100 % — so the left edge travels 37..1002 and the centre 57.5..
+  1022.5.
+
+FIX: `VIDEO_SEEK_THUMB_PX = 41f`, `VIDEO_SEEK_THUMB_START_PX = 37f`; the thumb keeps its orange fill
+and gets `Modifier.border(2 px, Color(0x99000000), CircleShape)`.
