@@ -3122,3 +3122,92 @@ release APK, same key every time. Full cause table and measurements: `ROUND19_CA
   yet on the owner's glass; the signing key is still the owner's one-time phone step. Judgement call:
   the body's style weight is 400 but its glyphs render at wght 480 (HEAVIER-only knob
   `PREVIEW_BODY_WGHT` if the owner finds it too heavy).
+
+## ROUND 22 (owner, 2026-12-31) — FILE PREVIEW, IMAGE PREVIEW, ADD-TO-CHAT SHEET, VIDEO PREVIEW
+
+Owner's order: "Change ONLY what is listed; everything else is LOCKED. An empty diff means FAILED.
+Screen 1080x2400, dp = px/2.7. Log the cause before fixing each bug." One commit per item; never
+weaken a test. Full cause text for every item and every CI failure: `ROUND22_CAUSE_LOG.md`.
+
+- **A1 — FILE SHEET ONE RIGID LAYER (`7f9f284`):** THE CAUSE: the file sheet passed
+  `heightFollowsTop` + `layoutAtFullHeight` (bottom-anchored height vs fixed content box, two size
+  rules) and its own drag detector double-counted the same gesture with the body's nested scroll
+  (parent set `dragTop`, then `onPostScroll` added the same delta again), so the background moved
+  ~2x per frame and the header/text were clipped by the moving top edge. FIX: fixed-height sheet box
+  translated by ONE offset; the sheet's pointerInput yields to the nested scroll
+  (`nestedOwnsGesture`) so scrolled text scrolls first and the sheet moves only at the top.
+  Tests: `FilePreviewDragRound22Test` (one-layer drag with per-frame pixel tracking; scroll-then-
+  sheet drag).
+- **A2 — FILE TITLE (`563097c`):** THE CAUSE: line height was 20 sp (55 px) not 24 sp (66 px), the
+  title box was 116 px starting at sheet y=70 (centre 260) not a 132 px two-line block centred on
+  the X (sheet y=103), and the box was 180..800 (centre 490) not 164..784 (centre 474), with the
+  weight only via the `Normal` enum. FIX: `FILE_TITLE_LEFT_PX=164`, `FILE_TITLE_RIGHT_PX=784`,
+  132 px block top `FILE_HEADER_CENTRE_PX-66`, `lineHeight=24.sp`, `FontWeight(400)` with the
+  true-wght-400 preview family.
+- **A3 — COPY ICON (`4aa807e`):** THE CAUSE: two ~32.6 px squares with ~4 px stroke, the FRONT one
+  lower-left and drawn second, centred on y=235. FIX: 48 px canvas at (980,236): back square stroked
+  first (lower-right), front square's 33 px outer shape filled with the sheet colour then stroked
+  (upper-left, complete), 5 px stroke, 14 px diagonal offset.
+- **B1 — IMAGE OVERLAY FULL WINDOW (`9c9af57`):** THE CAUSE: while the preview was open the
+  navigation bar was handed a TRANSPARENT colour; where the window content does not extend behind
+  the nav-bar strip the platform painted it with the app's own nav-bar colour (the chat bottom
+  strip). FIX: opaque BLACK navigation bar while an image preview is open
+  (`SystemBarStyle.dark(Color.BLACK)` + `window.navigationBarColor = Color.BLACK`); normal colour
+  restored by the existing non-preview branch.
+- **B2 — IMAGE HEADER ICONS (`ffd4f7f`):** THE CAUSE: the vectors were already 50 / 46 px with a 5 px
+  stroke, but the glyph canvas was exactly the ink box with `clipToBounds()`, so the outer half of
+  the antialiased stroke edge was clipped. FIX: optional `glyphPadPx` on `ImageHeaderIconButton`;
+  image header pencil and X use a 2 px padded canvas (54 / 50) translated 2 px in, ink centred at
+  (832,165) / (976,165); the video header keeps its 0 px locked canvas.
+- **B3 — IMAGE FILE NAME (`9fc7bd3`):** THE CAUSE: the name used the `InterTight` family (two entries
+  from one variable font, no explicit `wght` variation), so the renderer could pick the default
+  instance. FIX: `PreviewBodyFont` (Inter Tight with `FontVariation.weight(400)`), `FontWeight(400)`,
+  `Color.White`.
+- **C — ADD-TO-CHAT SHEET ROWS (`3e8e32e`):** THE CAUSE: `sheetRowTap` drove the press look (4 % scale
+  + 82 % alpha + sweep) straight from `collectIsPressedAsState()` with no knowledge of the sheet's
+  drag; a drag starting on the Camera tile or Record video row kept the pressed state (grey icon
+  plate faded/shrunk) and the clickable could fire on a drag. FIX: `GratisSheetHost` publishes
+  `SheetRowDragState` (`dragging`, `dragHappened`); `sheetRowTap` drops press visuals while the sheet
+  is dragged and for the rest of a drag gesture, and ignores a click for a gesture that became a
+  drag. A plain tap still presses, sweeps and clicks. Test: `SheetRowDragRound22Test`.
+- **D1–D5 — VIDEO PREVIEW (`f7a9ae8`, one rewrite of `VideoSheetPreview`, one commit, five causes in
+  the log):** D1 CAUSE the `VideoView` filled the full-width black area (1080x1812) and sized itself
+  only after the decoder prepared; loading also drew the poster. FIX: fixed 9:16 frame
+  (1019.25x1812, 30.375 px side margins) from the first slide frame; player, spinner, error line,
+  light overlay and play button live inside it; loading = black frame + spinner. D2 CAUSE: the video
+  sheet had no drag handling at all. FIX: one drag detector on the sheet root moving the whole sheet
+  through the same slide offset (player untouched, not paused); release: flick >= 600 px/s or drag
+  past half the sheet height closes with reason `"DRAG"`, else springs back to y=126 in ~130 ms;
+  taps still reach the play button/seek bar/controls. D3 CAUSE: Download was a child of the moving
+  sheet and had no fade. FIX: fixed screen place (x 333..747, y 2159..2311), alpha 1->0 when a drag
+  starts, 0->1 on spring-back, 0 on close (travels with the slide only while the sheet slides).
+  D4 CAUSE: controls were always drawn. FIX: `controlsVisible` group, 3 s frame-clock fade after
+  playback starts, tap on the video re-shows them with a 30 % black overlay and restarts the 3 s,
+  visible while paused. D5 CAUSE: `close()` used 200 ms FastOutSlowIn. FIX: `VIDEO_CLOSE_MS = 150`
+  for X, Back and drag close.
+- **D2/D3 CI follow-up (`c913f13`):** held-release velocity — the drag loop now uses
+  `awaitDragOrCancellation`, feeds DOWN, slop, moves AND the UP change to `VelocityTracker` (reset
+  when UP arrives > 40 ms after the last move); Download offset by the slide only, pinned at
+  y=2159 during drag/spring-back.
+- **A1/A2/C CI follow-up (`172bdba`):** the drag detector moved to a stationary full-screen wrapper
+  (a moving detector shrank each local delta by the sheet's own travel once a frame ran mid-gesture);
+  the file-sheet drag tests rebuilt around a real scroll-then-drag; the stale round-18 name-centre
+  expectation (490 vs the owner's 474) corrected.
+- **Build (`74b9484`):** `versionCode` 1 -> 2.
+- **CI run `53255377401` on `c971ec5`, SUCCESS (2027-01-02 05:39:58Z):** 526 total, 525 pass, 0 fail,
+  1 old skip (`selectedTabIsClippedIntoOneRoundedPillInsideSingleOutline`); Round 22 test classes
+  PASS: `FilePreviewDragRound22Test` 2, `SheetRowDragRound22Test` 3, `VideoRound22Test` 4;
+  release not debuggable (`debuggable attribute: <absent>`); `SIGNER: DEBUG KEY FALLBACK` -
+  `C=US, O=Android, CN=Android Debug`, SHA-256
+  `963294527d4b5f04e60ba6268ede711cf79a5c8b83c0d64a64d88b1a29f2e27b` (same key as every run since
+  the secrets are absent — not the owner's permanent key).
+- **APK:** `final-apk/gratis-composer-v1.26.apk`, 2,254,615 bytes, SHA-256
+  `03f04934224e3929dc2382d92d57e1e48922b18a3015ad560f9dca5a6269788b`, artifact
+  `gratis-native-363` (id 18448247371) from run 53255377401, commit `c971ec5`.
+- **Not proven / not working:** every measurement is proven on the JVM (bounds + captured pixels in
+  Robolectric), NOT yet on the owner's phone; the release APK is signed with CI's debug fallback
+  because the four `GRATIS_RELEASE_*` secrets are still unset, so uninstall the previous app before
+  installing and the key is not fixed across runs until the owner stages the keystore
+  (`RELEASE_KEY_SETUP.md`); the D2 close threshold and spring-back are test-clock timings, not a
+  measured phone frame trace. Nothing in the list was skipped: each item has a production code
+  commit above.
