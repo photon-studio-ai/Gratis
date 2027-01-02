@@ -687,13 +687,17 @@ internal fun GratisSheetHost(
                 override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                     if (closing || dismissed) return Offset.Zero
                     nestedOwnsGesture = true
+                    // ROUND 23 PART 2: the content actually scrolled in this gesture (the scrollable
+                    // consumed part of the drag): from now on this gesture may only scroll.
+                    if (consumed.y != 0f) gestureSawScroll = true
                     // ROUND 23 PART 2: in restricted mode only a live FINGER DRAG that started with the
-                    // content at its top may move the sheet. Scroll momentum (fling, SideEffect) stops at
-                    // the top and never moves the sheet, and a gesture that started scrolled never
-                    // moves it either, even if its drag reaches the top.
+                    // content at its top AND HAS NOT SCROLLED YET may move the sheet. Scroll momentum
+                    // (fling, SideEffect) stops at the top and never moves the sheet; a gesture that
+                    // started scrolled, or that scrolled at any point before pulling back down, never
+                    // moves it either, even if its drag reaches the top in the same gesture.
                     if (restrictDragToHeaderOrTop) {
                         val liveDrag = source == NestedScrollSource.Drag
-                        if (!liveDrag || !gestureAllowedDrag || !gestureStartedAtContentTop) {
+                        if (!liveDrag || !gestureAllowedDrag || !gestureStartedAtContentTop || gestureSawScroll) {
                             return Offset.Zero
                         }
                     }
@@ -800,6 +804,10 @@ internal fun GratisSheetHost(
                             if (!dragging) rowDragState.dragHappened = false
                             // ROUND 23 PART 2: decide AT TOUCH-DOWN whether this new gesture may move
                             // the sheet: on the header, or on the content while it is at its top.
+                            // ROUND 23 PART 2 fix (CI 53311273791): a NEW gesture starts clean: the
+                            // "saw a scroll" flag is per gesture, reset at touch-down (it used to be
+                            // reset only in finishDrag, so a gesture that only scrolled left it set).
+                            gestureSawScroll = false
                             if (restrictDragToHeaderOrTop) {
                                 val sheetTopNow = top.value
                                 gestureOnHeader = down.position.y >= sheetTopNow &&

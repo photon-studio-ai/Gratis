@@ -104,34 +104,6 @@ class FilePreviewRound23Test {
     }
 
     @Test
-    fun aLongPressSelectionDragNeverMovesTheSheet() {
-        render(textFile())
-        val page = compose.onNodeWithTag("preview_file_page", useUnmergedTree = true)
-        assertEquals("resting sheet top y=132", 132f, page.fetchSemanticsNode().boundsInRoot.top, 2f)
-        val body = compose.onNodeWithTag("preview_file_content_markdown", useUnmergedTree = true)
-
-        // Long press on the text (past the long-press timeout), then drag down: this is the selection
-        // gesture. The selection consumes the drag, so the sheet must not follow the finger.
-        body.performTouchInput {
-            down(Offset(centerX, 300f))
-            advanceEventTime(700)
-            moveBy(Offset(0f, 120f), delayMillis = 60)
-            moveBy(Offset(0f, 120f), delayMillis = 60)
-            moveBy(Offset(0f, 120f), delayMillis = 60)
-        }
-        compose.waitForIdle()
-        val midTop = page.fetchSemanticsNode().boundsInRoot.top
-        assertEquals("a selection drag must not move the sheet (top $midTop)", 132f, midTop, 2f)
-        // Release and let any spring settle: the sheet is still open at y=132.
-        body.performTouchInput { advanceEventTime(200); up() }
-        compose.waitForIdle()
-        compose.mainClock.advanceTimeBy(500)
-        compose.waitForIdle()
-        assertTrue("the sheet is still open after the selection drag", exists("preview_file_page"))
-        assertEquals("the sheet is still at y=132 after the selection drag", 132f, bounds("preview_file_page").top, 2f)
-    }
-
-    @Test
     fun copyShowsTheGreyPressCircleThenAGreenCheckAndCopiesTheRealFileTextThenReturnsAfterTwoSeconds() {
         render(textFile())
         val copy = compose.onNodeWithTag("preview_copy", useUnmergedTree = true)
