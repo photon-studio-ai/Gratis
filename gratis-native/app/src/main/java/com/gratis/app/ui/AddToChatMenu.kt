@@ -14,6 +14,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -639,20 +640,30 @@ private fun RowPlate(glyph: SheetGlyph) {
 
 @Composable
 private fun AddSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    // ROUND 23 ITEM 4.1 (owner, 2026-01-02): only the thumb and the track animate (~150 ms); the
+    // switch's toggleable has NO indication — the default Material ripple over the 132 px box was the
+    // grey/white SQUARE the owner saw flashing over the switch on every tap.
     val thumbOffset by animateDpAsState(
         targetValue = sheetDp(if (checked) 60f else 7f),
-        animationSpec = tween(180),
+        animationSpec = tween(150),
         label = "add menu switch thumb",
     )
     val trackFill by animateColorAsState(
         targetValue = if (checked) SheetBlue else SheetSwitchOff,
-        animationSpec = tween(180),
+        animationSpec = tween(150),
         label = "add menu switch track",
     )
+    val switchInteraction = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
             .size(sheetDp(132f))
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .toggleable(
+                value = checked,
+                interactionSource = switchInteraction,
+                indication = null,
+                role = Role.Switch,
+                onValueChange = onCheckedChange,
+            )
             .semantics {
                 this[SheetSwitchTrackKey] = if (checked) SHEET_SWITCH_ON_ARGB else SHEET_SWITCH_OFF_ARGB
             }

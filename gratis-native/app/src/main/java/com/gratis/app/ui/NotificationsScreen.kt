@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -260,6 +261,9 @@ private fun GratisSwitch(
         label = "notification switch track"
     )
 
+    // ROUND 23 ITEM 4.1: every switch — this one too — has NO ripple overlay, only the thumb slide and
+    // the track colour change.
+    val switchInteraction = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
             .size(
@@ -270,6 +274,8 @@ private fun GratisSwitch(
             // which is what a drawn Box otherwise loses.
             .toggleable(
                 value = checked,
+                interactionSource = switchInteraction,
+                indication = null,
                 role = Role.Switch,
                 onValueChange = onCheckedChange
             )

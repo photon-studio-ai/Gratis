@@ -14,6 +14,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -449,7 +450,8 @@ private fun AddSheetSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit)
             1f
         ) == 0f
     }
-    val durationMs = if (reduceMotion) 0 else 180
+    // ROUND 23 ITEM 4.1 (owner, 2026-01-02): ~150 ms thumb/track animation, and NO ripple overlay.
+    val durationMs = if (reduceMotion) 0 else 150
     // The measured travel: the thumb rests 2.54 dp inside the track at the left and 2.90 dp from the right
     // edge when on, so it moves 19.25 dp (43.56 - 18.87 - 2.54 - 2.90).
     val thumbOffset by animateDpAsState(
@@ -464,12 +466,20 @@ private fun AddSheetSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit)
     )
     // 48 dp of touch target around the 23.96 dp pill (rule 54: never below 48 dp). The extra width also
     // puts the track's right edge about 14 dp inside the row, which is the reference's 16.14 dp.
+    val switchInteraction = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
             .size(48.dp)
             // toggleable gives this drawn Box the switch role and the on/off state a screen reader - and
             // Compose's assertIsOn / assertIsOff - expect. Without it the pill would be a picture.
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            // ROUND 23 ITEM 4.1: indication = null — no grey/white square ripple over the switch.
+            .toggleable(
+                value = checked,
+                interactionSource = switchInteraction,
+                indication = null,
+                role = Role.Switch,
+                onValueChange = onCheckedChange,
+            )
             .testTag("add_web_search_switch"),
         contentAlignment = Alignment.Center
     ) {

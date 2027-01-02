@@ -190,3 +190,21 @@ CAUSE (logged before the fix):
 FIX: the glyph is redrawn in a 48 px box: a vertical stem + two arrowhead strokes + ONE flat
 horizontal line under the arrow (no tray), stroke 5 px, round caps, ink filling the 48 px box;
 `VIDEO_DOWNLOAD_ICON_PX = 48f` and `VIDEO_DOWNLOAD_ICON_GAP_PX = 32f` replaces the 16 px spacer.
+
+## PART 4 — "ADD TO CHAT" SHEET
+
+### 4.1 — tapping the Web search switch shows a grey/white SQUARE over it: remove it; only thumb + track animate, ~150 ms; check every switch
+
+CAUSE (logged before the fix, from the owner's first recording):
+- Every switch in the app used a bare `Modifier.toggleable(...)` (AddToChatMenu's `AddSwitch`,
+  AddToChatSheet's `AddSheetSwitch`, NotificationsScreen's `GratisSwitch`) with NO
+  `interactionSource`/`indication`, so Compose's default Material ripple was drawn bounded to the
+  toggleable box — a rounded grey/white square overlay flashing over/around the switch when tapped
+  (visible in the recording frames at 4.45-4.65 s: a pale square around the switch). The add-menu
+  switch also animated its thumb and track over 180 ms, not ~150 ms.
+
+FIX: pass `interactionSource = remember { MutableInteractionSource() }, indication = null` to EVERY
+`toggleable` switch in the app (the Web search switch, the older add-sheet switch, the Notifications
+switches) so only the thumb slides and the track changes colour — no ripple, no overlay.
+`AddSwitch` and `AddSheetSwitch` animate with `tween(150)` (were 180 ms).
+
