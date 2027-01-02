@@ -57,6 +57,7 @@ class VideoRound22Test {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
+    private val opened = mutableStateOf(true)
     private val dismissed = mutableStateOf(0)
     private val closeReason = mutableStateOf("")
 
@@ -79,17 +80,27 @@ class VideoRound22Test {
     )
 
     private fun render() {
+        opened.value = true
         dismissed.value = 0
         closeReason.value = ""
         compose.setContent {
             GratisTheme(darkTheme = true) {
                 CompositionLocalProvider(LocalPreviewVideoPrepared provides true) {
                     Box(Modifier.fillMaxSize().background(Color(0xFF101010))) {
-                        AttachmentPreviewOverlay(
-                            item = videoItem(),
-                            onDismiss = { dismissed.value++ },
-                            onCloseReason = { closeReason.value = it },
-                        )
+                        // ROUND 22 CI FIX: the production host removes the overlay when onDismiss fires
+                        // (ImagePreviewHostOverlay keeps `item` in state and clears it). The harness must
+                        // do the same, otherwise `preview_overlay` can never disappear and the long-drag
+                        // close assertion reads the stale composable instead of the dismissed state.
+                        if (opened.value) {
+                            AttachmentPreviewOverlay(
+                                item = videoItem(),
+                                onDismiss = {
+                                    opened.value = false
+                                    dismissed.value++
+                                },
+                                onCloseReason = { closeReason.value = it },
+                            )
+                        }
                     }
                 }
             }

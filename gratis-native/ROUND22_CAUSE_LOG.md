@@ -216,3 +216,22 @@ touching code, and each test change leads with why the CODE (or the old expectat
 
 All changes are in `GratisSheetHost.kt` (drag wrapper + held-release velocity), `AttachmentPreview.kt`
 (video drag velocity + Download with the slide), and the three test files above.
+
+---
+
+## CI 53197447501 — THE ONE REMAINING FAILURE AFTER THE c913f13 FIXES
+
+**`VideoRound22Test#draggingTheHeaderOrTheVideoMovesTheWholeSheetWhileItKeepsPlaying`**
+— "a long drag closes the preview" at line 218. 525 of 526 tests passed.
+
+CAUSE: the test harness was not the production host. `render()` mounted `AttachmentPreviewOverlay`
+unconditionally and its `onDismiss` only incremented a counter; it never removed the overlay. The real
+host (`ImagePreviewHostOverlay`) holds `item` in state and `clearOnDismiss()` sets it to null, which
+removes the composable. The earlier short-drag assertions (sheet top 366.0, spring back to 126.0) and
+the video drag all passed; only `!exists("preview_overlay")` could never become true, because the
+composable stayed mounted even after the close slide called `onDismiss`. The APP code is right (a long
+drag calls `close("DRAG", endPx)`, reports DRAG and dismisses once); the test model was wrong.
+
+FIX: `VideoRound22Test.render()` now has an `opened` state (reset to true in render) and mounts the
+overlay inside `if (opened.value)`, with `onDismiss = { opened.value = false; dismissed.value++ }` —
+the same gate `VideoPreviewRound11Test` already used. No production code changed.
