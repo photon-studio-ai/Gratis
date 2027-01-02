@@ -41,6 +41,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -281,6 +282,8 @@ private val PreviewSelectionColors = TextSelectionColors(
 private val PreviewOrange = Color(0xFFDB6B4A)
 private val PreviewChip = Color(0xE6111111)
 private val PreviewTrackRest = Color(0xFF3A3A38)
+/** ROUND 23 ITEM 3.1: the dark outline around the seek track and thumb (black 60 %). */
+private val PreviewSeekOutline = Color(0x99000000)
 
 /** 1 dp = 2.75 px on the owner's screen. */
 private fun previewDp(px: Float): androidx.compose.ui.unit.Dp = composerDpFromPx(px).dp
@@ -783,12 +786,17 @@ private const val VIDEO_TIME_SIZE_SP = 16.9f
 private const val VIDEO_FULLSCREEN_CENTRE_X_PX = 980f
 private const val VIDEO_FULLSCREEN_CENTRE_Y_PX = 1916f
 private const val VIDEO_FULLSCREEN_GLYPH_PX = 50f
-private const val VIDEO_SEEK_TRACK_LEFT_PX = 30f
-private const val VIDEO_SEEK_TRACK_RIGHT_PX = 1041f
-private const val VIDEO_SEEK_CENTRE_Y_PX = 2048f
+// ROUND 23 ITEM 3.1 (owner, 2026-01-02): the track runs x 37..1043 at centre y 2044, 15 px tall, with
+// a 2 px black-60 % outline; the played part is orange and the rest is see-through.
+private const val VIDEO_SEEK_TRACK_LEFT_PX = 37f
+private const val VIDEO_SEEK_TRACK_RIGHT_PX = 1043f
+private const val VIDEO_SEEK_CENTRE_Y_PX = 2044f
+private const val VIDEO_SEEK_TRACK_H_PX = 15f
+private const val VIDEO_SEEK_OUTLINE_PX = 2f
 private const val VIDEO_SEEK_THUMB_PX = 39f
 private const val VIDEO_SEEK_THUMB_START_PX = 44f
-private const val VIDEO_SEEK_TOUCH_HEIGHT_PX = 132f
+// ROUND 23 ITEM 3.1: 140 px tall keeps the strip's bottom on the footer top (2044 + 70 = 2114).
+private const val VIDEO_SEEK_TOUCH_HEIGHT_PX = 140f
 private const val VIDEO_DOWNLOAD_LEFT_PX = 333f
 private const val VIDEO_DOWNLOAD_TOP_PX = 2159f
 private const val VIDEO_DOWNLOAD_WIDTH_PX = 414f
@@ -1557,28 +1565,33 @@ private fun VideoSheetSeek(
             Modifier
                 .offset(
                     x = previewDp(VIDEO_SEEK_TRACK_LEFT_PX),
-                    y = previewDp(centreLocal - touchTopLocal - 4f),
+                    y = previewDp(centreLocal - touchTopLocal - VIDEO_SEEK_TRACK_H_PX / 2f),
                 )
                 .width(previewDp(trackSpan))
-                .height(previewDp(8f))
+                .height(previewDp(VIDEO_SEEK_TRACK_H_PX))
                 .testTag("preview_seek_track")
         ) {
             val h = size.height
-            drawRoundRect(
-                color = PreviewTrackRest,
-                topLeft = Offset.Zero,
-                size = Size(size.width, h),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(h / 2f),
-            )
+            val outline = VIDEO_SEEK_OUTLINE_PX
+            // The played part: orange, inside the outline, from the track's left end to the thumb centre.
+            // The rest of the track is see-through (no fill at all).
             val playedPx = (thumbCentre - VIDEO_SEEK_TRACK_LEFT_PX).coerceIn(0f, size.width)
-            if (playedPx > 0f) {
+            if (playedPx > outline) {
                 drawRoundRect(
                     color = PreviewOrange,
-                    topLeft = Offset.Zero,
-                    size = Size(playedPx.coerceAtLeast(h), h),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(h / 2f),
+                    topLeft = Offset(outline, outline),
+                    size = Size((playedPx - outline).coerceAtLeast(0f), h - 2f * outline),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius((h - 2f * outline) / 2f),
                 )
             }
+            // The 2 px dark (black 60 %) outline around the WHOLE rounded track.
+            drawRoundRect(
+                color = PreviewSeekOutline,
+                topLeft = Offset(outline / 2f, outline / 2f),
+                size = Size(size.width - outline, h - outline),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius((h - outline) / 2f),
+                style = Stroke(width = outline),
+            )
         }
         Box(
             Modifier

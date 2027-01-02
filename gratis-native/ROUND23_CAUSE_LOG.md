@@ -112,3 +112,22 @@ FIX (file sheet, `GratisSheetHost` restricted mode; video sheet, `VideoSheetPrev
   travel from touch-down, slop added back for a pull-down that starts at the top).
 - Release: a short drag SPRINGS BACK; a drag past 50 % of the sheet's height closes; a flick down
   closes ONLY when it started on the header. A flick down on the text at its top springs back.
+
+## PART 3 — VIDEO SEEK BAR AND CONTROLS
+
+### 3.1 — track x 37..1043, centre y 2044, 15 px tall, rounded ends, 2 px black-60 % outline, played part orange, rest see-through
+
+CAUSE (logged before the fix):
+- The seek track was the round-11 drawing: x 30..1041 at centre y 2048, 8 px tall, a solid grey
+  rest fill (#3A3A38) and no outline. The owner measured the new track at x 37..1043, centre y 2044,
+  15 px tall with a 2 px black-60 % outline around the whole track; the unplayed part must be
+  see-through (no fill) and only the played part orange.
+- The touch strip was 132 px tall centred on the old y=2048 (bottom at 2114 = the footer top); with
+  the centre moving to 2044 the strip is made 140 px so its bottom still ends at the footer top.
+
+FIX: `VIDEO_SEEK_TRACK_LEFT_PX = 37f`, `VIDEO_SEEK_TRACK_RIGHT_PX = 1043f`,
+`VIDEO_SEEK_CENTRE_Y_PX = 2044f`, `VIDEO_SEEK_TRACK_H_PX = 15f`,
+`VIDEO_SEEK_OUTLINE_PX = 2f`, outline colour `Color(0x99000000)` (black 60 %); the track draws the
+played part as an orange rounded fill and the outline around the whole rounded track; the rest has
+no fill. Thumb travel: left edge at the track's left end (37) at 0 % and right edge at the track's
+right end (1043) at 100 %.

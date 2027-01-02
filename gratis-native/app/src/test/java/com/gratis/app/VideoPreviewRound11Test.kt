@@ -229,20 +229,22 @@ class VideoPreviewRound11Test {
         assertNear("fullscreen glyph centre x", 980f, fsGlyph.center.x, 2f)
         assertNear("fullscreen glyph centre y", 1916f, fsGlyph.center.y, 2f)
 
-        // ---- seek: thumb 39 px at centre y=2048, track x 30..1041, thumb's LEFT edge starts at x=44 ----
+        // ---- seek (ROUND 23 ITEM 3.1): track x 37..1043 at centre y 2044, 15 px tall; thumb 39 px
+        // (round 23 item 3.2 makes it 41) with its LEFT edge starting at x=37 ----
         val seek = boundsPx("preview_seek")
         assertNear("seek touch strip left", 0f, seek.left, 2f)
         assertNear("seek touch strip right", 1080f, seek.right, 2f)
-        assertNear("seek touch strip centre y", 2048f, seek.center.y, 2f)
+        assertNear("seek touch strip centre y", 2044f, seek.center.y, 2f)
         assertNear("seek touch strip bottom (footer top)", 2114f, seek.bottom, 2f)
         val track = boundsPx("preview_seek_track")
-        assertNear("track left (x=30)", 30f, track.left, 2f)
-        assertNear("track right (x=1041)", 1041f, track.right, 2f)
-        assertNear("track centre y", 2048f, track.center.y, 2f)
+        assertNear("track left (x=37)", 37f, track.left, 2f)
+        assertNear("track right (x=1043)", 1043f, track.right, 2f)
+        assertNear("track centre y", 2044f, track.center.y, 2f)
+        assertNear("track is 15 px tall", 15f, track.height, 2f)
         val thumb = boundsPx("preview_seek_thumb")
         assertNear("seek thumb is 39 px wide", 39f, thumb.width, 2f)
         assertNear("seek thumb is 39 px tall", 39f, thumb.height, 2f)
-        assertNear("seek thumb centre y", 2048f, thumb.center.y, 2f)
+        assertNear("seek thumb centre y", 2044f, thumb.center.y, 2f)
         assertNear("seek thumb starts at x=44 (its left edge)", 44f, thumb.left, 2f)
         assertNear("seek thumb centre x at the start (44 + 19.5)", 63.5f, thumb.center.x, 2f)
 
@@ -490,7 +492,7 @@ class VideoPreviewRound11Test {
         val midThumb = boundsPx("preview_seek_thumb")
         assertNear("the thumb must follow the seek (centre x 535)", 535f, midThumb.center.x, 6f)
         assertNear("the thumb height stays 39 px", 39f, midThumb.height, 2f)
-        assertNear("the thumb centre y stays 2048", 2048f, midThumb.center.y, 2f)
+        assertNear("the thumb centre y stays 2044", 2044f, midThumb.center.y, 2f)
 
         // Tap the left end of the track -> back to the start; thumb at x=44.
         compose.onNodeWithTag("preview_seek", useUnmergedTree = true).performTouchInput { click(Offset(30f, 66f)) }
