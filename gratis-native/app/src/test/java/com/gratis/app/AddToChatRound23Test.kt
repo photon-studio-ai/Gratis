@@ -103,6 +103,57 @@ class AddToChatRound23Test {
     }
 
     @Test
+    fun theRecordVideoRowAndTheCameraTileKeepTheirGreyCardDuringAndAfterAPressDrag() {
+        compose.mainClock.autoAdvance = false
+        render()
+        frame(800) // the sheet has opened and settled
+
+        assertEquals(
+            "Record video row shows its grey #1F1F1F card at rest",
+            0x1F1F1F, cardPixel("add_menu_record_video"),
+        )
+        assertEquals(
+            "Camera tile shows its grey #1F1F1F card at rest",
+            0x1F1F1F, cardPixel("add_menu_camera"),
+        )
+
+        // Press on the Record video row and drag the sheet UP by 240 px, holding the finger.
+        compose.onNodeWithTag("add_menu_record_video", useUnmergedTree = true).performTouchInput {
+            down(center)
+            moveBy(Offset(0f, -120f), delayMillis = 60)
+            moveBy(Offset(0f, -120f), delayMillis = 60)
+            advanceEventTime(300)
+        }
+        compose.waitForIdle()
+        // Let the press fade/shrink animation FINISH while the finger is still held: this is the frame
+        // on which the device lost the row's card (owner's recording 1.78 s -> 1.82 s).
+        frame(400)
+        assertEquals(
+            "Record video row keeps its grey #1F1F1F card DURING the press-drag (after the press animation ends)",
+            0x1F1F1F, cardPixel("add_menu_record_video"),
+        )
+        assertEquals(
+            "Camera tile keeps its grey #1F1F1F card during the drag too",
+            0x1F1F1F, cardPixel("add_menu_camera"),
+        )
+
+        // Release: the sheet springs back; the row is not clicked and still has its card.
+        compose.onNodeWithTag("add_menu_record_video", useUnmergedTree = true).performTouchInput { up() }
+        compose.waitForIdle()
+        frame(700)
+        assertEquals("the drag did not click the Record video row", 0, recordFired)
+        assertEquals(
+            "Record video row keeps its grey #1F1F1F card AFTER the drag",
+            0x1F1F1F, cardPixel("add_menu_record_video"),
+        )
+        assertEquals(
+            "Camera tile keeps its grey #1F1F1F card after the drag",
+            0x1F1F1F, cardPixel("add_menu_camera"),
+        )
+        compose.mainClock.autoAdvance = true
+    }
+
+    @Test
     fun pressingTheWebSearchSwitchShowsNoSquareOverlay() {
         compose.mainClock.autoAdvance = false
         render()

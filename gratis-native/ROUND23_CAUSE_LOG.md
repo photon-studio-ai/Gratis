@@ -208,3 +208,28 @@ FIX: pass `interactionSource = remember { MutableInteractionSource() }, indicati
 switches) so only the thumb slides and the track changes colour — no ripple, no overlay.
 `AddSwitch` and `AddSheetSwitch` animate with `tween(150)` (were 180 ms).
 
+### 4.2 — the "Record video" row loses its grey background after a drag or press; all tiles and rows keep their background always
+
+CAUSE (logged before the fix, from the owner's first recording, frame by frame):
+- The recording shows the Record video row WITH its #1F1F1F card at rest, a slightly brighter
+  sweep band during the press, and the card COMPLETELY GONE from the frame where the press
+  animation ends during the drag (sheet-drag frames at 1.78 s -> 1.82 s: the row's card pixel goes
+  from #1F1F1F to the sheet fill #181818 and never comes back until the sheet is reopened). The
+  same happens after a press (any row that stays on screen).
+- `sheetRowTap` applied the press look as `.scale(scale).alpha(contentAlpha)` — two graphics-layer
+  modifiers on the row node — while the row's card is `.background(SheetCard)` earlier in the same
+  chain. On the device, when the press scale/alpha animation finishes (scale -> 1, alpha -> 1) the
+  row's background card is no longer drawn (a layer/compositing defect around the row node): the
+  card disappears and stays gone for the life of that composition.
+- The unit tests only read the alpha/sweep semantics keys, never a pixel of the card, so they could
+  not see it.
+
+FIX: `sheetRowTap` no longer puts `Modifier.scale`/`Modifier.alpha` (graphics layers) on the row
+node. The press look (4 % shrink + 82 % fade) is drawn INSIDE the row's `drawWithContent` pass, as
+a saved layer around `drawContent()` only (`scale(...)` + Paint alpha). The row's own
+`.background(SheetCard)` / `.background(SheetCard)` card is drawn by an earlier modifier, OUTSIDE
+this node, so it is never part of the scaled/faded content and always stays at its full size and
+opacity at rest, during the press and during a drag. The sweep highlight band is drawn after the
+restore at full strength. A pixel test (SheetRowRound23Test) captures the Record video row and the
+Camera tile before, during and after a press-drag and asserts the #1F1F1F card is present in all
+three frames.

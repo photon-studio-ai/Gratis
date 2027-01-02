@@ -43,9 +43,10 @@ import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.gestures.awaitDragOrCancellation
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -1161,10 +1162,27 @@ internal fun Modifier.sheetRowTap(
         label = "sheet row press alpha",
     )
     return this
-        .scale(scale)
-        .alpha(contentAlpha)
+        // ROUND 23 ITEM 4.2 (owner, 2026-01-02): NO `.scale(scale)`/`.alpha(contentAlpha)` graphics-layer
+        // modifiers on the row node any more. On the device the row's own `.background(SheetCard)` card
+        // (an earlier modifier, outside those layers) stopped being drawn the moment the press
+        // animation reached scale 1 / alpha 1 during a drag or press — the "Record video row loses its
+        // grey background" defect. The press look is now drawn INSIDE this draw pass, as a saved layer
+        // around drawContent() ONLY: the card is never part of the scaled/faded content, so it always
+        // stays at full size and opacity — at rest, during a press and during a drag.
         .drawWithContent {
-            drawContent()
+            val pressing = scale != 1f || contentAlpha != 1f
+            if (pressing) {
+                val paint = Paint()
+                paint.alpha = contentAlpha
+                drawContext.canvas.saveLayer(
+                    Rect(0f, 0f, size.width, size.height),
+                    paint,
+                )
+                scale(scale, scale, pivot = center) { this@drawWithContent.drawContent() }
+                drawContext.canvas.restore()
+            } else {
+                drawContent()
+            }
             // The highlight band travels from the row's LEFT edge (p=0) to its RIGHT edge (p=1); the band
             // is 60 % of the width wide, so it enters from the left and leaves at the right. The value is
             // read in the draw pass, so the sweep never recomposes the row.
