@@ -3211,3 +3211,63 @@ weaken a test. Full cause text for every item and every CI failure: `ROUND22_CAU
   (`RELEASE_KEY_SETUP.md`); the D2 close threshold and spring-back are test-clock timings, not a
   measured phone frame trace. Nothing in the list was skipped: each item has a production code
   commit above.
+
+## ROUND 23 — POLISH PASS FROM THE TWO SCREEN RECORDINGS (owner, 2026-01-02)
+
+The owner gave five parts, one commit per item ("Change ONLY what is listed; everything else is LOCKED.
+An empty diff means FAILED. Log the cause before fixing each bug"). Every cause is in
+`ROUND23_CAUSE_LOG.md`; the self-check table of every button is in `ROUND23_BUTTONS.md`; the rendered
+Lucide icon sheet is `final-apk/icons-round23.png`.
+
+### The commits, one per item (oldest first)
+
+| Item | Commit | What changed |
+|---|---|---|
+| 1.1 | `dbf91bd` | MD preview type x0.90: body 18.19 -> 16.371 sp, H1 26.55 -> 23.895, H2 21.82 -> 19.638, the two small headings x0.90, header name 17.82 -> 16.038; line heights kept (body 66 px); weight 400 body and header name; one ink #ECECEC (not white). |
+| 1.2 | `8ae4340` | Text selectable in the NORMAL and the CODE view: `SelectionContainer`, platform blue #4286F4 wash and handles, Copy / Select all; a selection drag consumes its slop and the sheet yields (`childOwnsSlop`). |
+| 1.3 | `2070411` | Copy: grey circle press while held, the copy glyph shrinks out while a #34C759 check grows in over 180 ms, the real file text goes to the clipboard, back to the copy icon after 2 s. |
+| 1.4 | `b7f4f26` | Code button: in code view the icon is `tT` (not blue `</>`), same grey circle press. |
+| 1.5 | `689b78a` | `</>` icon 52 wide x 48 tall (was 53 x 38), same centre (843, 235). |
+| 2.1 + 2.2 | `3ef2eae` | Sheet drag (file + video): drag permission decided at touch-down (header, or content at its top); scrolled drags and scroll momentum never move the sheet; the sheet follows 1:1; release SPRINGS BACK unless > 50 % of the height or a quick header flick; 20 fling up/down never moves or closes. |
+| 3.1 | `d01df00` | Seek track x 37..1043, centre y 2044, 15 px tall, rounded ends, 2 px black-60% outline, played part orange, rest see-through. |
+| 3.2 | `27877f8` | Thumb 41 px orange circle with a 2 px dark outline, left edge at x=37. |
+| 3.3 | `31ad7d1` | Position updates on EVERY display frame, interpolating between the 100 ms player samples (`withFrameNanos`), restarting on seek. |
+| 3.4 | `4794d84` | Fullscreen: 108 px dark see-through disc behind the rounded-corner icon, centre x=981. |
+| 3.5 | `52b5b66` | Download icon: arrow down with a flat line under it (not a tray), 48 px, 32 px gap to the text. |
+| 4.1 | `0c8d23c` | Every switch (add-to-chat, old add sheet, Notifications) has `indication = null`: no square ripple; only thumb + track animate, 150 ms. |
+| 4.2 | `c1e8d90` | Row press look moved from `Modifier.scale`/`alpha` graphics layers into the row's own draw pass: the #1F1F1F card is never part of the scaled/faded content and stays at rest, while pressed and after a drag. |
+| Part 5 | `057abd8` | Lucide icons as vector drawables (ISC, licence note in `assets/licenses/lucide-ISC.txt`, generator `scripts/make-lucide-drawables.py`, source `lucide-src/`): top bar (search 50 x 50 with a 44 lens and a SHORT handle, ghost 50 x 50 dome + 3 soft waves + 2 dot eyes, menu kept), dock (chats = two filled bubbles with tails on both and a clean gap, projects = rounded bottom ~7 px, code = 48 x 48 tighter corners, artifacts = front card hides the back card's lines), composer (plus, mic, send arrow at its 36 x 48 ink, stop square 33 px), Add to chat sheet (11 glyphs), file / video / image previews (X, pencil, share, fullscreen, play/pause, download, check, `</>`, `tT`), copy icon keeps its shape; icon sheet rendered and looked at. |
+| 5 follow-up | `cdc6b86` | Exact arc bbox in the generator (share 50 px), ghost waves 6.2 px notch, composer plus 46 px / mic 50 x 68.75, image pencil / X node = visible icon, header golden re-recorded from CI, `</>` = Lucide `code-xml`, copy check = Lucide `check`, projects rounded-base assertion, `SheetGestureTrace`. |
+| Part 2 CI fix | `19fb5eb` | A gesture that started scrolled or that scrolls never moves the sheet even if its drag reaches the top in the same gesture; the long-press selection-drag test runs on API 27 (the API 28+ Magnifier NPEs in Robolectric and poisoned later tests). |
+| Part 2 CI fix 2 | `55168a3` | The per-gesture flags become ONE remembered holder (`SheetGestureFlags`): a flick's `finishDrag` had read a stale `onHeader = true` copy and closed on a text flick (the trace printed `header=true close=true`); pencil band test points follow the Lucide pencil; dock cells use `gratisTap` (no rectangle ripple); send arrow / stop square Lucide drawables. |
+| Part 5 CI fix | `88157fd` | Send arrow drawable has a 24 x 32 viewport (= the owner's 36 x 48 ink box): `Icon` had fitted the square drawable to 36 x 36. |
+| Build | `82da88d` | `versionCode` 2 -> 3. |
+
+### CI
+
+- Run `53324804476` on `88157fd`: **SUCCESS** — `total=539 passed=538 failures=0 errors=0 skipped=1`
+  (the one skip is the old `selectedTabIsClippedIntoOneRoundedPillInsideSingleOutline`), Round 23 classes
+  `FilePreviewRound23Test` 3, `FilePreviewSelectionDragRound23Test` 1, `SheetDragRound23Test` 4,
+  `VideoSeekRound23Test` 1, `AddToChatRound23Test` 2 all PASS.
+- Failing runs on the way (each fix has a cause in `ROUND23_CAUSE_LOG.md`): `53311273791` (Part 2
+  drag rules), `53315860846` (one flick test), `53318115561` (7: Part 5 icon geometry + the flick),
+  `53321807194` (2: pencil band + the stale gesture-flag copy), `53323684650` (1: send-arrow aspect).
+- **APK:** `final-apk/gratis-composer-v1.27.apk`, 2,268,224 bytes, SHA-256
+  `8f8448ae6b6a53b2fc4c5027b654bfcd5b81de2f577c87a82dcb2ac714499fa3`, artifact `gratis-native-372`
+  (id 18476359458) of run 53324804476, commit `88157fd`, versionCode 3.
+- **Signing:** the four `GRATIS_RELEASE_*` secrets are still not set, so the APK is signed with CI's
+  debug fallback key (`C=US, O=Android, CN=Android Debug`, SHA-256
+  `54b5a136ae59d959220eb98f839467b46f65d9f88122daa01284ea7bf2cca33f`): the same fallback as every run
+  so far, not the owner's permanent key. Uninstall the previous app before installing.
+
+### Not proven / not working
+
+- Everything is measured on the JVM (Robolectric bounds + captured pixels) and by CI; nothing was run on
+  the owner's phone. The two phone-screen recordings were used to find the causes (row card gone at
+  1.82 s, switch square, sheet tops ~929 / ~179 px vs the design numbers).
+- `chat_top_search` and `chat_top_ghost` still have no tap action (visual pill segments; not this round).
+- The composer 5-bar voice glyph, the `tT` glyph and the dock's Canvas icons stay Compose drawings (the
+  dock needs the colour behind the icon for the gap; the 5 bar heights are the owner's numbers).
+- The APK key is a fresh debug key per run until the owner stages the keystore.
+- `19fb5eb` moved the long-press selection test to API 27; the blue-highlight / selectable assertions
+  stay on API 34 in `FilePreviewRound23Test`.
