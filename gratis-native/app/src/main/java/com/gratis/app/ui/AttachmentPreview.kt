@@ -815,7 +815,9 @@ private const val VIDEO_DOWNLOAD_TOP_PX = 2159f
 private const val VIDEO_DOWNLOAD_WIDTH_PX = 414f
 private const val VIDEO_DOWNLOAD_HEIGHT_PX = 152f
 private const val VIDEO_DOWNLOAD_TEXT_SP = 17.28f
-private const val VIDEO_DOWNLOAD_ICON_PX = 40f
+// ROUND 23 ITEM 3.5 (owner, 2026-01-02): the Download icon is 48 px with a 32 px gap to the text.
+private const val VIDEO_DOWNLOAD_ICON_PX = 48f
+private const val VIDEO_DOWNLOAD_ICON_GAP_PX = 32f
 // ROUND 22 (owner, 2026-12-31)
 private const val VIDEO_SCREEN_WIDTH_PX = 1080f
 /** D1: the fixed 9:16 frame inside the video area (~30 px black margins on a 1080 px screen). */
@@ -1473,7 +1475,7 @@ private fun VideoSheetPreview(
                     ) {
                         drawDownloadVector(if (hasBytes) PreviewInk else PreviewMuted, VIDEO_DOWNLOAD_ICON_PX)
                     }
-                    Spacer(Modifier.width(previewDp(16f)))
+                    Spacer(Modifier.width(previewDp(VIDEO_DOWNLOAD_ICON_GAP_PX)))
                     Text(
                         "Download",
                         color = if (hasBytes) PreviewInk else PreviewMuted,
@@ -1695,22 +1697,20 @@ private fun DrawScope.drawFullscreenVector(tint: Color, glyphPx: Float) {
     drawLine(tint, Offset(b, b), Offset(b, b - arm), strokeWidth = stroke, cap = StrokeCap.Round)
 }
 
-/** ROUND 11 ITEM 4: the Download glyph - a down arrow into a tray, visible 40 x 40 px (4 px stroke). */
+/**
+ * ROUND 11 ITEM 4: the Download glyph. ROUND 23 ITEM 3.5 (owner, 2026-01-02): an arrow DOWN with a
+ * FLAT LINE under it (not a tray), visible 48 x 48 px, 5 px stroke with round caps. The ink fills
+ * the 48 px box edge to edge: the cap half-stroke sits at 0 and 48.
+ */
 private fun DrawScope.drawDownloadVector(tint: Color, glyphPx: Float) {
-    val s = glyphPx / 40f
-    val stroke = 4f * s
-    val tray = Path().apply {
-        moveTo(2f * s, 22f * s)
-        lineTo(2f * s, 35f * s)
-        quadraticBezierTo(2f * s, 38f * s, 5f * s, 38f * s)
-        lineTo(35f * s, 38f * s)
-        quadraticBezierTo(38f * s, 38f * s, 38f * s, 35f * s)
-        lineTo(38f * s, 22f * s)
-    }
-    drawPath(tray, tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
-    drawLine(tint, Offset(20f * s, 2f * s), Offset(20f * s, 32f * s), strokeWidth = stroke, cap = StrokeCap.Round)
-    drawLine(tint, Offset(11f * s, 23f * s), Offset(20f * s, 32f * s), strokeWidth = stroke, cap = StrokeCap.Round)
-    drawLine(tint, Offset(29f * s, 23f * s), Offset(20f * s, 32f * s), strokeWidth = stroke, cap = StrokeCap.Round)
+    val s = glyphPx / 48f
+    val stroke = 5f * s
+    // The arrow: stem + two head strokes meeting at the tip.
+    drawLine(tint, Offset(24f * s, 2.5f * s), Offset(24f * s, 31.5f * s), strokeWidth = stroke, cap = StrokeCap.Round)
+    drawLine(tint, Offset(12.5f * s, 21f * s), Offset(24f * s, 31.5f * s), strokeWidth = stroke, cap = StrokeCap.Round)
+    drawLine(tint, Offset(35.5f * s, 21f * s), Offset(24f * s, 31.5f * s), strokeWidth = stroke, cap = StrokeCap.Round)
+    // ONE flat horizontal line under the arrow (no tray walls).
+    drawLine(tint, Offset(2.5f * s, 45.5f * s), Offset(45.5f * s, 45.5f * s), strokeWidth = stroke, cap = StrokeCap.Round)
 }
 
 // ---- ROUND 16 ITEM C: THE FILE PREVIEW SHEET ------------------------------------------------------

@@ -178,3 +178,15 @@ FIX: `ImageHeaderIconButton` gets an optional `discPx`/`discColor` pair; the ful
 `discPx = 108f` and a black-50 % colour (`Color(0x80000000)`, see-through) drawn as a circle behind
 the same 50 px glyph; `VIDEO_FULLSCREEN_CENTRE_X_PX = 981f` (y stays 1916). The disc node is tagged
 `preview_fullscreen_disc` for the test.
+
+### 3.5 — Download icon: arrow down with a flat line under it (not a tray), 48 px, 32 px gap to the text
+
+CAUSE (logged before the fix):
+- `drawDownloadVector` drew a down arrow INTO A TRAY (a U-shaped tray path around the arrowhead) at
+  `VIDEO_DOWNLOAD_ICON_PX = 40f`, and the Row used `Spacer(width = 16 px)` between the icon and the
+  "Download" text. The owner wants the plain arrow-with-a-flat-line glyph (no tray walls), a 48 px
+  visible icon and a 32 px gap.
+
+FIX: the glyph is redrawn in a 48 px box: a vertical stem + two arrowhead strokes + ONE flat
+horizontal line under the arrow (no tray), stroke 5 px, round caps, ink filling the 48 px box;
+`VIDEO_DOWNLOAD_ICON_PX = 48f` and `VIDEO_DOWNLOAD_ICON_GAP_PX = 32f` replaces the 16 px spacer.

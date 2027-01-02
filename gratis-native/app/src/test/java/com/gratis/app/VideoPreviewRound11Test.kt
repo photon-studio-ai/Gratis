@@ -266,8 +266,11 @@ class VideoPreviewRound11Test {
         assertNear("Download text is 1.08x the old 16 sp", 17.28f, fontSize("preview_download_text"), 0.05f)
         compose.onNodeWithText("Download", useUnmergedTree = true).assertExists()
         val dlIcon = boundsPx("preview_download_icon")
-        assertNear("download icon is 40 px wide", 40f, dlIcon.width, 2f)
-        assertNear("download icon is 40 px tall", 40f, dlIcon.height, 2f)
+        assertNear("download icon is 48 px wide (round 23 item 3.5)", 48f, dlIcon.width, 2f)
+        assertNear("download icon is 48 px tall (round 23 item 3.5)", 48f, dlIcon.height, 2f)
+        // ROUND 23 ITEM 3.5: 32 px gap between the icon and the "Download" text.
+        val dlText = boundsPx("preview_download_text")
+        assertNear("32 px gap between the download icon and the text", 32f, dlText.left - dlIcon.right, 2f)
 
         // ---- paused, before any screenshot capture (a capture while the sheet is live can disturb the
         // test clock's animation timing; the pixel checks come last, after every timing assertion) ----
@@ -311,8 +314,8 @@ class VideoPreviewRound11Test {
 
         val dlInk = inkBox(bmp, dlIcon.left.toInt() - 2, dlIcon.top.toInt() - 2, dlIcon.right.toInt() + 2, dlIcon.bottom.toInt() + 2)
             ?: error("the download arrow icon must be drawn as white ink")
-        assertNear("download icon visible ink width", 40f, dlInk.width, 3f)
-        assertNear("download icon visible ink height", 40f, dlInk.height, 3f)
+        assertNear("download icon visible ink width (48 px)", 48f, dlInk.width, 3f)
+        assertNear("download icon visible ink height (48 px)", 48f, dlInk.height, 3f)
 
         // black sides of the video area, opaque page fill, and (ROUND 15 ITEM 2) the CHAT above the sheet
         val side = rgb(bmp, 6, 1500)
