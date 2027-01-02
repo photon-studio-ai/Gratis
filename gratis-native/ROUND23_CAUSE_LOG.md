@@ -72,3 +72,15 @@ FIX: while `rendered` is true the button draws the `</>` glyph; in code view (`r
 draws a "tT" text glyph (big T + small t) in PreviewInk — no blue any more. The button gets the same
 90 ms grey circle (#3A3A3A) press as the copy button, behind the icon (tag `preview_code_press`),
 and publishes the glyph state with `PreviewCodeTextGlyphKey`.
+
+### 1.5 — the `</>` icon is 52 wide x 48 tall (was 53 x 38)
+
+CAUSE (logged before the fix):
+- `FILE_CODE_INK_W_PX = 53f` and `FILE_CODE_INK_H_PX = 38f` in `AttachmentPreview.kt` sized the code
+  toggle's glyph canvas; the owner measured the icon as "about 36 tall" and wants 52 x 48 visible.
+  The glyph path is drawn in fractions of the canvas, so only the two constants change; the stroke
+  scales with the height (h * 0.115) and the visible ink fills the canvas edge to edge.
+
+FIX: `FILE_CODE_INK_W_PX = 52f`, `FILE_CODE_INK_H_PX = 48f`; the icon stays centred at (843, 235).
+Tests updated: the ink box is measured over a window wide enough for the 52 px glyph and asserts
+52 x 48.

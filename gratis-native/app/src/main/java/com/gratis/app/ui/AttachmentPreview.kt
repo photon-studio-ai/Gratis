@@ -1669,8 +1669,9 @@ private const val FILE_TITLE_LINE_HEIGHT_SP = 24f
 private const val FILE_TITLE_BLOCK_H_PX = 132f
 private const val FILE_TITLE_BLOCK_TOP_PX = FILE_HEADER_CENTRE_PX - FILE_TITLE_BLOCK_H_PX / 2f
 private const val FILE_CODE_CENTRE_X_PX = 843f
-private const val FILE_CODE_INK_W_PX = 53f
-private const val FILE_CODE_INK_H_PX = 38f
+// ROUND 23 ITEM 1.5 (owner, 2026-01-02): the </> icon is 52 wide x 48 tall (was 53 x 38, "about 36").
+private const val FILE_CODE_INK_W_PX = 52f
+private const val FILE_CODE_INK_H_PX = 48f
 private const val FILE_COPY_CENTRE_X_PX = 980f
 // ROUND 22 ITEM A3 (owner, 2026-12-31): the copy icon is centred at (980, 236) = sheet y 104, 1 px
 // below the other header icons' centre line (235).

@@ -4,7 +4,7 @@
 // to the owner's rendered-width probes in FilePreviewRound20Test. Round 19's bullet dot x=78/text x=103,
 // visible heading gap ~110 px and title top 25 px lower stay locked.
 //   sheet top y=132 (kept); header X centre (105,235); FULL file name WITH extension, centred, 2 lines,
-//   no "..."; the Code Render pill is a </> icon (53x38 px ink, centre 843,235); copy icon 48 px, centre
+//   no "..."; the Code Render pill is a </> icon (round 23: 52x48 px ink, centre 843,235; round 18 was 53x38); copy icon 48 px, centre
 //   (980,235); side padding 46 px; body weight 400, line height 66 px; H1 large medium weight, line
 //   height 86 px; H2/H3 clearly bigger than body and white, ~110 px space above; bullets: 18 px dot at
 //   x=78, text at x=103; inline code monospace light blue on a rounded dark grey chip; bottom fade kept.
@@ -201,9 +201,11 @@ class FilePreviewRound18Test {
         val xInk = inkBox(shot, 60, 190, 150, 280)
         assertTrue("X ink width 45 (was ${xInk.width})", xInk.width in 40..50)
         assertTrue("X ink height 45 (was ${xInk.height})", xInk.height in 40..50)
-        val codeInk = inkBox(shot, 820, 195, 895, 275)
-        assertTrue("</> ink width 53 (was ${codeInk.width})", codeInk.width in 48..58)
-        assertTrue("</> ink height 38 (was ${codeInk.height})", codeInk.height in 33..44)
+        // ROUND 23 ITEM 1.5: the </> is 52 wide x 48 tall now, centred on the same (843, 235); the
+        // search window is wide enough for the 52 px glyph (805..885).
+        val codeInk = inkBox(shot, 805, 195, 885, 275)
+        assertTrue("</> ink width 52 (was ${codeInk.width})", codeInk.width in 47..57)
+        assertTrue("</> ink height 48 (was ${codeInk.height})", codeInk.height in 43..54)
         assertEquals("</> ink centre x 843", 843f, codeInk.cx, 4f)
         assertEquals("</> ink centre y 235", 235f, codeInk.cy, 4f)
         val copyInk = inkBox(shot, 945, 195, 1015, 275)
