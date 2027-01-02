@@ -36,11 +36,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.gestures.awaitDragOrCancellation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -259,6 +262,13 @@ internal val PreviewCodeModeKey = SemanticsPropertyKey<Boolean>("PreviewCodeMode
 internal val PreviewSelectableKey = SemanticsPropertyKey<Boolean>("PreviewSelectable")
 /** ROUND 23 ITEM 1.2: the selection highlight colour in use (the owner asked for blue). */
 internal val PreviewSelectionArgbKey = SemanticsPropertyKey<Int>("PreviewSelectionArgb")
+/** ROUND 23 ITEM 1.3: 0 = copy icon shown, 1 = the green check shown (180 ms progress). */
+internal val PreviewCopyShownKey = SemanticsPropertyKey<Float>("PreviewCopyShown")
+/** ROUND 23 ITEM 1.3: the grey press circle's alpha (1 while the finger is down). */
+internal val PreviewCopyPressKey = SemanticsPropertyKey<Float>("PreviewCopyPress")
+/** ROUND 23 ITEM 1.3: the GREEN check ink, and the grey of the press circle. */
+internal val PreviewCheckGreen = Color(0xFF34C759)
+private val PreviewPressCircle = Color(0xFF3A3A3A)
 /** ROUND 23 ITEM 1.2: the platform blue selection, #4286F4; the wash is the same blue at 40 %. */
 internal val PreviewSelectionBlue = Color(0xFF4286F4)
 internal val PreviewSelectionBlueArgb = 0xFF4286F4.toInt()
@@ -1664,6 +1674,8 @@ private const val FILE_COPY_CENTRE_X_PX = 980f
 // below the other header icons' centre line (235).
 private const val FILE_COPY_CENTRE_Y_PX = FILE_HEADER_CENTRE_PX + 1f
 private const val FILE_COPY_INK_PX = 48f
+// ROUND 23 ITEM 1.3: the GREEN check grows in the same 48 px box as the copy icon.
+private const val FILE_CHECK_INK_PX = 44f
 // ROUND 22 ITEM A3: two rounded squares, each 33 px visible, offset 14 px diagonally, 5 px stroke.
 // The FRONT square is the UPPER-LEFT one (complete); the BACK square is the LOWER-RIGHT one and is
 // hidden where the front covers it. Union = 33 + 14 = 47 px inside the 48 px canvas.
@@ -1701,6 +1713,27 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
     // ROUND 21 ITEM 4: parse the markdown before the sheet is composed / its slide starts.
     val previewBlocks = remember(item.id, text) { parseMarkdownBlocks(text ?: "") }
     var rendered by remember(item.id) { mutableStateOf(true) }
+    // ROUND 23 ITEM 1.3: the copy button's grey circle press + green check state. `copied` drives the
+    // 180 ms copy-to-check progress and is reset after 2 s, when the copy icon comes back.
+    var copied by remember(item.id) { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(2000)
+            copied = false
+        }
+    }
+    val copyProgress by animateFloatAsState(
+        targetValue = if (copied) 1f else 0f,
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "copy to check",
+    )
+    val copyInteraction = remember { MutableInteractionSource() }
+    val copyPressed by copyInteraction.collectIsPressedAsState()
+    val copyPressAlpha by animateFloatAsState(
+        targetValue = if (copyPressed) 1f else 0f,
+        animationSpec = tween(durationMillis = 90, easing = LinearEasing),
+        label = "copy press circle",
+    )
     GratisSheetHost(
         sheetTag = "preview_file_page",
         scrimTag = "preview_file_scrim",
@@ -1835,11 +1868,12 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
                             drawPath(p2, ink, style = pen)
                         }
                     }
-                    // Copy: ROUND 22 ITEM A3 (owner, 2026-12-31): two rounded squares, each 33 px visible,
-                    // offset 14 px diagonally, 5 px stroke, total ~48 x 48 px, centred (980, 236). The
-                    // FRONT square is UPPER-LEFT and complete; the BACK square is LOWER-RIGHT and is
-                    // hidden where the front covers it (the front's interior is filled with the sheet
-                    // colour before the front stroke is drawn).
+                    // Copy: ROUND 23 ITEM 1.3 (owner, 2026-01-02). The SAME copy glyph shape as round 22
+                    // (two rounded squares, 33 px visible, 14 px offset, 5 px stroke, front upper-left at
+                    // (980, 236)), now a real control: grey circle press while the finger is down; on tap
+                    // the real file text goes to the clipboard and the copy glyph shrinks/fades out while
+                    // a GREEN check grows/fades in (one 180 ms progress); it returns to the copy icon
+                    // after 2 s.
                     Box(
                         Modifier
                             .offset(
@@ -1848,12 +1882,38 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
                             )
                             .size(sheetDp(FILE_ICON_TOUCH_PX))
                             .clip(CircleShape)
-                            .gratisTap(onClick = { clipboard.setText(AnnotatedString(text ?: "")) })
-                            .semantics { contentDescription = "Copy" }
+                            .clickable(
+                                interactionSource = copyInteraction,
+                                indication = null,
+                            ) {
+                                clipboard.setText(AnnotatedString(text ?: ""))
+                                copied = true
+                            }
+                            .semantics {
+                                contentDescription = "Copy"
+                                this[PreviewCopyShownKey] = copyProgress
+                                this[PreviewCopyPressKey] = copyPressAlpha
+                            }
                             .testTag("preview_copy"),
                         contentAlignment = Alignment.Center,
                     ) {
-                        androidx.compose.foundation.Canvas(Modifier.size(sheetDp(FILE_COPY_INK_PX))) {
+                        // The grey press circle: a circle, not a rectangle, so no square ripple ever shows.
+                        Box(
+                            Modifier
+                                .matchParentSize()
+                                .background(PreviewPressCircle.copy(alpha = copyPressAlpha), CircleShape)
+                                .testTag("preview_copy_press")
+                        )
+                        androidx.compose.foundation.Canvas(
+                            Modifier
+                                .size(sheetDp(FILE_COPY_INK_PX))
+                                .graphicsLayer {
+                                    alpha = 1f - copyProgress
+                                    scaleX = 1f - 0.35f * copyProgress
+                                    scaleY = 1f - 0.35f * copyProgress
+                                }
+                                .testTag("preview_copy_glyph")
+                        ) {
                             val half = FILE_COPY_STROKE_PX / 2f
                             val pen = Stroke(width = FILE_COPY_STROKE_PX, join = StrokeJoin.Round)
                             // The union (33 + 14 = 47 px) is centred in the 48 px canvas: 0.5 px margin.
@@ -1885,6 +1945,31 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
                                 size = Size(innerSize, innerSize),
                                 cornerRadius = innerRadius,
                                 style = pen,
+                            )
+                        }
+                        // The GREEN check that grows in on the same 180 ms progress.
+                        androidx.compose.foundation.Canvas(
+                            Modifier
+                                .size(sheetDp(FILE_CHECK_INK_PX))
+                                .graphicsLayer {
+                                    alpha = copyProgress
+                                    scaleX = 0.55f + 0.45f * copyProgress
+                                    scaleY = 0.55f + 0.45f * copyProgress
+                                }
+                                .testTag("preview_copy_check")
+                        ) {
+                            val w = size.width
+                            val h = size.height
+                            val stroke = h * 0.12f
+                            val check = Path().apply {
+                                moveTo(w * 0.10f, h * 0.55f)
+                                lineTo(w * 0.38f, h * 0.82f)
+                                lineTo(w * 0.90f, h * 0.18f)
+                            }
+                            drawPath(
+                                check,
+                                PreviewCheckGreen,
+                                style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
                             )
                         }
                     }

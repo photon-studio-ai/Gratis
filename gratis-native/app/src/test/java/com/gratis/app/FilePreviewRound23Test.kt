@@ -9,6 +9,8 @@
 // consumed slop, so a selection drag never starts the sheet drag.
 package com.gratis.app
 
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -24,6 +26,8 @@ import androidx.compose.ui.test.performTouchInput
 import com.gratis.app.ui.AttachmentPreviewOverlay
 import com.gratis.app.ui.ComposerAttachmentKind
 import com.gratis.app.ui.PreviewAttachment
+import com.gratis.app.ui.PreviewCopyPressKey
+import com.gratis.app.ui.PreviewCopyShownKey
 import com.gratis.app.ui.PreviewSelectableKey
 import com.gratis.app.ui.PreviewSelectionArgbKey
 import com.gratis.app.ui.theme.GratisTheme
@@ -123,5 +127,38 @@ class FilePreviewRound23Test {
         compose.waitForIdle()
         assertTrue("the sheet is still open after the selection drag", exists("preview_file_page"))
         assertEquals("the sheet is still at y=132 after the selection drag", 132f, bounds("preview_file_page").top, 2f)
+    }
+
+    @Test
+    fun copyShowsTheGreyPressCircleThenAGreenCheckAndCopiesTheRealFileTextThenReturnsAfterTwoSeconds() {
+        render(textFile())
+        val copy = compose.onNodeWithTag("preview_copy", useUnmergedTree = true)
+        fun state() = copy.fetchSemanticsNode().config
+        assertEquals("start: copy icon shown", 0f, state()[PreviewCopyShownKey], 0.01f)
+        assertEquals("start: no press circle", 0f, state()[PreviewCopyPressKey], 0.01f)
+
+        // Press and hold: the grey circle press fades in behind the copy icon.
+        copy.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(150)
+        compose.waitForIdle()
+        val pressAlpha = copy.fetchSemanticsNode().config[PreviewCopyPressKey]
+        assertTrue("a grey circle press is visible while held (alpha $pressAlpha)", pressAlpha > 0.5f)
+        copy.performTouchInput { up() }
+        compose.waitForIdle()
+
+        // On tap: the file text goes to the clipboard; the green check grows in over ~180 ms.
+        compose.mainClock.advanceTimeBy(300)
+        compose.waitForIdle()
+        assertEquals("after tap: the green check is fully shown", 1f, copy.fetchSemanticsNode().config[PreviewCopyShownKey], 0.05f)
+        val clipboard = compose.activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val clipText = clipboard.primaryClip?.getItemAt(0)?.text?.toString()
+        assertEquals("the REAL file text is on the clipboard", markdown, clipText)
+
+        // After 2 s the copy icon comes back.
+        compose.mainClock.advanceTimeBy(2100)
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(300)
+        compose.waitForIdle()
+        assertEquals("after 2 s: back to the copy icon", 0f, copy.fetchSemanticsNode().config[PreviewCopyShownKey], 0.05f)
     }
 }

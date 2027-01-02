@@ -43,3 +43,17 @@ take it) using the platform blue #4286F4 (owner: "blue highlight"), alpha 0.4 fo
 child-consumed guard to the wrapper's slop handler (and to the video sheet's root detector) so a
 selection drag never starts the sheet drag. Test tags: `preview_file_selectable`,
 `preview_code_selectable`; semantics keys `PreviewSelectableKey` / `PreviewSelectionArgbKey`.
+
+### 1.3 — copy button: grey circle press, copy icon shrinks out, GREEN check grows in (~180 ms), text to clipboard, back after 2 s
+
+CAUSE (logged before the fix):
+- The copy button was one static Canvas inside `.gratisTap(...)`: its only press feedback was the
+  shared 4 % scale + 82 % alpha, there was no grey press circle, no check state, no animation and
+  no reset timer. The clipboard write itself was already the real file text
+  (`clipboard.setText(AnnotatedString(text ?: ""))`), but nothing showed the copy had happened.
+
+FIX: the copy button becomes one interaction-driven control: a grey circle (#3A3A3A) fades in behind
+the icon while pressed (~90 ms, `PreviewCopyPressKey`); on tap the file text goes to the clipboard
+and a `copied` flag drives ONE 180 ms progress (`PreviewCopyShownKey`): the copy glyph fades to 0 and
+scales 1 -> 0.65 while a #34C759 check fades 0 -> 1 and scales 0.55 -> 1 over the same 180 ms; a
+`LaunchedEffect(copied)` resets the flag after 2 s so the copy icon returns.
