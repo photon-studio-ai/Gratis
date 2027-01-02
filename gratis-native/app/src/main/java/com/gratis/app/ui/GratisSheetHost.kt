@@ -771,10 +771,14 @@ internal fun GratisSheetHost(
                             if (!dragging) rowDragState.dragHappened = false
                             tracker.resetTracking()
                             tracker.addPointerInputChange(down)
+                            // ROUND 23 ITEM 1.2: a child (a text-selection drag) that consumed the
+                            // slop change first OWNS the gesture; the sheet must not move for it.
+                            var childOwnsSlop = false
                             val slop = awaitVerticalTouchSlopOrCancellation(down.id) { change, _ ->
-                                change.consume()
+                                if (change.isConsumed) childOwnsSlop = true else change.consume()
                             }
                             if (slop == null) return@awaitEachGesture
+                            if (childOwnsSlop) return@awaitEachGesture
                             // ROUND 22 ITEM A1: a scrollable child already took this gesture (its
                             // nested scroll connection ran first); the sheet must not also drag.
                             if (nestedOwnsGesture) return@awaitEachGesture

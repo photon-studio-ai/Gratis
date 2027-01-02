@@ -67,6 +67,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -252,6 +255,17 @@ private val PreviewInk = Color(0xFFF0F0EE)
 private val PreviewMuted = Color(0xFFA5A5A0)
 /** ROUND 18 ITEM 3: true while the file preview shows the raw CODE view (the </> toggle). */
 internal val PreviewCodeModeKey = SemanticsPropertyKey<Boolean>("PreviewCodeMode")
+/** ROUND 23 ITEM 1.2: the file preview text is inside a SelectionContainer (normal AND code view). */
+internal val PreviewSelectableKey = SemanticsPropertyKey<Boolean>("PreviewSelectable")
+/** ROUND 23 ITEM 1.2: the selection highlight colour in use (the owner asked for blue). */
+internal val PreviewSelectionArgbKey = SemanticsPropertyKey<Int>("PreviewSelectionArgb")
+/** ROUND 23 ITEM 1.2: the platform blue selection, #4286F4; the wash is the same blue at 40 %. */
+internal val PreviewSelectionBlue = Color(0xFF4286F4)
+internal val PreviewSelectionBlueArgb = 0xFF4286F4.toInt()
+private val PreviewSelectionColors = TextSelectionColors(
+    handleColor = PreviewSelectionBlue,
+    backgroundColor = PreviewSelectionBlue.copy(alpha = 0.4f),
+)
 private val PreviewOrange = Color(0xFFDB6B4A)
 private val PreviewChip = Color(0xE6111111)
 private val PreviewTrackRest = Color(0xFF3A3A38)
@@ -1041,10 +1055,13 @@ private fun VideoSheetPreview(
                     val down = awaitFirstDown(requireUnconsumed = false)
                     tracker.resetTracking()
                     tracker.addPointerInputChange(down)
+                    // ROUND 23 ITEM 1.2: yield to a child that consumed the slop (e.g. a selection drag).
+                    var childOwnsSlop = false
                     val slop = awaitVerticalTouchSlopOrCancellation(down.id) { change, _ ->
-                        change.consume()
+                        if (change.isConsumed) childOwnsSlop = true else change.consume()
                     }
                     if (slop == null) return@awaitEachGesture
+                    if (childOwnsSlop) return@awaitEachGesture
                     val startPx = slide.value * sheetHeightPx
                     val startY = down.position.y
                     tracker.addPointerInputChange(slop)
@@ -1890,7 +1907,24 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
                         .weight(1f)
                 ) {
                     if (isText) {
+                        // ROUND 23 ITEM 1.2 (owner, 2026-01-02): the text must be selectable in the
+                        // NORMAL and the CODE view: long press gives the blue highlight, drag handles,
+                        // the magnifier and the Copy / Select all toolbar. SelectionContainer supplies
+                        // all of that; the colour provider wraps it from the OUTSIDE so the wash and
+                        // the handles both take the platform blue #4286F4. A selection drag consumes
+                        // its changes, and GratisSheetHost yields on a consumed slop, so selecting or
+                        // moving a handle never moves the sheet.
+                        CompositionLocalProvider(LocalTextSelectionColors provides PreviewSelectionColors) {
                         if (rendered) {
+                            SelectionContainer(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .semantics {
+                                        this[PreviewSelectableKey] = true
+                                        this[PreviewSelectionArgbKey] = PreviewSelectionBlueArgb
+                                    }
+                                    .testTag("preview_file_selectable")
+                            ) {
                             Column(
                                 Modifier
                                     .fillMaxSize()
@@ -1904,11 +1938,21 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
                                 // dark grey chip). The chat's MarkdownContent is untouched.
                                 FilePreviewMarkdown(text ?: "", preParsed = previewBlocks)
                             }
+                            }
                         } else {
+                            SelectionContainer(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .semantics {
+                                        this[PreviewSelectableKey] = true
+                                        this[PreviewSelectionArgbKey] = PreviewSelectionBlueArgb
+                                    }
+                                    .testTag("preview_code_selectable")
+                            ) {
                             Text(
                                 text ?: "",
                                 // ROUND 17 ITEM 2: the code view uses the SAME light ink as the rest
-                                // of the markdown (inherits LocalContentColor = onBackground).
+                                // of the markdown (inherits LocalContentColor = PreviewTextInk).
                                 color = Color.Unspecified,
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 13.sp,
@@ -1919,6 +1963,8 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
                                     .padding(start = sheetDp(FILE_TEXT_PAD_PX), end = sheetDp(FILE_TEXT_PAD_PX), top = sheetDp(16f), bottom = sheetDp(FILE_FADE_H_PX))
                                     .testTag("preview_file_content"),
                             )
+                            }
+                        }
                         }
                     } else {
                         Column(

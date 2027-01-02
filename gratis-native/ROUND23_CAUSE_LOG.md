@@ -26,3 +26,20 @@ H2 21.82 -> 19.638 sp, header name 17.82 -> 16.038 sp), keep the line heights (b
 H1 31.3 sp, H2 28 sp) and the tracking ratio (body 0.20 -> 0.18 sp; header 0.40 -> 0.36 sp); weight
 stays 400 everywhere; add `PreviewTextInk = #ECECEC` and use it for body, bullets, numbers, headings,
 header name and code view text.
+
+### 1.2 — preview text selectable in normal AND code view; selection never moves the sheet
+
+CAUSE (logged before the fix):
+- Both views render plain `Text` / `Text`-based markdown with NO `SelectionContainer`: a long press
+  does nothing, so there is no highlight, no drag handles, no magnifier and no Copy / Select all
+  toolbar. The code view (`preview_file_content`) had the same problem.
+- `GratisSheetHost`'s stationary-wrapper drag detector consumes the touch-slop change itself and
+  never checked whether a child (a text selection drag) had already consumed it, so a selection drag
+  starting on the text could also start the sheet drag.
+
+FIX: wrap the rendered markdown column and the code-view text in `SelectionContainer`, with
+`LocalTextSelectionColors` provided from OUTSIDE the container (so both the wash and the handles
+take it) using the platform blue #4286F4 (owner: "blue highlight"), alpha 0.4 for the wash; add the
+child-consumed guard to the wrapper's slop handler (and to the video sheet's root detector) so a
+selection drag never starts the sheet drag. Test tags: `preview_file_selectable`,
+`preview_code_selectable`; semantics keys `PreviewSelectableKey` / `PreviewSelectionArgbKey`.
