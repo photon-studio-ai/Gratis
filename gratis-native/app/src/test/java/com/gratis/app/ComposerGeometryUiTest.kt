@@ -553,8 +553,10 @@ class ComposerGeometryUiTest {
         assertEquals("plus ink height px", 46f, (plus[3] - plus[1] + 1).toFloat(), 2f)
 
         val mic = inkBox(card, 725, 15, 845, card.height - 15, 150)
+        // ROUND 23 PART 5: the Lucide mic keeps the owner's 50 px width; its ink box is 16 x 22 units, so
+        // the height is 68.75 px (was 56 px with the old hand-drawn mic).
         assertEquals("mic ink width px", 50f, (mic[2] - mic[0] + 1).toFloat(), 2f)
-        assertEquals("mic ink height px", 56f, (mic[3] - mic[1] + 1).toFloat(), 2f)
+        assertEquals("mic ink height px", 68.75f, (mic[3] - mic[1] + 1).toFloat(), 3f)
     }
 
     // ITEM 9. The words: x 212 with the keyboard down, x 82 with it up (the owner's two positions, 130 px

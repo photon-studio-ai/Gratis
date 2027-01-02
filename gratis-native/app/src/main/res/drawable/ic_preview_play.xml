@@ -7,7 +7,7 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <group android:translateX="-4.126" android:translateY="-2.599" android:scaleX="1.217" android:scaleY="1.217">
+    <group android:translateX="-5.333" android:translateY="-3.999" android:scaleX="1.333" android:scaleY="1.333">
         <path android:fillColor="#FF000000" android:pathData="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" />
     </group>
 </vector>

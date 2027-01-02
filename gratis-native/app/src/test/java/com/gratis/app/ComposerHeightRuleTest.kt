@@ -438,19 +438,21 @@ class ComposerHeightRuleTest {
         val plusInkPx = plusBox * com.gratis.app.ui.COMPOSER_PLUS_INK_UNITS / 24f * com.gratis.app.ui.COMPOSER_PX_PER_DP
         val plusStrokePx =
             plusBox * com.gratis.app.ui.COMPOSER_PLUS_STROKE_UNITS / 24f * com.gratis.app.ui.COMPOSER_PX_PER_DP
+        // ROUND 23 PART 5: Lucide icons — the plus ink is 16 units with a 2 unit stroke, so the 46 px
+        // visible ink carries a 5.75 px stroke (Lucide's own 1 : 8 ratio).
         assertEquals(46f, plusInkPx, 0.2f)
-        assertEquals(4f, plusStrokePx, 0.2f)
+        assertEquals(5.75f, plusStrokePx, 0.2f)
         assertEquals(46f, com.gratis.app.ui.COMPOSER_PLUS_INK_PX, 0.01f)
-        assertEquals(4f, com.gratis.app.ui.COMPOSER_PLUS_STROKE_PX, 0.01f)
+        assertEquals(5.75f, com.gratis.app.ui.COMPOSER_PLUS_STROKE_PX, 0.01f)
 
-        // The mic's ink box is 20.05 x 22.45 units, so its height and width land on 56 and 50 px together.
+        // The Lucide mic ink box is 16 x 22 units: the 50 px width makes it 68.75 px tall.
         val micBox = com.gratis.app.ui.COMPOSER_MIC_BOX_DP
         val micW = micBox * com.gratis.app.ui.COMPOSER_MIC_INK_W_UNITS / 24f * com.gratis.app.ui.COMPOSER_PX_PER_DP
         val micH = micBox * com.gratis.app.ui.COMPOSER_MIC_INK_H_UNITS / 24f * com.gratis.app.ui.COMPOSER_PX_PER_DP
         assertEquals(50f, micW, 0.2f)
-        assertEquals(56f, micH, 0.2f)
+        assertEquals(68.75f, micH, 0.2f)
         assertEquals(50f, com.gratis.app.ui.COMPOSER_MIC_INK_W_PX, 0.01f)
-        assertEquals(56f, com.gratis.app.ui.COMPOSER_MIC_INK_H_PX, 0.01f)
+        assertEquals(68.75f, com.gratis.app.ui.COMPOSER_MIC_INK_H_PX, 0.01f)
 
         // Neither icon may keep the old box: the plus was 24 dp (54 px of ink), the mic 23 dp (51 x 59).
         assertTrue("the plus box is still the old 24 dp", kotlin.math.abs(plusBox - 24f) > 0.3f)

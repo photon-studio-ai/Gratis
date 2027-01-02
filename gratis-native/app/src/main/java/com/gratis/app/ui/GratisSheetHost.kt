@@ -238,6 +238,12 @@ internal val SheetRowSweepKey = SemanticsPropertyKey<() -> Float>("GratisSheetRo
 /** ROUND 22 ITEM C: a sheet row's content alpha (1 = normal, 0.82 = pressed). */
 internal val SheetRowAlphaKey = SemanticsPropertyKey<Float>("GratisSheetRowAlpha")
 
+/** Test seam (ROUND 23): the last reason a sheet gesture ended / a close was requested (printed by tests). */
+internal object SheetGestureTrace {
+    @Volatile
+    var last: String = ""
+}
+
 /**
  * ROUND 22 ITEM C (owner, 2026-12-31): shared drag state for the rows inside a sheet.
  *
@@ -583,6 +589,7 @@ internal fun GratisSheetHost(
 
             fun requestClose(durationMs: Int = SHEET_CLOSE_MS) {
                 if (dismissed || closing) return
+                SheetGestureTrace.last = "request top=$currentTop"
                 closeMotion(currentTop, currentAlpha, durationMs)
             }
 
@@ -650,6 +657,10 @@ internal fun GratisSheetHost(
                 } else {
                     !movingUp && (flickDown || endTop > halfTop)
                 }
+                SheetGestureTrace.last =
+                    "drag v=${velocityY.toInt()} endTop=$endTop half=$halfTop header=$gestureOnHeader " +
+                        "startedAtTop=$gestureStartedAtContentTop sawScroll=$gestureSawScroll " +
+                        "movingUp=$movingUp flickDown=$flickDown close=$close"
                 gestureSawScroll = false
                 nestedOwnsGesture = false
                 gestureAllowedDrag = true

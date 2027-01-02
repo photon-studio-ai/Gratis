@@ -470,17 +470,23 @@ internal fun composerDockLiftPx(imePx: Int, navPx: Int): Float =
 // guess: the same two lines give 46 px for the plus and 56 px for the mic's height.
 internal const val COMPOSER_VECTOR_VIEWPORT_UNITS = 24f
 
-/** Item 8: the plus ink is 46 x 46 px and its stroke is 4 px. 15.75 units of line + 1.5 of stroke. */
+/**
+ * ROUND 23 PART 5 (owner, 2026-01-02): both composer icons are now the Lucide vector drawables
+ * (ic_plus_thin / ic_mic: 24 unit grid, stroke 2, round caps and joins). Lucide's plus ink is 16
+ * units (14 of line + 2 stroke); the box is still chosen so the VISIBLE ink stays the owner's 46 px
+ * (the stroke is Lucide's 2/16 of the ink = 5.75 px, one stroke width everywhere). Lucide's mic ink
+ * is 16 x 22 units, so a 50 px wide mic is 68.75 px tall (was 50 x 56 with the old hand-drawn mic).
+ */
 internal const val COMPOSER_PLUS_INK_PX = 46f
-internal const val COMPOSER_PLUS_STROKE_PX = 4f
-internal const val COMPOSER_PLUS_INK_UNITS = 17.25f
-internal const val COMPOSER_PLUS_STROKE_UNITS = 1.5f
+internal const val COMPOSER_PLUS_STROKE_PX = 5.75f
+internal const val COMPOSER_PLUS_INK_UNITS = 16f
+internal const val COMPOSER_PLUS_STROKE_UNITS = 2f
 
-/** Item 8: the mic ink is 50 x 56 px. The vector's ink box is 20.05 x 22.45 units (see ic_mic.xml). */
+/** Item 8 / ROUND 23 PART 5: the Lucide mic keeps the 50 px width; its ink box is 16 x 22 units. */
 internal const val COMPOSER_MIC_INK_W_PX = 50f
-internal const val COMPOSER_MIC_INK_H_PX = 56f
-internal const val COMPOSER_MIC_INK_W_UNITS = 20.05f
-internal const val COMPOSER_MIC_INK_H_UNITS = 22.45f
+internal const val COMPOSER_MIC_INK_H_PX = 68.75f
+internal const val COMPOSER_MIC_INK_W_UNITS = 16f
+internal const val COMPOSER_MIC_INK_H_UNITS = 22f
 
 /** The icon box, in dp, whose ink lands on [inkPx] on this phone. */
 internal fun composerIconBoxDp(inkPx: Float, inkUnits: Float): Float =

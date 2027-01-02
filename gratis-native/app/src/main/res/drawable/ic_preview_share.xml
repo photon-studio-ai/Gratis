@@ -7,7 +7,7 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <group android:translateX="-1.091" android:translateY="-1.636" android:scaleX="1.091" android:scaleY="1.091">
+    <group android:translateX="-2.4" android:translateY="-2.4" android:scaleX="1.2" android:scaleY="1.2">
         <path android:fillColor="@android:color/transparent" android:strokeColor="#FF000000"
             android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round"
             android:pathData="M12 3v12" />

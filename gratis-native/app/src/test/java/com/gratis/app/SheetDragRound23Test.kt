@@ -228,7 +228,8 @@ class SheetDragRound23Test {
         println("FLICK23 mid top=$flickTop opened=$flickOpened scroll=$flickScroll after exists=${exists("preview_file_page")}")
         assertTrue(
             "a flick down on the text at the top must NOT close the preview " +
-                "(mid top=$flickTop, opened mid=$flickOpened, scroll=$flickScroll, opened now=${opened.value})",
+                "(mid top=$flickTop, opened mid=$flickOpened, scroll=$flickScroll, opened now=${opened.value}; " +
+                "last=${com.gratis.app.ui.SheetGestureTrace.last})",
             exists("preview_file_page"),
         )
         assertEquals("it springs back to y=132", 132f, bounds("preview_file_page").top, 2f)

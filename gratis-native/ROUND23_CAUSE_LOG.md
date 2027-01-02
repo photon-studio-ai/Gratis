@@ -270,3 +270,27 @@ FIX (lucide-static 1.79.0, ISC — lucide-src/, app/src/main/assets/licenses/luc
 - Licence: `app/src/main/assets/licenses/lucide-ISC.txt` added; Settings' licence line already
   names "Lucide icons: ISC license".
 - Icon sheet: `scripts/render-icon-sheet.py` rasterised the drawables to `final-apk/icons-round23.png`.
+
+
+### PART 5 follow-ups (CI 53318115561)
+
+- The first Lucide pass normalised the preview glyphs to their ink box with a *conservative* arc
+  bounding box (a square around the arc): the share icon came out 44 px wide instead of 50. The
+  generator now samples the SVG endpoint arcs exactly (spec F.6.5) and every preview glyph's ink
+  fills its 24-unit viewport to the pixel (share 50 x 50, fullscreen 50, X 46, pencil 50, play 70).
+- The top-bar ghost's three waves were too shallow (notch depth 3 px, the existing test wants >= 5):
+  the wave valleys are now y=19.6 units and the crests y=22.55, giving a 6.2 px notch with the ink
+  still inside the 50 px box.
+- The composer's plus and mic are now the Lucide drawables (stroke 2 on the 24 grid): the visible
+  plus ink is still 46 px (its stroke is Lucide's 2/16 of the ink = 5.75 px) and the mic is still
+  50 px wide, now 68.75 px tall (Lucide's mic ink is 16 x 22 units; the old hand-drawn one was
+  50 x 56). The constants and their tests follow the new geometry.
+- The image preview's pencil and X are the normalised Lucide drawables: the node IS the visible
+  50 / 46 px icon (the old 2 px Canvas pad is gone), so the two glyph-box assertions read 50 / 46.
+- Image preview header golden (image-preview-header.png) was re-recorded from the CI screenshot of
+  the new Lucide pencil/X (863 pixels differed, the golden is the baseline of the new icons).
+- The projects dock icon's rounded bottom corners turn the tray's base into one curved run: the
+  "wide rim or base line" scan now starts at 30 % of the ink and accepts a 32 px run.
+- Round-23 flick test still failed once after the drag fix with no visible reason:
+  `SheetGestureTrace` now records WHY a gesture ended or a close was requested and the failure
+  message prints it, so the next CI run names the cause instead of guessing.

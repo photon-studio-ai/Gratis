@@ -1939,34 +1939,29 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
                                 .background(PreviewPressCircle.copy(alpha = codePressAlpha), CircleShape)
                                 .testTag("preview_code_press")
                         )
-                        androidx.compose.foundation.Canvas(
-                            Modifier
-                                .size(width = sheetDp(FILE_CODE_INK_W_PX), height = sheetDp(FILE_CODE_INK_H_PX))
-                                .testTag("preview_code_glyph")
-                        ) {
-                            val w = size.width
-                            val h = size.height
-                            val stroke = h * 0.115f
-                            val pen = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                            val ink = PreviewInk
-                            if (rendered) {
-                                // Rendered view: our </> glyph in the box: "<", "/", ">", round caps.
-                                val pad = stroke / 2f
-                                val p1 = Path().apply {
-                                    moveTo(w * 0.26f, h * 0.12f)
-                                    lineTo(pad + w * 0.02f, h * 0.5f)
-                                    lineTo(w * 0.26f, h * 0.88f)
-                                }
-                                drawPath(p1, ink, style = pen)
-                                drawLine(ink, Offset(w * 0.56f, h * 0.06f), Offset(w * 0.44f, h * 0.94f), strokeWidth = stroke, cap = StrokeCap.Round)
-                                val p2 = Path().apply {
-                                    moveTo(w * 0.74f, h * 0.12f)
-                                    lineTo(w - pad - w * 0.02f, h * 0.5f)
-                                    lineTo(w * 0.74f, h * 0.88f)
-                                }
-                                drawPath(p2, ink, style = pen)
-                            } else {
-                                // Code view: the "tT" text icon (big T + small t), same header ink.
+                        if (rendered) {
+                            // ROUND 23 PART 5: the rendered-view glyph is the Lucide `code-xml` vector
+                            // drawable, normalised to fill the owner's 52 x 48 px ink box (same centre).
+                            Icon(
+                                painter = painterResource(com.gratis.app.R.drawable.ic_code_glyph),
+                                contentDescription = null,
+                                tint = PreviewInk,
+                                modifier = Modifier
+                                    .size(width = sheetDp(FILE_CODE_INK_W_PX), height = sheetDp(FILE_CODE_INK_H_PX))
+                                    .testTag("preview_code_glyph"),
+                            )
+                        } else {
+                            // Code view: the "tT" text icon (big T + small t), same header ink.
+                            androidx.compose.foundation.Canvas(
+                                Modifier
+                                    .size(width = sheetDp(FILE_CODE_INK_W_PX), height = sheetDp(FILE_CODE_INK_H_PX))
+                                    .testTag("preview_code_glyph")
+                            ) {
+                                val w = size.width
+                                val h = size.height
+                                val stroke = h * 0.115f
+                                val pen = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                val ink = PreviewInk
                                 // Big T: top bar and centred stem.
                                 drawLine(ink, Offset(w * 0.30f, h * 0.16f), Offset(w * 0.62f, h * 0.16f), strokeWidth = stroke, cap = StrokeCap.Round)
                                 drawLine(ink, Offset(w * 0.46f, h * 0.16f), Offset(w * 0.46f, h * 0.86f), strokeWidth = stroke, cap = StrokeCap.Round)
@@ -2061,30 +2056,21 @@ private fun FileSheetPreview(item: PreviewAttachment, onDismiss: () -> Unit) {
                             )
                         }
                         // The GREEN check that grows in on the same 180 ms progress.
-                        androidx.compose.foundation.Canvas(
-                            Modifier
+                        // ROUND 23 PART 5: the green check is the Lucide `check` vector drawable, its
+                        // ink normalised to the owner's 44 px box (same grow/fade animation).
+                        Icon(
+                            painter = painterResource(com.gratis.app.R.drawable.ic_preview_check),
+                            contentDescription = null,
+                            tint = PreviewCheckGreen,
+                            modifier = Modifier
                                 .size(sheetDp(FILE_CHECK_INK_PX))
                                 .graphicsLayer {
                                     alpha = copyProgress
                                     scaleX = 0.55f + 0.45f * copyProgress
                                     scaleY = 0.55f + 0.45f * copyProgress
                                 }
-                                .testTag("preview_copy_check")
-                        ) {
-                            val w = size.width
-                            val h = size.height
-                            val stroke = h * 0.12f
-                            val check = Path().apply {
-                                moveTo(w * 0.10f, h * 0.55f)
-                                lineTo(w * 0.38f, h * 0.82f)
-                                lineTo(w * 0.90f, h * 0.18f)
-                            }
-                            drawPath(
-                                check,
-                                PreviewCheckGreen,
-                                style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
-                            )
-                        }
+                                .testTag("preview_copy_check"),
+                        )
                     }
                 }
             }

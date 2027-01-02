@@ -84,6 +84,46 @@ def _quad(p0, p1, p2, t):
             mt * mt * p0[1] + 2 * mt * t * p1[1] + t * t * p2[1])
 
 
+def arc_points(x0, y0, rx, ry, phi_deg, large, sweep, x, y, n=24):
+    """Sample an SVG endpoint arc (spec F.6.5) into points."""
+    if rx == 0 or ry == 0:
+        return [(x, y)]
+    phi = math.radians(phi_deg)
+    dx, dy = (x0 - x) / 2.0, (y0 - y) / 2.0
+    c, s = math.cos(phi), math.sin(phi)
+    x1 = c * dx + s * dy
+    y1 = -s * dx + c * dy
+    rx, ry = abs(rx), abs(ry)
+    lam = (x1 * x1) / (rx * rx) + (y1 * y1) / (ry * ry)
+    if lam > 1:
+        rx *= math.sqrt(lam)
+        ry *= math.sqrt(lam)
+    num = rx * rx * ry * ry - rx * rx * y1 * y1 - ry * ry * x1 * x1
+    den = rx * rx * y1 * y1 + ry * ry * x1 * x1
+    coef = math.sqrt(max(0.0, num / den)) * (-1 if large == sweep else 1)
+    cxp = coef * rx * y1 / ry
+    cyp = -coef * ry * x1 / rx
+    cx = c * cxp - s * cyp + (x0 + x) / 2.0
+    cy = s * cxp + c * cyp + (y0 + y) / 2.0
+    def ang(ux, uy, vx, vy):
+        dot = ux * vx + uy * vy
+        ln = math.hypot(ux, uy) * math.hypot(vx, vy)
+        a = math.acos(max(-1.0, min(1.0, dot / ln)))
+        return -a if ux * vy - uy * vx < 0 else a
+    th1 = ang(1, 0, (x1 - cxp) / rx, (y1 - cyp) / ry)
+    dth = ang((x1 - cxp) / rx, (y1 - cyp) / ry, (-x1 - cxp) / rx, (-y1 - cyp) / ry)
+    if not sweep and dth > 0:
+        dth -= 2 * math.pi
+    if sweep and dth < 0:
+        dth += 2 * math.pi
+    pts = []
+    for i in range(1, n + 1):
+        t = th1 + dth * i / n
+        px, py = cx + rx * math.cos(t), cy + ry * math.sin(t)
+        pts.append((c * px - s * py, s * px + c * py))
+    return pts
+
+
 def path_bbox(d):
     """Ink bbox of an SVG path (curve samples; arcs sampled at their endpoints + quarter points)."""
     toks = _tok(d)
@@ -151,10 +191,7 @@ def path_bbox(d):
         elif c == "A":
             rx, ry, rot, laf, sf = num(), num(), num(), num(), num()
             x, y = num() + ox, num() + oy
-            # conservative: include the endpoint and a box of +-max(rx,ry) around the midpoint
-            mx, my = (cur[0] + x) / 2.0, (cur[1] + y) / 2.0
-            r = max(rx, ry)
-            pts.extend([(x, y), (mx - r, my - r), (mx + r, my + r)])
+            pts.extend(arc_points(cur[0], cur[1], rx, ry, rot, int(laf), int(sf), x, y))
             cur = (x, y); prev_ctrl = None
         else:
             i += 1
@@ -163,18 +200,23 @@ def path_bbox(d):
     return min(xs), min(ys), max(xs), max(ys)
 
 
-def normalised_xml(parts, stroke=2.0, filled=False):
+def normalised_xml(parts, stroke=2.0, filled=False, stretch=False):
     boxes = [path_bbox(d) for d in parts]
     x0 = min(b[0] for b in boxes); y0 = min(b[1] for b in boxes)
     x1 = max(b[2] for b in boxes); y1 = max(b[3] for b in boxes)
     pad = 0.0 if filled else stroke / 2.0
     x0 -= pad; y0 -= pad; x1 += pad; y1 += pad
     w = x1 - x0; h = y1 - y0
-    sc = 24.0 / max(w, h)
-    tx = (24.0 - w * sc) / 2.0 - x0 * sc
-    ty = (24.0 - h * sc) / 2.0 - y0 * sc
+    if stretch:
+        # fill BOTH axes exactly (used for the file preview's </> in its 52 x 48 px box)
+        scx = 24.0 / w
+        scy = 24.0 / h
+    else:
+        scx = scy = 24.0 / max(w, h)
+    tx = (24.0 - w * scx) / 2.0 - x0 * scx
+    ty = (24.0 - h * scy) / 2.0 - y0 * scy
     body = '    <group android:translateX="%s" android:translateY="%s" android:scaleX="%s" android:scaleY="%s">\n' % (
-        fmt(tx), fmt(ty), fmt(sc), fmt(sc))
+        fmt(tx), fmt(ty), fmt(scx), fmt(scy))
     for d in parts:
         if filled:
             body += '        <path android:fillColor="#FF000000" android:pathData="%s" />\n' % d
@@ -192,13 +234,16 @@ def normalised_xml(parts, stroke=2.0, filled=False):
             '    android:viewportWidth="24"\n    android:viewportHeight="24">\n' + body + '</vector>\n')
 
 
+# ours -> (lucide source, filled?, stretch both axes?)
 NORMALISED = {
-    "ic_preview_x": ("x", False),
-    "ic_preview_pencil": ("pencil", False),
-    "ic_preview_share": ("upload", False),
-    "ic_preview_fullscreen": ("maximize-2", False),
-    "ic_preview_play": ("play", True),
-    "ic_preview_pause": ("pause", True),
+    "ic_preview_x": ("x", False, False),
+    "ic_preview_pencil": ("pencil", False, False),
+    "ic_preview_share": ("upload", False, False),
+    "ic_preview_fullscreen": ("maximize-2", False, False),
+    "ic_preview_play": ("play", True, False),
+    "ic_preview_pause": ("pause", True, False),
+    "ic_preview_check": ("check", False, False),
+    "ic_code_glyph": ("code-xml", False, True),
 }
 
 
@@ -306,7 +351,7 @@ def main():
             continue
         open(os.path.join(OUT, ours + ".xml"), "w", encoding="utf-8").write(drawable_xml(ours, data))
         count += 1
-    for ours, (lucide, filled) in NORMALISED.items():
+    for ours, (lucide, filled, stretch) in NORMALISED.items():
         src = os.path.join(SRC, lucide + ".svg")
         if not os.path.exists(src):
             missing.append((ours, lucide))
@@ -315,7 +360,8 @@ def main():
         if not data:
             missing.append((ours, lucide + " (no shapes)"))
             continue
-        open(os.path.join(OUT, ours + ".xml"), "w", encoding="utf-8").write(normalised_xml(data, filled=filled))
+        open(os.path.join(OUT, ours + ".xml"), "w", encoding="utf-8").write(
+            normalised_xml(data, filled=filled, stretch=stretch))
         count += 1
     print("wrote %d Lucide drawables" % count)
     if missing:

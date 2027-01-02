@@ -344,12 +344,15 @@ class ChatDockUiTest {
 
         // The box: rows in the LOWER half with TWO ink runs (the two walls) and the rim/bottom with one
         // wide run. Both must exist: a closed tapered tray, open at the top in the drawing sense.
+        // ROUND 23 PART 5 (owner, 2026-01-02): "Projects: rounded bottom corners, about 7 px radius."
+        // The rim line is still one wide run (48 px); the base line now curves in at both ends, so the
+        // scan starts at 30 % of the ink (the rim sits there) and asks for a run of 32 px or more.
         var wallRows = 0
         var wideSingleRows = 0
-        for (y in (b[1] + h * 40 / 100)..b[3]) {
+        for (y in (b[1] + h * 30 / 100)..b[3]) {
             val runs = rowRuns(bmp, y)
             if (runs.size == 2 && runs[0][1] - runs[0][0] + 1 <= 8 && runs[1][1] - runs[1][0] + 1 <= 8) wallRows++
-            if (runs.size == 1 && runs[0][1] - runs[0][0] + 1 >= 38) wideSingleRows++
+            if (runs.size == 1 && runs[0][1] - runs[0][0] + 1 >= 32) wideSingleRows++
         }
         assertTrue("the box must have two side walls ($wallRows rows with two thin runs)", wallRows >= 6)
         assertTrue("the box must have a wide rim or base line ($wideSingleRows rows)", wideSingleRows >= 2)
