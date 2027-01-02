@@ -294,3 +294,17 @@ FIX (lucide-static 1.79.0, ISC — lucide-src/, app/src/main/assets/licenses/luc
 - Round-23 flick test still failed once after the drag fix with no visible reason:
   `SheetGestureTrace` now records WHY a gesture ended or a close was requested and the failure
   message prints it, so the next CI run names the cause instead of guessing.
+
+### PART 2 — the flick-on-text close (CI 53321807194, traced by SheetGestureTrace)
+
+CAUSE: the per-gesture flags (`sawScroll`, `nestedOwns`, `onHeader`, `startedAtTop`, `allowedDrag`) were
+plain local `var`s in the `GratisSheetHost` composable body. The touch-down block inside the
+`Modifier.pointerInput` coroutine wrote them, while `finishDrag` / the nested-scroll callbacks are
+closures re-created on every recomposition: after a recomposition the reader saw a DIFFERENT copy of the
+variable, so the flick's `finishDrag` read the default `onHeader = true` (the trace printed
+`header=true ... close=true`) and closed the preview on a flick that started on the text, below the 342 px
+header line. (The same defect also made `sawScroll` unreliable between the two closures.)
+
+FIX: one `remember { SheetGestureFlags() }` holder per sheet, shared by the pointer-input coroutine, the
+nested-scroll callbacks and `finishDrag`; the trace now also records `downY` / `sheetTop` so a failure
+names the touch-down position.
